@@ -7,7 +7,7 @@ sidebar:
 
 # What's jint?
 
-jint is an **extensible** semantic linter. A tool to replace code reviews.
+jint is an **extensible** semantic linter. A tool for agents to self-verify their work.
 
 jint reads your files, asks a decision model questions about specific parts of your code that
 you or your agent previously set, and steers your agent with the findings.
