@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { ClassifyError, InternalError, SetupError, lint, type ClassifyErrorCode } from "@jint/sdk";
 import { Value as TypeBoxValue } from "@sinclair/typebox/value";
-import { defaultConfig } from "./baseline.ts";
+import { catalog } from "./baseline.ts";
+
+const allRulesConfig = () => ({
+  input: "",
+  rules: Object.values(catalog),
+  customRules: [],
+  include: [],
+  exclude: ["**/fixtures/**"],
+});
 import {
   CLI_ARGS_SCHEMA,
   exitForThrown,
@@ -17,13 +25,13 @@ import {
 import { emit } from "./output.ts";
 
 describe("cli: in-process unit tests", () => {
-  test("config disable: is_vocabulary_consistent not called", async () => {
-    const config = { ...defaultConfig(), input: "tests/fixtures/sample-file.ts" };
+  test("config disable: has_filename_mismatch not called", async () => {
+    const config = { ...allRulesConfig(), input: "tests/fixtures/sample-file.ts" };
     const asked: string[] = [];
     const fakeJudge = async (state: any, _questions: any) => {
       Object.keys(_questions ?? {}).forEach((k) => asked.push(k));
       return {
-        is_vocabulary_consistent: 0.9,
+        has_filename_mismatch: 0.9,
         is_name_purposeful: 0.9,
         is_greppable: 0.9,
         is_comment_narration: 0.1,
@@ -35,22 +43,22 @@ describe("cli: in-process unit tests", () => {
 
     const stream = lint({
       config,
-      disable: ["is_vocabulary_consistent"],
+      disable: ["has_filename_mismatch"],
       classifier: fakeJudge as any,
     });
     for await (const _ of stream) {
       // drained
     }
-    expect(asked).not.toContain("is_vocabulary_consistent");
+    expect(asked).not.toContain("has_filename_mismatch");
   });
 
   test("exclude propagation: path excluded not called", async () => {
-    const config = { ...defaultConfig(), input: "tests/fixtures/sample-dir" };
+    const config = { ...allRulesConfig(), input: "tests/fixtures/sample-dir" };
     const asked: string[] = [];
     const fakeJudge = async (state: any, _questions: any) => {
       asked.push(state.path);
       return {
-        is_vocabulary_consistent: 0.9,
+        has_filename_mismatch: 0.9,
         is_name_purposeful: 0.9,
         is_greppable: 0.9,
         is_comment_narration: 0.1,
@@ -116,7 +124,8 @@ describe("parseFileSelector - LOC element selectors on file nouns", () => {
 describe("VERBS — the verb table and one-level resolution", () => {
   test("the FIRST positional is the command; there is no implicit verb", () => {
     expect(resolveVerb(["capture", "a.ts"])).toEqual({ name: "capture", rest: ["a.ts"] });
-    expect(resolveVerb(["serve"])).toEqual({ name: "serve", rest: [] });
+    expect(resolveVerb(["ui", "serve"])).toEqual({ name: "ui", rest: ["serve"] });
+    expect(resolveVerb(["serve"])).toBeNull();
     expect(resolveVerb(["run", "src/"])).toEqual({ name: "run", rest: ["src/"] });
     // anything else - paths, the input nouns, a bare invocation - resolves to null (usage error)
     expect(resolveVerb(["src/"])).toBeNull();
@@ -132,12 +141,13 @@ describe("VERBS — the verb table and one-level resolution", () => {
     expect(verbFlagProblem("capture", { disable: ["x"] })).toBe(
       "--disable does not apply to capture - see jint --help",
     );
-    expect(verbFlagProblem("serve", { json: true })).toBe(
-      "--json does not apply to serve - see jint --help",
+    expect(verbFlagProblem("ui", { disable: ["x"] })).toBe(
+      "--disable does not apply to ui - see jint --help",
     );
+    expect(verbFlagProblem("ui", { last: "3", json: true })).toBeNull();
     // globals pass everywhere; capture's own three plus the shared config scope pass; run takes
     // every unmarked flag
-    expect(verbFlagProblem("serve", { debug: true })).toBeNull();
+    expect(verbFlagProblem("ui", { debug: true })).toBeNull();
     expect(
       verbFlagProblem("capture", {
         json: true,
@@ -289,7 +299,7 @@ describe("cli: the stderr emitter and thrown-error shapes", () => {
           "CONFIG_INVALID",
           "invalid config x.json: /rules/0/instructions Expected string",
           {
-            detail: { kind: "invalid-rule", ruleIndex: 0, field: "instructions" },
+            detail: { kind: "invalid-rule", ruleIndex: 0, field: "instructions", present: false },
           },
         ),
       );
@@ -300,7 +310,7 @@ describe("cli: the stderr emitter and thrown-error shapes", () => {
     expect(code).toBe(2);
   });
 
-  test("internal voice: the bug bucket says so, names the remedy, exits 3", () => {
+  test("internal voice: the bug bucket says so, names the remedy, exits 2", () => {
     let code = 0;
     const line = capture(() => {
       code = exitForThrown(new InternalError("score 9 is outside the criteria scale 0..2"));
@@ -308,10 +318,10 @@ describe("cli: the stderr emitter and thrown-error shapes", () => {
     expect(line).toBe(
       "jint: internal: score 9 is outside the criteria scale 0..2 - rerun with --debug; if it persists, report it [INTERNAL]\n",
     );
-    expect(code).toBe(3);
+    expect(code).toBe(2);
   });
 
-  test("an unknown-shaped throw wraps into InternalError (exit 3, internal voice)", () => {
+  test("an unknown-shaped throw wraps into InternalError (exit 2, internal voice)", () => {
     let code = 0;
     const line = capture(() => {
       code = exitForThrown(new TypeError("cannot read properties of undefined"));
@@ -319,18 +329,18 @@ describe("cli: the stderr emitter and thrown-error shapes", () => {
     expect(line).toContain(
       "jint: internal: cannot read properties of undefined - rerun with --debug",
     );
-    expect(code).toBe(3);
+    expect(code).toBe(2);
   });
 
-  test("an escaped ClassifyError exits 4 (the run happened but produced nothing usable)", () => {
+  test("an escaped ClassifyError exits 3 (the run could not finish)", () => {
     let code = 0;
     const line = capture(() => {
       code = exitForThrown(
-        new ClassifyError("JEV_TIMEOUT" as ClassifyErrorCode, "str:stdin", "timed out"),
+        new ClassifyError("PROVIDER_TIMEOUT" as ClassifyErrorCode, "str:stdin", "timed out"),
       );
     });
-    expect(line).toBe("jint: timed out [JEV_TIMEOUT]\n");
-    expect(code).toBe(4);
+    expect(line).toBe("jint: timed out [PROVIDER_TIMEOUT]\n");
+    expect(code).toBe(3);
   });
 
   test("a detail-less SetupError renders message + trailing code, exit 2", () => {
@@ -347,8 +357,8 @@ describe("cli: the stderr emitter and thrown-error shapes", () => {
     expect(capture(() => emit({ message: "ui -> http://localhost:1" }))).toBe(
       "jint: ui -> http://localhost:1\n",
     );
-    expect(capture(() => emit({ message: "jev backoff: retrying in 5ms", kind: "info" }))).toBe(
-      "jint: jev backoff: retrying in 5ms\n",
-    );
+    expect(
+      capture(() => emit({ message: "provider backoff: retrying in 5ms", kind: "info" })),
+    ).toBe("jint: provider backoff: retrying in 5ms\n");
   });
 });

@@ -1,9 +1,28 @@
+---
+title: Captures
+description: "How a grammar's queries.scm turns a parsed file into elements, and how a capture decides what an element is."
+sidebar:
+  label: Captures
+---
+
 # Captures
 
-A grammar's `queries.scm` turns a parsed file into **elements**. Each pattern assigns a
-**capture** to a syntax node; the capture decides what the element is (`function`, `binding`,
-`statement_group`, ...). Rules never see syntax: a rule names a **target**, and the target
-resolves to the elements of one or more captures. Full target table: docs/targets.md.
+jint uses Treesitter to turn a parsed file into elements, using a `queries.scm` file per language to capture the
+elements that are needed for classification.
+
+In Tree-sitter `.scm` query files, a capture labels a matched syntax node so editors or tools
+can style, inspect, or transform it.
+
+A rule names a [target](targets.md), and the target resolves to the elements of one or more captures.
+
+![A TypeScript file, the queries.scm patterns that match it, and the elements they produce](figures/captures.svg)
+
+A `#set!` line adds a fact about that capture. Here, pattern A makes the comment that opens the file
+belong to the file. Pattern B C makes each comment an element and joins comment lines with nothing
+between them, so lines 6 and 7 are one element. A comment directly above a definition, like line 4,
+becomes that definition's documentation.
+
+A pattern can also mark parts of the element it matches. The inner `@name` capture marks the name, and the inner `@body` capture marks where the body starts. The text of a definition before its `@body` node is its `signature`, which a custom rule can read. Write the field as `body: (_)? @body` so that a definition without a body, such as a prototype, still matches. A definition whose pattern marks no body has its first line as its signature.
 
 ## Check what a file yields
 
@@ -20,32 +39,42 @@ Run it before you calibrate a rule. A rule cannot find a defect in code that no 
 
 ## Two kinds of capture
 
-- **Shared captures** (`function`, `method`, `class`, `type`, `binding`, `comment`, `import`): the
-  cross-grammar vocabulary. A rule targets them by plural name (`functions`).
-- **A grammar's own captures**: any name one grammar declares, for example
-  `markdown:paragraph` or `typescript:statement_group`. A rule targets them by the qualified
-  name `{grammar}:{capture}`.
+- **Shared captures** (`function`, `method`, `class`, `type`, `binding`, `comment`, `import`) form
+  the vocabulary every grammar uses. A rule targets them by plural name, such as `functions`.
+- **A grammar's own captures** belong to one grammar, such as `markdown:paragraph`. A rule targets
+  them as `{grammar}:{capture}`.
 
-## Add or change a capture
+A capture's name can have a dot: `markdown:h2.section` is the section of an `h2`.
 
-Capture behavior lives in the grammar, never in the engine. One pattern plus one directive makes
-a new element:
+## Add a capture
+
+One pattern and one directive make a new element. This one captures the top-level loops and
+conditionals of a Python script, so we can classify them.
 
 ```scheme
-(program (for_statement) @statement_group
-  (#set! "capture.statement_group.definition" "true"))
+; extends
+(module
+  [(for_statement) (while_statement) (if_statement)] @statement_group
+  (#set! "capture.statement_group.definition" "true")
+  (#set! "capture.statement_group.merge" "adjacent")) ; @priority
 ```
 
-Other directives shape the element: whether it hides what is inside it (`opaque`), whether
-adjacent nodes merge into one element (`merge`), whether same-capture nodes nest
-(`selfNesting`). Every directive, with its values and the grammars that use it:
-docs/directives.md (generated from the loader, so it is always the current list).
+By using the `; extends` statement, your patterns precede the default grammar's captures.
 
-After the edit, run `jint capture` on a few files that contain the construct and a few that do
-not. A new term needs a GLOSSARY.md entry the moment it is coined.
+`; @priority` says the pattern order is deliberate. A pattern needs it when another pattern in your
+file shares its root node type.
 
-## Known gaps
+To try it, run:
 
-Constructs with no capture yet are recorded per grammar in the `queries.scm` comments. Examples:
-python's and php's top-level code (typescript's is `statement_group`), struct fields, code
-blocks in markdown.
+```bash
+jint capture main.py --queries extra.scm
+```
+
+To use it in a run, save it as `queries.scm` in `$JINT_GRAMMAR_DIR/python/` next to an `extensions.json`
+such as `[".py"]` to signal jint what file extensions should this capture target.
+Now, a rule can use the new custom capture as `python:statement_group`. See [BYOG](byog.md).
+
+Other default directives set the element behavior: `leaf`, `merge` and `selfNesting`. See
+[directives](directives.md).
+
+Then run `jint capture` on files with the construct and files without it.

@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { defaultRules } from "../../../tests/test-baseline.ts";
+import { catalog } from "../../../tests/test-baseline.ts";
 import { describeRule, describeRules } from "./rules.ts";
 import type { Rule } from "../types.ts";
 
@@ -31,7 +31,7 @@ const bareRule: Rule = {
   target: "files",
   instructions: "Does anything happen at all?",
   criteria: { true: "yes", false: "no" },
-  handle: () => null, // no handleData -> "no handle (measurement only)"
+  handle: () => null, // no handleData -> "no handle (classification only)"
 };
 
 describe("describeRule", () => {
@@ -61,8 +61,8 @@ describe("describeRule", () => {
     expect(line).not.toContain("warn");
   });
 
-  test("rule without handleData names itself as measurement-only", () => {
-    expect(describeRule(bareRule)).toContain("no handle (measurement only)");
+  test("rule without handleData names itself as classification-only", () => {
+    expect(describeRule(bareRule)).toContain("no handle (classification only)");
   });
 });
 
@@ -74,7 +74,7 @@ describe("describeRules", () => {
   });
 
   test("defaults: every rule renders with name, question, and both criteria sides — nothing trimmed", () => {
-    const all = Object.values(defaultRules) as Rule[];
+    const all = Object.values(catalog) as Rule[];
     const block = describeRules(all);
     for (const rule of all) {
       expect(block).toContain(rule.name);
@@ -87,7 +87,7 @@ describe("describeRules", () => {
           expect(block).toContain(rule.criteria.true);
           expect(block).toContain(rule.criteria.false);
         } else {
-          for (const level of rule.criteria) expect(block).toContain(level);
+          for (const level of Object.values(rule.criteria)) expect(block).toContain(level);
         }
       }
     }

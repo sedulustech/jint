@@ -39,7 +39,7 @@ describe("capture() e2e — the exported sdk surface", () => {
     expect(new Set(elements.map((e) => e.input))).toEqual(new Set(["a.md", "b.md"]));
     for (const e of elements) expect(e.grammar).toBe("markdown");
     // the embedded .scm: heading sections carry their heading text as the name
-    expect(elements.filter((e) => e.kind === "section").map((e) => e.name)).toContain("Title");
+    expect(elements.filter((e) => e.kind === "h1").map((e) => e.name)).toContain("Title");
   });
 
   test("capture(file, wip.scm): the query override drives extraction against an embedded grammar", async () => {
@@ -98,7 +98,7 @@ describe("capture() e2e — the exported sdk surface", () => {
   test("a dir with files no grammar claims succeeds: elements from the claimable, one event per skip", async () => {
     const dir = setup("sweep", {
       "a.md": DOC,
-      "data.json": '{"a":1}\n',
+      "data.ini": "a = 1\n",
       Makefile: "all:\n\techo hi\n",
     });
     const skips: { file: string; extension: string }[] = [];
@@ -109,7 +109,7 @@ describe("capture() e2e — the exported sdk surface", () => {
     // file + extension token, no aggregate, no parsed list
     expect(skips).toEqual([
       { file: "Makefile", extension: "(extensionless)" },
-      { file: "data.json", extension: ".json" },
+      { file: "data.ini", extension: ".ini" },
     ]);
   });
 
@@ -148,15 +148,15 @@ describe("capture() e2e — the exported sdk surface", () => {
     }
     const md = elements.filter((e) => e.grammar === "markdown");
     const ts = elements.filter((e) => e.grammar === "typescript");
-    expect(md.every((e) => e.kind === "section" || e.kind === "paragraph")).toBe(true);
+    expect(md.every((e) => /^(h[1-6](?:\.section)?|paragraph)$/.test(e.kind))).toBe(true);
     expect(ts.map((e) => e.kind)).toContain("function");
     expect(ts.every((e) => e.input.endsWith(".ts"))).toBe(true);
   });
 
-  test("text: the span-sliced source, truncated at 200 chars with one ellipsis", async () => {
+  test("text: the span-sliced source, whole at any length", async () => {
     const dir = setup("text", {
       "doc.md": DOC,
-      // one paragraph well past the cap: truncation must cap at 200 + the single ellipsis char
+      // one paragraph far longer than a preview would show: text still carries all of it
       "long.md": "# Long\n\n" + "p".repeat(500) + "\n",
     });
     // EXACT: text is the file sliced by the element's span bytes
@@ -164,21 +164,17 @@ describe("capture() e2e — the exported sdk surface", () => {
     const bytes = await Bun.file(file).text();
     const paragraph = (await capture(file)).find((e) => e.kind === "paragraph")!;
     expect(paragraph.text).toBe(bytes.slice(paragraph.span.startByte, paragraph.span.endByte));
-    // TRUNCATION: a >200-char element caps at 200 chars plus the single ellipsis character, and
-    // the capped prefix is the span slice - the span stays the authority for the full content
+    // WHOLE: a long element's text is its entire span slice, nothing cut
     const longFile = join(dir, "long.md");
     const longBytes = await Bun.file(longFile).text();
-    const long = (await capture(longFile)).find((e) => e.span.endByte - e.span.startByte > 200)!;
-    expect(long.text.length).toBe(201);
-    expect(long.text.endsWith("\u2026")).toBe(true);
-    expect(long.text.slice(0, 200)).toBe(
-      longBytes.slice(long.span.startByte, long.span.startByte + 200),
-    );
+    const long = (await capture(longFile)).find((e) => e.kind === "paragraph")!;
+    expect(long.text).toBe(longBytes.slice(long.span.startByte, long.span.endByte));
+    expect(long.text).toContain("p".repeat(500));
   });
 
   test("a mixed-grammar dir: the ts/tsx byte-identical sibling extracts as itself", async () => {
-    // ts and tsx share a byte-identical .scm (the accidental divergence was reverted): handing
-    // ts's queries.scm to a .tsx file is the sibling case the identity guard must keep LEGAL
+    // ts and tsx share a byte-identical .scm : handing ts's queries.scm to a .tsx file is the
+    // sibling case the identity guard must keep LEGAL
     const dir = setup("sibling", { "app.tsx": "function A() {}\n" });
     const tsScm = join(
       new URL("../packages/sdk/src/core/grammars/embedded/typescript/queries.scm", import.meta.url)
@@ -190,9 +186,6 @@ describe("capture() e2e — the exported sdk surface", () => {
   });
 
   test('capture.import.merge "none" flips the merge behavior the declared way', async () => {
-    // default (embedded .scm): adjacent imports merge per contiguous run - ONE import element.
-    // The directive read makes the declaration do work: the same file under an .scm declaring
-    // capture.import.merge "none" yields each import as its OWN element.
     const dir = setup("merge", {
       "a.ts": 'import x from "x";\nimport y from "y";\nexport const z = 1;\n',
       "none.scm":
@@ -207,10 +200,7 @@ describe("capture() e2e — the exported sdk surface", () => {
   });
 
   test("the grammarPath overlay dies with its call: the next capture is embedded, never poisoned", async () => {
-    // THE POLLUTION PROOF (this-process form): a custom registration inside one capture() must not
-    // govern a LATER capture. The old module-level registry failed this - the shadow stuck and the
-    // next call silently extracted with it (or hit its interim guard); the per-call registry value
-    // makes the leak impossible by construction.
+    // a custom registration inside one capture() must not govern a later capture
     const dir = setup("poison", { "doc.md": DOC });
     const wip = join(dir, "wip.scm");
     writeFileSync(wip, '(paragraph) @section (#set! "capture.section.definition" "true")\n');
@@ -220,7 +210,10 @@ describe("capture() e2e — the exported sdk surface", () => {
     expect(overlaid.map((e) => e.span.start.line).sort()).toEqual([3, 7]);
     // the next call, overlay-less: the EMBEDDED extraction - heading sections carry names
     const after = await capture(file);
-    expect(after.filter((e) => e.kind === "section").map((e) => e.name)).toEqual(["Title", "Sub"]);
+    expect(after.filter((e) => /^h[1-6]$/.test(e.kind)).map((e) => e.name)).toEqual([
+      "Title",
+      "Sub",
+    ]);
     expect(after.some((e) => e.kind === "paragraph")).toBe(true);
   });
 

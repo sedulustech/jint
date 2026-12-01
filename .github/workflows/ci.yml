@@ -1,15 +1,37 @@
 name: CI Build & Test
 
+# paths-ignore lists only what cannot affect the build or the suite: a mistake here costs an
+# extra run, never a missed one. The site has its own workflow (web.yml), the same checks Cloudflare
+# Pages runs before it builds. Everything else, including docs/ (generated, freshness-tested) and the
+# root files, still runs the full matrix.
 on:
   push:
     branches: [main]
+    paths-ignore: &inert
+      - "web/**"
+      - "RELEASING.md"
+      - "LICENSE"
+      - ".github/workflows/publish-beta.yml"
+      - ".github/workflows/publish-binaries.yml"
   pull_request:
     branches: [main]
+    paths-ignore: *inert
   # manual rerun button: the macos arm64 queue can idle for minutes and one green
   # rerun beats an empty commit when a job was transient
   workflow_dispatch:
 
 jobs:
+  # install.sh against every branch it has (platform and libc detection, checksum failure, wget-only);
+  # stub binaries, a local server, no network: the script, not the binary, is what is under test
+  install-script:
+    name: install.sh
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Verify install.sh
+        run: STAGE_STUBS=1 bash scripts/verify-install.sh
+
   matrix-build:
     name: Build & Test (${{ matrix.os }} - Bun ${{ matrix.bun-version }})
     strategy:
@@ -20,7 +42,9 @@ jobs:
         # builds must stay reproducible across that switch. macos-latest resolves to
         # macOS 26 arm64 (the image the first green matrix ran on); macos-15-arm64
         # sat in a contended queue that day and macos-14 is deprecated (issue #13518)
-        os: [ubuntu-24.04, macos-26]
+        # the four release targets each run the suite: the walk workers and the compiled binary
+        # behave per platform (ubuntu-24.04-arm is linux-arm64, macos-15-intel is darwin-x64)
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-15-intel]
         # developed on 1.4.x; setup-bun's 'latest' resolved to 1.4.2 anyway,
         # so the second leg added concurrency and flake surface, not signal
         bun-version: [1.4.x]
@@ -42,10 +66,10 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('**/bun.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('**/bun.lock') }}
           # partial hits on the OS prefix still restore most packages across lockfile bumps
           restore-keys: |
-            ${{ runner.os }}-bun-
+            ${{ runner.os }}-${{ runner.arch }}-bun-
 
       # 'bun ci' enforces exact versions from bun.lock and fails if package.json is out of sync
       - name: Install dependencies
@@ -57,10 +81,6 @@ jobs:
         run: bun run build
 
       - name: Run Tests
-        env:
-          # W5 (the bin-liveness test) makes one real classification; every other test
-          # blanks the key in its spawn env, so the runtime key leaks nowhere else
-          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
         # serial on purpose: nearly every case spawns its own CLI process and the
         # 2-vCPU runner cannot hold ~39 concurrent files of that without starving
         # whichever spawn is tail-most, which surfaced as 5000ms timeouts. A quiet

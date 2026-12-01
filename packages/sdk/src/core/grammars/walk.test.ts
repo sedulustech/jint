@@ -117,7 +117,7 @@ class Klass {
     expect(summary(inv)).toEqual(["d0 class Klass L2-L6", "d1 method method L3-L5 in d0"]);
   });
 
-  test("call composites: describe/it/beforeEach capture as functions with parent links; the span carries the title line", async () => {
+  test("call composites: describe and it are a test_suite and a test_case, beforeEach stays a function; the span carries the title line", async () => {
     const inv = await decomposeTS(`
 describe("store", () => {
   let s: Store;
@@ -126,15 +126,15 @@ describe("store", () => {
 });
 `);
     expect(summary(inv)).toEqual([
-      "d0 function describe L2-L6",
-      "d1 function beforeEach L4-L4 in d0",
-      "d2 function it L5-L5 in d0",
+      "d0 test_suite - L2-L6",
+      "d1 binding s L3-L3 in d0",
+      "d2 function beforeEach L4-L4 in d0",
+      "d3 test_case - L5-L5 in d0",
     ]);
     expect(inv.definitions[0]!.content.startsWith('describe("store"')).toBe(true);
-    expect(inv.definitions.map((e) => e.name)).toEqual(["describe", "beforeEach", "it"]);
   });
 
-  test("call composites: the member-call variant (describe.only / it.skip) captures; non-family calls are a statement group", async () => {
+  test("call composites: the member-call variant (describe.only / it.skip) is a suite and a case; non-family calls are a statement group", async () => {
     const inv = await decomposeTS(`
 describe.only("outer", () => {
   it.skip("x", () => {});
@@ -144,14 +144,14 @@ expect(1).toBe(1);
 compute(2);
 `);
     expect(summary(inv)).toEqual([
-      "d0 function describe L2-L4",
-      "d1 function it L3-L3 in d0",
+      "d0 test_suite - L2-L4",
+      "d1 test_case - L3-L3 in d0",
       "d2 binding plain L5-L5",
       "d3 statement_group - L6-L7",
     ]);
   });
 
-  test("wrapper-call composites: test.each(...)() and skipIf are ONE function, callback absorbed", async () => {
+  test("wrapper-call composites: test.each(...)() and skipIf are ONE test_case, callback absorbed", async () => {
     const inv = await decomposeTS(`
 describe("store", () => {
   test.each([1, 2])("case %i", (n) => { expect(n).toBe(n); });
@@ -164,12 +164,11 @@ make.each([1])("not a family object", () => {});
     // (make.each) is not a composite at all - the name test holds for wrappers too - so its
     // statement is top-level code
     expect(summary(inv)).toEqual([
-      "d0 function describe L2-L5",
-      "d1 function test L3-L3 in d0",
-      "d2 function test L4-L4 in d0",
+      "d0 test_suite - L2-L5",
+      "d1 test_case - L3-L3 in d0",
+      "d2 test_case - L4-L4 in d0",
       "d3 statement_group - L6-L6",
     ]);
-    expect(inv.definitions.map((e) => e.name)).toEqual(["describe", "test", "test"]);
   });
 
   test("wrapper-first priority: a table OF callbacks cannot fork the element - the outer call wins", async () => {
@@ -179,7 +178,7 @@ test.each([() => 1, () => 2])("case", (fn) => { fn(); });
     // the inner test.each([...]) call matches the member pattern (its arguments hold arrows) and
     // the outer call matches the wrapper pattern; same-capture nesting keeps the OUTER element -
     // the php assigned-closure discipline, one logical element per call
-    expect(summary(inv)).toEqual(["d0 function test L2-L2"]);
+    expect(summary(inv)).toEqual(["d0 test_case - L2-L2"]);
     expect(inv.definitions[0]!.content.startsWith("test.each")).toBe(true);
   });
 
@@ -194,6 +193,20 @@ test.each([() => 1, () => 2])("case", (fn) => { fn(); });
     ).rejects.toThrow(/query pattern 1 names one node twice \(Red, Green\)/);
   });
 
+  test("naming first settles that trap: the first name in the source stays, and it is the grammar's choice", async () => {
+    const inv = await decomposeTS("enum Color { Red, Green }\n", {
+      queries:
+        '((enum_body (property_identifier) @name) @binding (#set! "capture.binding.naming" "first"))',
+    });
+    expect(inv.definitions.map((e) => e.name)).toEqual(["Red"]);
+    await expect(
+      decomposeTS("enum Color { Red, Green }\n", {
+        queries:
+          '((enum_body (property_identifier) @name) @binding (#set! "capture.binding.naming" "strict"))',
+      }),
+    ).rejects.toThrow(/names one node twice \(Red, Green\).*capture\.binding\.naming to first/);
+  });
+
   test("call composites: name collisions without a callback are NOT functions", async () => {
     const inv = await decomposeTS(`
 const obj = { toString(): string { return "x"; } };
@@ -205,9 +218,9 @@ test("not a suite");
 `);
     // every one of these carries a matching callee NAME; none carries a function-valued
     // argument, so none is a function - the shape test is what makes the capture honest.
-    // (The object literal's toString is a method_definition inside a binding: opaque interior.)
-    // The calls are top-level code; the test-family ones stay out of the group too (KNOWN LIMIT:
-    // the group's text predicate cannot see the callback either)
+    // (The object literal's toString is a method_definition inside a binding: a leaf's interior.)
+    // The calls are top-level code. The group's text predicate reads the callee name, not the
+    // arguments, so it keeps every test-family call out of the group.
     expect(summary(inv)).toEqual([
       "d0 binding obj L2-L2",
       "d1 statement_group - L3-L4",
@@ -225,7 +238,7 @@ class Klass {
     expect(summary(inv)).toEqual(["d0 class Klass L2-L4", "d1 method method L3-L3 in d0"]);
   });
 
-  test("statement groups: a run spans blank lines and comments; a declaration ends it; opaque inside", async () => {
+  test("statement groups: a run spans blank lines and comments; a declaration ends it; a leaf inside", async () => {
     const inv = await decomposeTS(`
 const kv = new Map();
 console.log("ready");
@@ -276,21 +289,16 @@ const later = 1;
 `);
     expect(inv.definitions[0]!.attachedComment).toEqual(["// first line", "// second line"]);
     expect(inv.definitions[1]!.attachedComment).toBeUndefined();
-    // the three-dimension model: attachment is extra structure, never a replacement for presence
-    // - every comment text stays in the bucket, in document order
+    // every comment text stays in the bucket, in document order; consecutive lines are one run
     expect(inv.comments.map((c) => c.content)).toEqual([
-      "// first line",
-      "// second line",
-      "// detached",
-      "// by a blank line",
+      "// first line\n// second line",
+      "// detached\n// by a blank line",
     ]);
   });
 
   test("a same-row trailing comment attaches to nothing", async () => {
-    // interface.c repro (L325-327): `static size_t qjs_mem_limit = 0; /* 0 = unlimited */` - the
-    // note rides one row down onto the NEXT binding under a row-only gap; a comment that starts
-    // on a row where the previous candidate ends is a note on THAT candidate, never a doc for
-    // what follows
+    // `static size_t qjs_mem_limit = 0; /* 0 = unlimited */`: a comment that starts on the row
+    // where the previous candidate ends is a note on THAT candidate, never a doc for what follows
     const inv = await decomposeTS(`
 const limit = 0; /* 0 = unlimited */
 const used = 1;
@@ -301,8 +309,8 @@ const used = 1;
   });
 
   test("equal-text comments own by identity, never by text", async () => {
-    // process.cc repro (L466/L595): two identical comment texts - the second must not resolve
-    // to the first's owner through a text match
+    // two identical comment texts: the second must not resolve to the first's owner through a
+    // text match
     const inv = await decomposeTS(`
 // utility
 function first() {}
@@ -315,9 +323,9 @@ function second() {}
   });
 
   test("the attached owner kind is the definition's own capture (lossless)", async () => {
-    // cobra repro: go type/method doc comments are top-level runs - the old attached branch
-    // collapsed every owner to class-or-function; the contract's DocstringOwner keeps all six
-    // kinds (a class-body method docblock is a different shape: containment owns it to the class)
+    // go type/method doc comments are top-level runs; an owner is never collapsed to
+    // class-or-function, and the contract's DocstringOwner keeps all six kinds (a class-body method
+    // docblock is a different shape: containment owns it to the class)
     const inv = await decomposeTS(`
 /** Shape docs. */
 interface Shape {}
@@ -348,7 +356,7 @@ function bare() {}
       "// internal note",
       "// detached standalone",
     ]);
-    // the same texts are still carried as structure on their owners
+    // the same texts are carried as structure on their owners
     expect(inv.definitions[0]!.attachedComment).toEqual(["/** Module docs. */"]);
     expect(inv.definitions[0]!.internalCommentCount).toBe(1);
     expect(inv.definitions[1]!.attachedComment).toBeUndefined();
@@ -369,7 +377,7 @@ class Klass {
     // counted for EACH containing definition (the method and its class)...
     expect(klass.internalCommentCount).toBe(2);
     expect(method.internalCommentCount).toBe(1);
-    // ...and still present in the bucket, once each, in document order
+    // ...and present in the bucket, once each, in document order
     expect(inv.comments.map((c) => c.content)).toEqual([
       "// inside the body",
       "// inside the method",
@@ -417,8 +425,8 @@ function after() {}
   });
 
   test("scattered imports split per contiguous run: no element swallows code between", async () => {
-    // the walk.ts repro: an export-from re-export AFTER code dragged the code into one
-    // per-file merged span - a run ends at any non-import candidate or blank row
+    // an export-from re-export AFTER code does not drag the code into one per-file merged span: a
+    // run ends at any non-import candidate or blank row
     const source = [
       'import a from "./a";',
       'import b from "./b";',
@@ -480,12 +488,12 @@ function after() {}
     expect(inv.definitions[0]!.oversized).toBe(true);
   });
 
-  test("the wire projection keeps the contract union", async () => {
+  test("the element projection keeps the contract union", async () => {
     const inv = await decomposeTS("function f() {}\nconst x = 1;\n// note\nimport a from './a';\n");
     const all = [...inv.definitions, ...inv.comments, ...inv.imports];
-    const kinds = all.map((e) => projectElement(e).kind);
+    const kinds = all.map((e) => projectElement(e, e.parent).kind);
     expect(kinds).toEqual(["function", "binding", "comment", "import"]);
-    expect((projectElement(inv.definitions[0]!) as { name?: string }).name).toBe("f");
+    expect((projectElement(inv.definitions[0]!, undefined) as { name?: string }).name).toBe("f");
   });
 });
 
@@ -494,4 +502,56 @@ describe("provenance", () => {
     const inv = await decomposeTS("const x = 1;");
     expect(inv.provenance).toEqual({ source: "embedded" });
   });
+});
+
+// One element carries one name, so a declaration of several names (int i, j;) is one element, not
+// a setup error that loses the whole file.
+describe("a declaration of several names", () => {
+  const cases: readonly (readonly [string, string, string, string])[] = [
+    ["c", "int one;\nint i, j;\nint p = 0, q = 1;\n", "binding", "one,i,p"],
+    ["c", "typedef unsigned long ul, *ulp;\nvoid f(void), g(void);\n", "type|function", "ul,f"],
+    [
+      "cpp",
+      "class A {\n  int one(int), two(int);\n};\nint a = 1, b = 2;\nvoid f(int), g(int);\n",
+      "method|binding|function",
+      "one,a,f",
+    ],
+    ["typescript", "const a = 1, b = 2;\nconst c = 3;\nlet d, e;\n", "binding", "a,c,d"],
+    ["go", "package main\nvar a, b int\nconst x, y = 1, 2\nvar c = 1\n", "binding", "a,x,c"],
+    ["php", "<?php\nconst A = 1, B = 2;\nconst C = 3;\n", "binding", "A,C"],
+  ];
+  for (const [language, source, kinds, named] of cases) {
+    test(`${language}: ${source.split("\n")[0]} walks and each declaration is one element`, async () => {
+      const inventory = await decompose(source, language);
+      const elements = inventory.definitions.filter((e) => kinds.split("|").includes(e.capture));
+      expect(elements.map((e) => e.name).filter((n) => n !== undefined)).toEqual(named.split(","));
+      const lines = elements.map((e) => e.span.start.line);
+      expect(new Set(lines).size).toBe(lines.length);
+    });
+  }
+});
+
+// A test is its own element in Go and Python, as it is in TypeScript: the test claims the node the
+// function pattern would, and every other function stays a function.
+describe("a test in go and python is a test_case", () => {
+  const cases: readonly (readonly [string, string, string])[] = [
+    [
+      "go",
+      'package a\nfunc helper() {}\nfunc TestAdd(t *testing.T) {\n\tt.Run("x", func(t *testing.T) {})\n}\nfunc TestMain(m *testing.M) {}\nfunc Testify(x int) {}\nfunc BenchmarkX(b *testing.B) {}\n',
+      "function:helper,test_case:TestAdd,function:TestMain,function:Testify,function:BenchmarkX",
+    ],
+    [
+      "python",
+      "def helper(): pass\ndef test_add():\n    def inner(): pass\n@mark\ndef test_dec(): pass\nclass TestK:\n    def test_m(self): pass\n    def setup(self): pass\ndef testmod(): pass\n",
+      "function:helper,test_case:test_add,test_case:test_dec,class:TestK,test_case:test_m,method:setup,function:testmod",
+    ],
+  ];
+  for (const [language, source, expected] of cases) {
+    test(`${language}: tests are test_case, the callbacks inside are their body, other functions stay`, async () => {
+      const inventory = await decompose(source, language);
+      expect(inventory.definitions.map((e) => `${e.capture}:${e.name}`)).toEqual(
+        expected.split(","),
+      );
+    });
+  }
 });

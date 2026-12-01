@@ -1,13 +1,15 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
+import { runsBase } from "../core/provider/debug.ts";
+import { registerUi } from "../core/ui-registry.ts";
 import { serveApiRequest } from "./api.ts";
 
 /**
  * Response compression, standard Accept-Encoding negotiation: br preferred, then gzip, else
  * identity. Applies to compressible types (JSON API responses and text assets); the run-summary
- * fetch is ~0.9 MB raw and drops ~10x on the wire. Shared by every server surface (the app's prod
- * server, the SDK's startUi) — one compression treatment, no drift.
+ * fetch is ~0.9 MB raw and drops ~10x during transfer. Shared by every server surface (the app's
+ * prod server, the SDK's startUi) — one compression treatment, no drift.
  */
 export async function compress(res: Response, req: Request): Promise<Response> {
   const type = res.headers.get("content-type") ?? "";
@@ -170,9 +172,14 @@ export async function startUi(options: StartUiOptions = {}): Promise<UiServer> {
       return new Response("not found", { status: 404 });
     },
   });
+  const root = resolve(options.root ?? runsBase());
+  const unregister = registerUi(root, server.url.toString());
   return {
     url: server.url.toString(),
     port: server.port ?? 0,
-    close: () => server.stop(true),
+    close: () => {
+      unregister();
+      server.stop(true);
+    },
   };
 }

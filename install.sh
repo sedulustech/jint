@@ -1,18 +1,15 @@
 #!/usr/bin/env bash
-# Install the jint binary from GitHub releases.
+# Install the jint beta binary.
 #
-#   curl -fsSL https://raw.githubusercontent.com/sedulustech/jint/main/install.sh | bash
-#   curl -fsSL .../install.sh | VERSION=v1.2.3 bash   # pin to a release
+#   curl -fsSL https://raw.githubusercontent.com/sedulustech/jint/feat/decisions-model/install.sh | bash
 #
-# VERSIONLESS by design: the script carries no version literal - it resolves
-# releases/latest/download/ (GitHub's permanent redirect to the newest published
-# release; drafts never resolve), verifies the sha256 against checksums.txt, and
-# installs the binary into ~/.local/bin.
+# jint is in beta, and the beta channel is the only one. The site keeps one build, in
+# download/beta-<sha6>/, and download/beta/COMMIT names its commit. The script reads that pointer,
+# downloads the build it names, verifies the sha256 against checksums.txt, and installs the binary
+# into ~/.local/bin. The script carries no version.
 #
-# RELEASE_BASE is the test hook (defaults to https://github.com/sedulustech/jint/releases):
-# point it at a local file:// or http directory to stand in for GitHub releases.
-# URLs are built as ${RELEASE_BASE}/latest/download/... or, with VERSION pinned,
-# ${RELEASE_BASE}/download/${VERSION}/...
+# RELEASE_BASE is the test hook (defaults to https://jint.sh/dl): point it at a local file:// or
+# http directory that holds download/beta/COMMIT and download/beta-<sha6>/ to stand in for the site.
 
 set -euo pipefail
 
@@ -21,11 +18,9 @@ usage() {
 jint installer
 
 Usage:
-  curl -fsSL https://raw.githubusercontent.com/sedulustech/jint/main/install.sh | bash
-  curl -fsSL .../install.sh | VERSION=v1.2.3 bash    # pin to a release (env on the bash side of the pipe)
+  curl -fsSL https://raw.githubusercontent.com/sedulustech/jint/feat/decisions-model/install.sh | bash
 
-Environment:
-  VERSION    release tag to install (default: latest)
+Installs the current jint beta build from https://jint.sh/dl into ~/.local/bin.
 EOF
 }
 
@@ -46,12 +41,7 @@ main() {
     -h|--help) usage; return 0 ;;
   esac
 
-  local base="${RELEASE_BASE:-https://github.com/sedulustech/jint/releases}"
-  if [ -n "${VERSION:-}" ]; then
-    base="${base}/download/${VERSION}"
-  else
-    base="${base}/latest/download"
-  fi
+  local site="${RELEASE_BASE:-https://jint.sh/dl}" base commit
 
   # tmp is deliberately NOT local: the EXIT trap (below) still needs it after main returns
   local tarball bin_dir
@@ -102,6 +92,15 @@ main() {
 
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
+  # one pointer read picks the build; every file then comes from that build's own directory
+  download "${site}/download/beta/COMMIT" "${tmp}/COMMIT"
+  read -r commit < "${tmp}/COMMIT" || true
+  commit="${commit:0:6}"
+  if [ "${#commit}" -ne 6 ]; then
+    echo "jint install: the beta pointer is unreadable" >&2
+    return 1
+  fi
+  base="${site}/download/beta-${commit}"
   echo "downloading ${base}/${tarball}"
   download "${base}/${tarball}" "${tmp}/${tarball}"
   download "${base}/checksums.txt" "${tmp}/checksums.txt"

@@ -1,19 +1,23 @@
 # jint
 
-jint (jev lint) measures code with AI-classifier judgments (TypeSafe System One / jev) and turns raw readings into actionable output via user-configurable callbacks. Sensors in, signals out.
+jint is an AI-classifier lint tool: it measures code with classifier judgments (asked of a provider) and turns raw values into actionable output via user-configurable callbacks. Sensors in, signals out.
 
 ## Design
 
-CLI -> SDK -> jev; config is a single small typed file. The CLI is a thin client of the SDK — every CLI capability must exist as an SDK option first; nothing is CLI-only.
+CLI -> SDK -> provider; config is a single small typed file. The CLI is a thin client of the SDK — every CLI capability must exist as an SDK option first; nothing is CLI-only.
 
-### Adding defaults
+### Adding rules to a domain
 
-A rule is not promoted to the default set from one corpus: single-language calibration overfits that language's naming and structure conventions.
+A rule is not promoted into an official domain from one corpus: single-language calibration overfits that language's naming and structure conventions.
 
-- Test small on many languages, not big on a couple: a few healthy units plus a few defective fixtures per language. A language's conventions show in a few units; another hundred units of the same language add little.
+- Test small on many languages, not big on a couple: a sample of real units per language. A language's conventions show in a few units; another hundred units of the same language add little.
+- Calibrate only on real code: agent-generated code from benchmarks, or existing open-source software. Never on fixtures written for the rule - they match the criteria by construction and prove nothing. Label a sample of the values by hand: reruns show stability, only labels show correctness.
+- Aim for orthogonal rules: a rule's value should not depend on what another rule reads, so two
+  rules should not ask nearly the same question. When a new rule overlaps an existing one, merge
+  them or reword one until it judges a different dimension.
 - Document the healthy-max / defective-min gap for each language; thresholds must sit inside every measured gap.
 - Validate that the rule's claim survives each language's conventions (naming style, file/package layout) rather than only its syntax.
-- Precedent: is_filename_fitting (issue 006) — TS test 0.36/0.88, Go test 0.25/0.72 (cobra + lying-name fixtures), verb-name and package-per-dir conventions checked before promotion.
+- Precedent: has_filename_mismatch, then named is_filename_fitting (issue 006) — TS test 0.36/0.88, Go test 0.25/0.72 (cobra plus fixtures, before fixtures were ruled out), verb-name and package-per-dir conventions checked before promotion.
 
 ## Capture behavior
 
@@ -25,6 +29,9 @@ promoting a word into the shared tier is the only ceremony; a grammar's own capt
 .scm line. The guard test (capture-facts.guard.test.ts) fails the suite if a capture-keyed
 table appears anywhere else, and tests/capture-directives-e2e.test.ts keeps the open path
 proven - edit a .scm before you edit the engine.
+
+A capture is named after the grammar's node, without the words that describe its syntax. A name of
+our own is for a capture that groups nodes, or when the node's name says nothing about what it is.
 
 ## UI
 
@@ -59,7 +66,9 @@ stays stateless.
 
 ## Testing
 
-Unit tests are colocated next to the source they test (src/**/*.test.ts). The root tests/ directory holds only end-to-end/integration tests (process-spawning, e.g. the CLI binary) and shared helpers. Shared fixtures live in tests/fixtures/; single-consumer fixtures live next to their test. Run: bun test --parallel.
+Unit tests are colocated next to the source they test (src/**/*.test.ts). The root tests/ directory holds only end-to-end/integration tests (process-spawning, e.g. the CLI binary) and shared helpers. Shared fixtures live in tests/fixtures/; single-consumer fixtures live next to their test. Run: bun test --parallel=8.
+
+One-off experiments and probes are not tracked: write them in ./tmp, which is gitignored, and delete them or keep them elsewhere when the question is answered. A script in scripts/ is something the repo runs (build, generate, release), never an experiment.
 Browser tests locate controls structurally - role, aria-label, data-testid, aria-controls -
 never by rendered text: copy changes, structure is the contract. Text assertions are for data
 values, and anchor in a structural container.

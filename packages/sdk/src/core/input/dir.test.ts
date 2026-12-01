@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { walkDir, parseGitignore, compilePattern } from "./dir.ts";
@@ -42,7 +42,7 @@ describe("walkDir", () => {
 
   test("non-source files yield raw units: measured or covered by lint, never dropped here", async () => {
     const paths = await collect("tests/fixtures/sample-dir");
-    expect(paths).toContain("data.json"); // unmapped extension: a unit, lint decides its fate
+    expect(paths).toContain("data.ini"); // unmapped extension: a unit, lint decides its fate
     expect(paths).toContain("README.md"); // unmapped extension
     expect(paths).toContain("Makefile"); // extensionless
     expect(paths).toContain("good.ts"); // sources unaffected
@@ -56,7 +56,7 @@ describe("walkDir", () => {
 
   test("config exclude patterns prune on top of defaults", async () => {
     const paths = await collect("tests/fixtures/sample-dir", ["**/more.ts"]);
-    expect(paths).toEqual(["Makefile", "README.md", "data.json", "good.ts"]);
+    expect(paths).toEqual(["Makefile", "README.md", "data.ini", "good.ts"]);
   });
 
   test("the input accounting: every scope counts, first-match attribution per glob", async () => {
@@ -87,7 +87,7 @@ describe("walkDir", () => {
   test("walk-union: a dirOnly include pattern (trailing slash) admits the subtree - the ONE matcher's ancestor semantics", async () => {
     // the collapsed dirOnly matcher (patternMatchesFile) serves the walker's scopes too:
     // "sub/" names a directory, so sub/more.ts is admitted through any ancestor match - exactly
-    // what rule scopes have always done (review 396888e finding 2's drift, now one matcher)
+    // the same semantics rule scopes use
     const stats = inputStats();
     const paths: string[] = [];
     for await (const unit of walkDir(
@@ -302,4 +302,24 @@ describe("secret-shaped denylist (directory walk)", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+});
+
+describe("walkDir read failures", () => {
+  test.skipIf(process.getuid?.() === 0)(
+    "a file that cannot be opened stops the walk with ENTRYPOINT_UNREADABLE, so the run can start over",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "jint-walk-unreadable-"));
+      try {
+        await Bun.write(join(root, "a.ts"), "export const a = 1;\n");
+        await Bun.write(join(root, "b.ts"), "export const b = 1;\n");
+        await chmod(join(root, "b.ts"), 0o000);
+        await expect(collect(root)).rejects.toMatchObject({
+          code: "ENTRYPOINT_UNREADABLE",
+          message: expect.stringContaining("cannot read file"),
+        });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 });

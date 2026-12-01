@@ -2,14 +2,15 @@
  * Regenerates the checked-in generated artifacts from source:
  *
  * - Jint.schema.json from CONFIG_SCHEMA (packages/sdk/src/config/load.ts)
- * - Docs/rules.md from the default rules (packages/defaults/src/index.ts)
- * - Skills/jint-follow/SKILL.md, skills/jint-author/SKILL.md, skills/jint-author/REFERENCE.md
- * - Docs/targets.md from the target vocabulary and each embedded grammar's queries.scm census
- * - Docs/directives.md from the loader's directive vocabulary and each embedded grammar's use of it
+ * - The run-UI address region in skills/writing-rules/SKILL.md: the prose around it is hand-written
+ * - The generated tables in docs/targets.md (the target vocabulary and each embedded grammar's
+ *   queries.scm census) and docs/directives.md (the loader's directive vocabulary): the prose
+ *   around the markers is hand-written
  *
- * Run after any config-schema, default-rule, or skill change: bun run schema (wired into bun run
- * validate). Outputs are checked in so editors resolve "$schema" without running jint and docs stay
- * browsable, and CI diffs them against this output to catch drift - generated means never stale.
+ * Run after any config-schema, rule-domain, or skill change: bun run schema:generate (connected to
+ * bun run validate). Outputs are checked in so editors resolve "$schema" without running jint and
+ * docs stay browsable, and CI diffs them against this output to catch drift - generated means never
+ * stale.
  *
  * Structure: pure render functions (strings in, strings out) plus GENERATED_OUTPUTS; a thin
  * writeGeneratedOutputs() edge is the only code that touches the filesystem. Consumers of the
@@ -18,38 +19,42 @@
  * GENERATED_OUTPUTS).
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
-import {
-  defaultRules as defaultSpecs,
-  type NoulRuleSchema,
-  type RuleSchema,
-  type ScoreRuleSchema,
-} from "@jint/defaults";
-import { CONFIG_SCHEMA } from "@jint/sdk";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { CONFIG_SCHEMA, ENV_VARS } from "@jint/sdk";
 import { validateRunSearch } from "../packages/app/src/router.tsx";
-import { VERBS } from "../packages/cli/src/cli.ts";
-import { ruleTargets } from "../packages/contract/src/handlers.ts";
-import { knownLanguages } from "../packages/sdk/src/core/grammars/grammars.ts";
 import {
-  directiveVocabulary,
-  parseScmPatterns,
-  scmCaptureDeclarations,
-  scmDirectives,
-  type DirectiveRow,
-} from "../packages/sdk/src/core/grammars/query.ts";
-import { isSharedCapture } from "../packages/sdk/src/core/grammars/shared.ts";
+  EXIT_CODES,
+  FLAGS,
+  GLOBAL_FLAG_NAMES,
+  NOUNS,
+  VERBS,
+  flagBlurb,
+  flagExample,
+  flagsOfVerb,
+} from "../packages/cli/src/cli.ts";
+import { RULE_TARGETS } from "../packages/contract/src/handlers.ts";
+import { EMBEDDED } from "../packages/sdk/src/core/grammars/grammars.ts";
+import { directiveVocabulary, type DirectiveRow } from "../packages/sdk/src/core/grammars/query.ts";
+import { FUNCTION_FIELD_SCHEMAS } from "../packages/sdk/src/core/rules/custom/schema.ts";
+import { SHAPE_SCHEMAS } from "../packages/sdk/src/core/rules/custom/shape.ts";
 
 const GENERATION_NOTE =
-  "GENERATED FILE — do not edit. Regenerate with: bun run schema (scripts/generate-schema.ts, from src/config/load.ts CONFIG_SCHEMA).";
+  "GENERATED FILE — do not edit. Regenerate with: bun run schema:generate (scripts/generate-schema.ts, from src/config/load.ts CONFIG_SCHEMA).";
 
 export const GENERATED_OUTPUTS = [
   "jint.schema.json",
-  "docs/rules.md",
-  "skills/jint-follow/SKILL.md",
-  "skills/jint-author/SKILL.md",
-  "skills/jint-author/REFERENCE.md",
   "docs/targets.md",
   "docs/directives.md",
+  "docs/config.md",
+  "docs/grammars.md",
+  "packages/sdk/src/core/grammars/embedded/SOURCES.md",
+  "docs/reference/config.md",
+  "docs/reference/environment.md",
+  "docs/reference/cli.md",
+  "web/src/data/reference.json",
+  "skills/writing-rules/SKILL.md",
 ];
 
 // ---------------------------------------------------------------------------
@@ -61,424 +66,22 @@ export function renderSchemaJson(): string {
   return JSON.stringify(schema, null, 2) + "\n";
 }
 
-function renderScoreHandle(map: ScoreRuleSchema["handle"]["map"]): string {
-  const levels = map.map((tier) => (typeof tier === "string" ? tier : tier.level));
-  const messages = map.flatMap((tier) =>
-    typeof tier !== "string" && tier.message !== undefined ? [`"${tier.message}"`] : [],
-  );
-  return [`score map: ${levels.join(" → ")}`, ...messages].join(", ");
-}
-
-function renderThresholdHandle(handle: NoulRuleSchema["handle"]): string {
-  const tiers = Object.entries(handle) as [string, Record<string, number | string>][];
-  const thresholds = tiers.map(([level, op]) => {
-    const [opName, threshold] = Object.entries(op)[0]!;
-    return `${level} ${opName.replace(/_/g, " ")} ${threshold}`;
-  });
-  const messages = tiers.flatMap(([, op]) =>
-    typeof op.message === "string" ? [`"${op.message}"`] : [],
-  );
-  return [...thresholds, ...messages].join(", ");
-}
-
-export function renderHandleCell(spec: RuleSchema): string {
-  return spec.kind === "score"
-    ? renderScoreHandle(spec.handle.map)
-    : renderThresholdHandle(spec.handle as NoulRuleSchema["handle"]);
-}
-
-export function renderRuleSection(spec: RuleSchema): string {
-  const isScore = spec.kind === "score";
-  const out: string[] = [];
-  out.push(`## \`${spec.name}\`\n\n`);
-  const handle = renderHandleCell(spec);
-  // oxfmt-aligned tables: pad every cell to the column's widest entry, dash-rule included
-  const cells = [
-    ["kind", isScore ? "score" : "noul"],
-    // targets render joined: the explicit list form (the defaults' union) is one cell
-    ["target", Array.isArray(spec.target) ? spec.target.join(", ") : String(spec.target)],
-    ["handle", handle],
-  ];
-  const width = cells.map(([header, value]) => Math.max(header.length, value.length));
-  const tableRow = (values: string[]) =>
-    `| ${values.map((v, i) => v.padEnd(width[i]!)).join(" | ")} |\n`;
-  out.push(tableRow(cells.map(([h]) => h)));
-  out.push(`| ${width.map((w) => "-".repeat(w)).join(" | ")} |\n`);
-  out.push(tableRow(cells.map(([, v]) => v)) + "\n");
-  out.push(`**Instructions.** ${spec.instructions}\n\n`);
-  if (isScore) {
-    spec.criteria.forEach((criterion, i) => out.push(`**Score ${i}.** ${criterion}\n\n`));
-  } else {
-    out.push(`**True.** ${spec.criteria.true}\n\n`);
-    out.push(`**False.** ${spec.criteria.false}\n\n`);
-  }
-  return out.join("");
-}
-
-export function renderRulesDoc(specs: readonly RuleSchema[]): string {
-  const frontmatter =
-    "---\n" +
-    "title: Rules\n" +
-    "description: The default rule set, rendered from the default rules. Generated - do not edit.\n" +
-    "---\n\n";
-  const out = [
-    frontmatter,
-    "# Default rules\n\n",
-    "Rendered verbatim from the spec package (@jint/defaults). Instructions are the yes/no question " +
-      "the classifier answers per element; criteria pins what each answer means; the target is the " +
-      "element role the rule judges; the handle turns readings into findings. Editing any of these in " +
-      "the specs is a recalibration event. Regenerate: `bun run schema`.\n\n",
-  ];
-  for (const spec of specs) out.push(renderRuleSection(spec));
-  return out.join("").replace(/\n+$/, "\n");
-}
-
-// The rule-schema material, rendered from the same sources as the schema and the specs, so the
-// authoring doc cannot rot behind the wire shape.
-type SchemaPropertyMeta = { description?: string; const?: string };
-
-export function extractRuleSchemaProps(): Record<string, SchemaPropertyMeta> {
-  const ruleItems = (CONFIG_SCHEMA.properties.rules as { items: { anyOf: unknown[] } }).items;
-  const ruleObject = ruleItems.anyOf.find(
-    (v) => (v as { anyOf?: unknown[] }).anyOf !== undefined,
-  ) as { anyOf: Array<{ properties: Record<string, { description?: string; const?: string }> }> };
-  return ruleObject.anyOf[0]!.properties;
-}
-
-const FALLBACK_DESCRIPTIONS: Record<string, string> = {
-  name: "The rule id: findings join back to it; config rules later in the array override same-named earlier ones.",
-  criteria:
-    "The two-sided contract: noul carries {true, false}; score carries an ordered rubric (score 0..N). The defect side decides the handle direction.",
-  target:
-    "What the rule judges: files = the whole unit; functions/definitions/comments/imports = elements derived from the parse.",
-  handle:
-    "When readings surface as findings; the shape depends on kind (the two descriptions below).",
-  include:
-    "Rule scoping: glob list over walked paths; replaces any fragment-level scope wholesale. Config exclude stays absolute.",
-  exclude:
-    "Rule scoping: glob list over walked paths; replaces any fragment-level scope wholesale. Config exclude stays absolute.",
-};
-const noulHandle =
-  "Noul handle (noul rules only): per-threshold comparison operators declare the direction. Declare at least one tier - warn, error, or both; a handle with neither is rejected. An error-only handle fires error past its threshold and passes otherwise. When both tiers are present, warn is the wider region and error the strictly narrower one (same direction, ordered toward the defect: greater warn < greater error, or less warn > less error). silent_band [lo, hi] keeps raw-p readings inside it silent (must be ordered, must not cover the whole scale, must not contain any declared threshold value); absent = everything surfaces.";
-const scoreHandle =
-  "Score handler (score rules only): one level per criteria entry, indexed by score 0..N. Direction is expressed by the map itself (high-bad: [pass, pass, warn, error]; high-good: [error, warn, pass, pass]). The length MUST equal the criteria count and at least one level must be non-pass.";
-const callbackHandle =
-  'Callback custom rules (TS config only): handle may be a (results, ctx) => decisions function, one decision per reading: { severity: "error" | "warn" | null, message? }. Null severity is silent (measurement only). message is an instruction to the caller fixing the finding; severity says whether, message says how - it renders beneath the finding line and rides the report as finding.message.';
-
-export function renderRuleSchemaBlock(props: Record<string, SchemaPropertyMeta>): string {
-  const propRows = Object.entries(props)
-    .map(
-      ([key, meta]) =>
-        "| `" +
-        key +
-        "` | " +
-        (meta.description ?? FALLBACK_DESCRIPTIONS[key] ?? meta.const ?? "") +
-        " |",
-    )
-    .join("\n");
-  return [
-    "| key | meaning |",
-    "| --- | --- |",
-    propRows,
-    "",
-    "Handles, both kinds - direction lives in the handle, never in prose:",
-    "",
-    "- **noul** (yes/no): `" + noulHandle + "`",
-    "- **score** (scored rubric): `" + scoreHandle + "`",
-    "",
-    callbackHandle,
-  ].join("\n");
-}
-
-// The fixer-message table, derived from the same handle message fields the
-// findings renderer reads - never hand-copied, so the follower skill cannot
-// drift from the messages it is told to execute.
-export type FixerMessage = { rule: string; severity: string; message: string };
-
-export function collectFixerMessages(specs: readonly RuleSchema[]): FixerMessage[] {
-  const messages: FixerMessage[] = [];
-  for (const spec of specs) {
-    if (spec.kind === "score") {
-      for (const entry of spec.handle.map) {
-        if (typeof entry !== "string" && typeof entry.message === "string") {
-          messages.push({ rule: spec.name, severity: entry.level, message: entry.message });
-        }
-      }
-    } else {
-      for (const [level, op] of Object.entries(spec.handle)) {
-        const message = (op as { message?: string }).message;
-        if (typeof message === "string") {
-          messages.push({ rule: spec.name, severity: level, message });
-        }
-      }
-    }
-  }
-  return messages;
-}
-
-export function renderFixerTable(messages: readonly FixerMessage[]): string {
-  return [
-    "| rule | severity | fixer message |",
-    "| --- | --- | --- |",
-    ...messages.map((m) => `| \`${m.rule}\` | ${m.severity} | ${m.message} |`),
-  ].join("\n");
-}
-
-// --- skills/jint-follow/SKILL.md -------------------------------------------
-export function renderSkillFollow(specs: readonly RuleSchema[]): string {
-  const fixerTable = renderFixerTable(collectFixerMessages(specs));
-  const follow = [
-    "---",
-    "name: jint-follow",
-    "description: >",
-    "  Run jint on a path and resolve its findings. Use when measuring code quality,",
-    "  naming, or comments and fixing what jint flags. Triggers: jint, jev lint.",
-    "---",
-    "",
-    "<!-- Generated - do not edit. Regenerate with: bun run schema -->",
-    "",
-    "# jint - run it, fix what it flags",
-    "",
-    "jint measures code with AI-classifier judgments and prints findings: a severity",
-    "and, for most rules, a fixer message that states the exact fix.",
-    "",
-    "## Run it",
-    "",
-    "Install: https://github.com/sedulustech/jint#install.",
-    "`TYPESAFE_API_KEY` must be in the environment. Every flag, including output",
-    "formats and scoping, lives in `jint --help` - the tool's own contract, not",
-    "duplicated here.",
-    "",
-    "A whole path: `jint run <path>`. One element: `jint run <path>@L<line> --rule",
-    "<rule>`. The CLI echoes which element an @L selector captured - verify that",
-    "element is the one you mean before fixing anything.",
-    "",
-    "Anchors are PRE-EDIT. `@L<n>` names the line the run saw, not the line that",
-    "exists now. After any edit, re-anchor: grep the declaration, re-run.",
-    "",
-    "## Read the findings",
-    "",
-    "A finding carries a severity and a fixer message. Severity + message is the",
-    "whole actionable surface - not the schema, not thresholds, not score numbers.",
-    "",
-    "The canonical fixer message per rule (rendered from the same tables the CLI",
-    "uses, so this cannot drift from the messages you will see):",
-    "",
-    fixerTable,
-    "",
-    "A finding without a row above carries no fixer message; the finding's own text",
-    "is the instruction.",
-    "",
-    "## Spend",
-
-    "Every run costs classifier spend. Measure the smallest surface that answers",
-    "the question.",
-
-    "- Fixing one finding: re-run scoped to that element (`path@L<line>`), not the",
-    "  file, not the tree.",
-    "- Working in one file: run that file, not the directory.",
-    "- A full run is for discovering findings; scoped runs are for verifying a fix.",
-    "## The fix loop",
-    "",
-    "1. Take a finding. Re-query just that unit:",
-    "   `jint run <path>@L<line> --rule <rule>`. One query, one unit, one verdict.",
-    "2. Read the element the CLI echoed. Verify it is the finding's target.",
-    "3. Execute the fixer message EXACTLY. The message is canonical - do not",
-    "   interpret, soften, or improve on it. Do not fork: no partial fix, no",
-    "   rewording that leaves the flagged thing in place.",
-    "4. Edit the source file itself. Captures and request dumps record what was",
-    "   judged, not how the file is written now; their indentation is not source.",
-    "5. Re-anchor at the current line and re-query to confirm the finding is gone.",
-    "",
-    "## Hard rules",
-    "",
-    "- Never edit rules, thresholds, the engine, or config to make a finding pass.",
-    "- If you believe a finding is wrong, report it and stop. Do not work around it.",
-    "- Do not read the schema, thresholds, or score numbers. Severity + message is",
-    "  all you act on.",
-    "",
-  ];
-  return follow.join("\n");
-}
-
-// The run UI and a reading's address in it: the verb and its description come from the CLI, the
-// params from the app router - if the router drops one, generation fails instead of the skill
-// teaching a dead link.
+// The run UI and a classification's address in it. The commands are the CLI's own examples and the
+// address params are the app router's: if the router drops one, generation fails instead of the
+// skill teaching a dead link.
 export function renderRunAddress(): string {
-  const params = { rule: "<rule>", input: "<input>" };
-  const accepted = validateRunSearch(params);
-  for (const key of Object.keys(params)) {
-    if (!(key in accepted)) throw new Error(`the run UI no longer accepts the '${key}' param`);
+  const routeParams = { rule: "<rule>", input: "<input>" };
+  const acceptedParams = validateRunSearch(routeParams);
+  for (const param of Object.keys(routeParams)) {
+    if (!(param in acceptedParams))
+      throw new Error(`the run UI no longer accepts the '${param}' param`);
   }
-  const query = Object.keys(params)
-    .map((key) => `${key}=<${key}>`)
+  const addressQuery = Object.keys(routeParams)
+    .map((param) => `${param}=<${param}>`)
     .join("&");
-  const serve = `\`${VERBS.serve.example}\`: ${VERBS.serve.blurb.split(" - ")[0]}; it prints its URL.`;
-  return `${serve} A reading's address there: \`<serve url>/runs/<run.id>?${query}\`, with \`run.id\` and the reading's \`input\` from \`--json\`. URL-encode \`input\`: it contains \`#\`.`;
-}
-
-// --- skills/jint-author/SKILL.md -------------------------------------------
-export function renderSkillAuthor(ruleSchemaBlock: string, exampleJson: string): string {
-  const author = [
-    "---",
-    "name: jint-author",
-    "description: >",
-    "  Author and calibrate jint rules: criteria, handles, fixer messages, and the",
-    "  calibration ritual - small tests on many languages - for promoting a rule to the",
-    "  default set.",
-    "  Triggers: rule calibration, jint rules.",
-    "---",
-    "",
-    "<!-- Generated - do not edit. Regenerate with: bun run schema -->",
-    "",
-    "# jint - author and calibrate rules",
-    "",
-    "jint measures code: rules in, findings out. A **rule** compiles to one question",
-    "for **jev** (TypeSafe's System One classifier); each answer is a calibrated",
-    "reading; a reading that crosses the rule's thresholds becomes a **finding**.",
-    "",
-    "## Rules are data",
-    "",
-    "Every rule (noul included) may carry `instructions`: the yes/no question the",
-    "model answers, one sentence, stating the claim. The compiler always prepends a",
-    'kind sentence ("This unit is a function definition.") to whatever you write, so',
-    "never state the element kind yourself. Changing instructions is a recalibration",
-    "event. Criteria pin what each answer means; for score rules the ordered",
-    "criteria list is the score legend (score 0..N).",
-    "",
-    ruleSchemaBlock,
-    "",
-    "A live config example, serialized from real default specs (always the current",
-    "wire shape):",
-    "",
-    "```json",
-    "AUTHOR_EXAMPLE_PLACEHOLDER",
-    "```",
-    "",
-    "Worked examples and failure shapes: REFERENCE.md next to this file.",
-    "",
-    renderRunAddress(),
-    "",
-    "## Fixer messages are decisive",
-    "",
-    "A handle tier's `message` is the instruction the fixing agent executes. Write",
-    'it imperative and singular: "Remove this comment." One action, no forks, no',
-    'alternatives - a forked message ("remove it, or better, rewrite the function")',
-    "gives the agent a choice, and a choice is where fixes die.",
-    "",
-    "Measured: an agent briefed with extra rule taxonomy kept 34 error-tier",
-    'comments; an agent briefed only with "follow the fixer messages" reached zero.',
-    "The message is the intervention. Everything else is rationalization material.",
-    "",
-    "## Preview the population",
-    "",
-    "Before calibrating, see what the rule will judge. `jint capture` runs the",
-    "extraction only - no classifier calls, no cost:",
-    "",
-    "```bash",
-    "jint capture <path>                  # every element: grammar, capture, span, name",
-    "jint capture <path> --rule <name>    # mark the elements this rule judges",
-    "```",
-    "",
-    "A defect in code that no element covers is invisible to every rule. If the",
-    "construct you want judged is not an element, the fix is a capture in the",
-    "grammar's queries.scm, not a rule: see docs/captures.md and docs/directives.md",
-    "(https://github.com/sedulustech/jint/tree/main/docs).",
-    "",
-    "## The calibration ritual",
-    "",
-    "A rule is not promoted to the default set from one corpus:",
-    "single-language calibration overfits that language's naming and structure",
-    "conventions.",
-    "",
-    "- Test small on many languages, not big on a couple: a few healthy units plus",
-    "  a few defective fixtures per language. A language's conventions show in a few",
-    "  units; another hundred units of the same language add little.",
-    "- Document the healthy-max / defective-min gap for each language; thresholds",
-    "  must sit inside every measured gap.",
-    "- Validate that the rule's claim survives each language's conventions (naming",
-    "  style, file/package layout), not only its syntax.",
-    "- Defective fixtures are mandatory: a rule with no defective example is a",
-    "  hypothesis, not a rule.",
-    "",
-    'AGENTS.md ("Adding defaults") is the authority for this ritual, including the',
-    "precedent (is_filename_fitting, issue 006: TS test 0.36/0.88, Go test",
-    "0.25/0.72). Defer to it; do not restate thresholds here.",
-    "",
-  ];
-  return author.join("\n").replace("AUTHOR_EXAMPLE_PLACEHOLDER", exampleJson);
-}
-
-const specJson = (spec: unknown) => JSON.stringify(spec, null, 2);
-
-export function renderReference(noulSpec: RuleSchema, scoreSpec: RuleSchema): string {
-  const reference = [
-    "# jint authoring - reference",
-    "",
-    "Generated - do not edit. Regenerate with: `bun run schema`.",
-    "",
-    "## What jev is (read before writing criteria)",
-    "",
-    "jev is a System One classifier, not a chat model: it returns calibrated",
-    "probabilities (noul, 0..1) or rubric scores, no explanations. Key properties:",
-    "",
-    "- **0.5 is undecided, not medium.** A noul of 0.45 vs 0.55 is not a ranking.",
-    "- **Calibrated middle matters.** Thresholds live in the 0.3-0.8 band; generic",
-    "  LLMs quantize to 0/1 and are useless here (measured: gemini flash-lite).",
-    "- **State shape changes readings.** One state x many questions is valid; the",
-    "  matrix form (many states + many questions in one call) averages everything.",
-    "  jint handles this for you - never stack elements into one state yourself.",
-    "",
-    "## Noul example: a two-sided criteria contract",
-    "",
-    `Rendered from the live default spec \`${noulSpec.name}\` (always the current`,
-    "wire shape):",
-    "",
-    "```json",
-    specJson(noulSpec),
-    "```",
-    "",
-    "Note the shape: `true` names the exact observable condition for yes, `false`",
-    "for no, and both sides are exhaustive. The defect side decides the handle",
-    "direction.",
-    "",
-    "## Score example: the scored rubric",
-    "",
-    "Use a rubric when the property is graded, not yes/no. The instructions carry a",
-    'scoping sentence ("do not score X here"); the ordered criteria are the score',
-    "legend; levels are descriptions, not true/false. Rendered from the live spec",
-    `\`${scoreSpec.name}\`:`,
-    "",
-    "```json",
-    specJson(scoreSpec),
-    "```",
-    "",
-    "## The criteria shape that fails",
-    "",
-    "This shape reads reasonable and fails on a healthy corpus:",
-    "",
-    "```json",
-    '  "rules": [',
-    "    {",
-    '      "name": "will_naming_drift",',
-    '      "target": "definitions",',
-    '      "criteria": {',
-    '        "true": "The change introduces naming drift: the same concept is called by different names across the change.",',
-    '        "false": "Naming is consistent."',
-    "      },",
-    '      "handle": { "warn": { "greater_than": 0.5 }, "error": { "greater_than": 0.7 } }',
-    "    }",
-    "  ]",
-    "```",
-    "",
-    "It fails three ways: `false` is generic (name the exact observable condition),",
-    "the claim spans multiple elements - the model compares against names it cannot",
-    'see - and "drift" invites narrating quality instead of checking a condition.',
-    "The fix is never thresholds; rewrite the criteria until they name an observable",
-    "condition.",
-    "",
-  ];
-  return reference.join("\n");
+  const serveSentence = `\`${VERBS.ui.example}\`: ${VERBS.ui.blurb.split(" - ")[0]}; it prints its URL.`;
+  const showSentence = `\`${flagExample("ui", "--last")}\` lists the newest runs with each one's page.`;
+  return `${serveSentence} While it is up, a run prints its own page: \`report.run.url\` in \`--json\`, and a \`ui ->\` line on stderr. A classification's address adds \`?${addressQuery}\` to that page, with the classification's \`input\` from \`--json\`. URL-encode \`input\`: it contains \`#\`. ${showSentence}`;
 }
 
 interface Row {
@@ -486,7 +89,6 @@ interface Row {
   namespace: string;
   singular: string;
   resolves: string;
-  grammars: string;
   frame: string;
   scope: string;
 }
@@ -494,22 +96,13 @@ interface Row {
 const CAPTURE_NAMESPACE = "CAPTURE";
 const FILE_NAMESPACE = "FILE";
 
-export function renderTargetsDoc(
-  census: Readonly<Record<string, ReadonlySet<string>>>,
-  grammarOrder: readonly string[],
-): string {
-  /** Grammars whose .scm assigns any of `captures`, in registration order. */
-  const emitting = (...captures: string[]): string =>
-    grammarOrder.filter((language) => captures.some((c) => census[language]?.has(c))).join(", ") ||
-    "none";
-
+export function renderTargetsTable(): string {
   const rows: Row[] = [
     {
       target: "files",
       namespace: FILE_NAMESPACE,
       singular: "file",
       resolves: "the whole unit as source text (no walk)",
-      grammars: "every format (no grammar needed)",
       frame: "the unit's raw content under its path",
       scope: "yes",
     },
@@ -518,7 +111,6 @@ export function renderTargetsDoc(
       namespace: CAPTURE_NAMESPACE,
       singular: "function",
       resolves: "elements captured as functions",
-      grammars: emitting("function"),
       frame: "attached run + inline comments + code (the pair frame)",
       scope: "yes",
     },
@@ -527,7 +119,6 @@ export function renderTargetsDoc(
       namespace: CAPTURE_NAMESPACE,
       singular: "class",
       resolves: "elements captured as classes (the @class capture: class-like units)",
-      grammars: emitting("class"),
       frame: "attached run + inline comments + code (the pair frame)",
       scope: "yes",
     },
@@ -536,7 +127,6 @@ export function renderTargetsDoc(
       namespace: CAPTURE_NAMESPACE,
       singular: "method",
       resolves: "elements captured as methods (the @method capture: member functions)",
-      grammars: emitting("method"),
       frame: "attached run + inline comments + code (the pair frame)",
       scope: "yes",
     },
@@ -545,7 +135,6 @@ export function renderTargetsDoc(
       namespace: CAPTURE_NAMESPACE,
       singular: "type",
       resolves: "elements captured as types (interfaces, structs, enums, aliases)",
-      grammars: emitting("type"),
       frame: "attached run + inline comments + code (the pair frame)",
       scope: "yes",
     },
@@ -554,7 +143,6 @@ export function renderTargetsDoc(
       namespace: CAPTURE_NAMESPACE,
       singular: "binding",
       resolves: "elements captured as bindings (a name bound to a value)",
-      grammars: emitting("binding"),
       frame: "attached run + inline comments + code (the pair frame)",
       scope: "yes",
     },
@@ -563,8 +151,7 @@ export function renderTargetsDoc(
       namespace: CAPTURE_NAMESPACE,
       singular: "definition (umbrella)",
       resolves:
-        "SHORTHAND for every definition capture at once (functions, classes, methods, types, bindings) - the same measured set; prefer the specific targets in new rules",
-      grammars: emitting("function", "method", "class", "type", "binding"),
+        "elements captured as functions, classes, methods, types or bindings (a shorthand: prefer the specific targets in new rules)",
       frame: "attached run + inline comments + code (the pair frame)",
       scope: "yes",
     },
@@ -573,8 +160,7 @@ export function renderTargetsDoc(
       namespace: CAPTURE_NAMESPACE,
       singular: "definition (the pair frame)",
       resolves:
-        "the DOCUMENTATION pair frame: a definition judged together with the comments it owns (attached run, internal notes, docstrings); a module docstring, which has no definition frame, is its own match. An owned comment element never matches separately, so a narration rule fires once per documented definition",
-      grammars: emitting("comment", "docstring"),
+        "elements captured as comments, plus the definition each one belongs to (the comments above it, inside it, and its docstring)",
       frame: "attached run + inline comments + docstrings + code (the pair frame)",
       scope: "yes",
     },
@@ -583,8 +169,7 @@ export function renderTargetsDoc(
       namespace: CAPTURE_NAMESPACE,
       singular: "comment (element)",
       resolves:
-        "comment elements NO definition owns: standalone runs and inline comments outside any definition (the complement of comments)",
-      grammars: emitting("comment", "docstring"),
+        "elements captured as standalone comments, with no definition they belong to: the file header, runs of comments, and inline comments outside any definition",
       frame: "the comment's own text under its path",
       scope: "yes",
     },
@@ -592,8 +177,7 @@ export function renderTargetsDoc(
       target: "imports",
       namespace: CAPTURE_NAMESPACE,
       singular: "import (element)",
-      resolves: "the one merged import-group element per file",
-      grammars: emitting("import"),
+      resolves: "elements captured as imports: one merged import group per file",
       frame: "the merged import statements",
       scope: "yes",
     },
@@ -602,41 +186,19 @@ export function renderTargetsDoc(
   // Guard: the doc must have exactly one row per real target, no more, no fewer. A new target
   // without a row (or a row for a target that does not exist) fails generation loudly.
   const rowTargets = rows.map((r) => r.target).sort();
-  const realTargets = [...ruleTargets].sort();
+  const realTargets = [...RULE_TARGETS].sort();
   if (JSON.stringify(rowTargets) !== JSON.stringify(realTargets)) {
     throw new Error(
       "targets doc drifted from the vocabulary: rows " +
         JSON.stringify(rowTargets) +
-        " vs ruleTargets " +
+        " vs RULE_TARGETS " +
         JSON.stringify(realTargets),
     );
   }
 
-  const header = [
-    "---\n",
-    "title: Targets\n",
-    "description: The rule-side target table, generated from the live resolution and the grammars' patterns.\n",
-    "---\n\n",
-    "# Rule targets\n\n",
-    "GENERATED — do not edit. Regenerate with `bun run schema` (scripts/generate-schema.ts). The rows\n" +
-      "come from the target vocabulary (`@jint/contract`), the resolution predicate\n" +
-      "(`packages/sdk/src/core/rules/classify.ts`), and each grammar's own `queries.scm` census — a\n" +
-      "rule resolves what this table says or the generator fails.\n\n",
-    "The two rule-target namespaces are FILE / CAPTURE (`docs/designs/grammar-loading.md`).\n" +
-      "The table below covers the CAPTURE namespace's fixed targets; a grammar's own capture is\n" +
-      "addressed through the qualified `{grammar}:{capture}` form - markdown's four: " +
-      "`markdown:section`, `markdown:paragraph`, `markdown:list_item`, `markdown:list`; " +
-      "typescript's and tsx's top-level code: `typescript:statement_group`, `tsx:statement_group`.\n\n",
-  ];
-
   const columns: [string, (r: Row) => string][] = [
     ["target", (r) => "`" + r.target + "`"],
-    ["namespace", (r) => r.namespace],
-    ["singular", (r) => r.singular],
     ["resolves to", (r) => r.resolves],
-    ["grammars emitting it", (r) => r.grammars],
-    ["frame carried", (r) => r.frame],
-    ["scope-coupled", (r) => r.scope],
   ];
 
   const table = [
@@ -645,163 +207,535 @@ export function renderTargetsDoc(
     ...rows.map((r) => "| " + columns.map(([, v]) => v(r)).join(" | ") + " |\n"),
   ];
 
-  return header.join("") + table.join("");
+  return table.join("");
+}
+
+// --- docs/grammars.md ------------------------------------------------------
+/**
+ * The embedded grammars, one row each in registration order (the order that settles a shared
+ * extension).
+ */
+export function renderGrammarsTable(): string {
+  const rows = Object.values(EMBEDDED).map((entry) => {
+    const extensions = entry.extensions.map((e) => "`." + e.replace(/^\./, "") + "`").join(", ");
+    return `| \`${entry.language}\` | ${extensions} |`;
+  });
+  return ["| grammar | extensions |", "| --- | --- |", ...rows].join("\n");
+}
+
+// --- embedded/SOURCES.md ---------------------------------------------------
+const EMBEDDED_DIR = "packages/sdk/src/core/grammars/embedded/";
+
+export function renderGrammarSources(): string {
+  const sources = JSON.parse(
+    readFileSync(REPO_ROOT + EMBEDDED_DIR + "sources.json", "utf8"),
+  ) as Record<string, { repo: string; version: string }>;
+  const rows = Object.keys(EMBEDDED).map((id) => {
+    const source = sources[id];
+    if (source === undefined) throw new Error(`embedded/sources.json has no entry for ${id}`);
+    const sha = createHash("sha256")
+      .update(readFileSync(REPO_ROOT + EMBEDDED_DIR + `${id}/${id}.wasm`))
+      .digest("hex");
+    const link = `[${source.repo}](https://github.com/${source.repo}/releases/tag/v${source.version})`;
+    return `| \`${id}\` | ${link} | ${source.version} | \`${sha}\` |`;
+  });
+  return [
+    "<!-- GENERATED FILE — do not edit. Regenerate with: bun run schema:generate (embedded/sources.json is the input). -->",
+    "",
+    "# Embedded grammar sources",
+    "",
+    "Each wasm is the file attached to the upstream release of the same version. Compare a row with `sha256sum` of that asset.",
+    "",
+    "| grammar | repo | release | sha256 of the wasm |",
+    "| --- | --- | --- | --- |",
+    ...rows,
+    "",
+  ].join("\n");
 }
 
 // --- docs/directives.md ----------------------------------------------------
-export function renderDirectivesDoc(
-  rows: readonly DirectiveRow[],
-  usage: ReadonlyMap<string, readonly string[]>,
-): string {
+export function renderDirectivesTable(rows: readonly DirectiveRow[]): string {
   const escapePipes = (text: string) => text.replaceAll("|", "\\|");
   const lines = [
-    "---",
-    "title: Directives",
-    "description: Every #set! directive a grammar's queries.scm may declare, generated from the loader's vocabulary.",
-    "---",
-    "",
-    "# Grammar directives",
-    "",
-    "GENERATED — do not edit. Regenerate with `bun run schema` (scripts/generate-schema.ts). The rows",
-    "come from the directive vocabulary the loader validates against",
-    "(`packages/sdk/src/core/grammars/query.ts`); a directive not listed here fails at load.",
-    "",
-    'A directive rides a pattern in `queries.scm`: `(pattern) @capture (#set! "<name>" "<value>")`.',
-    "One name, one setting per file. A `capture.<name>.*` directive must ride a pattern that binds",
-    "`@<name>`. How captures become elements, and how to check them: docs/captures.md.",
-    "",
-    "| directive | values | what it does | declared in |",
-    "| --- | --- | --- | --- |",
+    "| directive | values | what it does |",
+    "| --- | --- | --- |",
     ...rows.map(
-      (row) =>
-        `| \`${row.name}\` | ${escapePipes(row.values)} | ${escapePipes(row.summary)} | ${(usage.get(row.name) ?? ["—"]).join(", ")} |`,
+      (row) => `| \`${row.name}\` | ${escapePipes(row.values)} | ${escapePipes(row.summary)} |`,
     ),
+  ];
+  return lines.join("\n") + "\n";
+}
+
+// --- docs/config.md ---------------------------------------------------------
+type ConfigNode = {
+  description?: string;
+  examples?: readonly unknown[];
+  properties?: Record<string, ConfigNode>;
+};
+
+/** `text` as `// ` comment lines wrapped to `width` columns, at `indent`. */
+function commentLines(text: string, indent: string, width = 90): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    if (line !== "" && (indent + "// " + line + " " + word).length > width) {
+      lines.push(indent + "// " + line);
+      line = word;
+    } else line = line === "" ? word : line + " " + word;
+  }
+  return [...lines, indent + "// " + line];
+}
+
+function renderConfigKeys(properties: Record<string, ConfigNode>, indent: string): string[] {
+  const lines: string[] = [];
+  for (const [key, node] of Object.entries(properties)) {
+    if (key === "$schema") continue;
+    if (node.description === undefined && node.properties === undefined) {
+      throw new Error(`config key ${key} has no description in CONFIG_SCHEMA`);
+    }
+    if (node.description !== undefined) lines.push(...commentLines(node.description, indent));
+    if (node.properties !== undefined) {
+      lines.push(
+        `${indent}${key}: {`,
+        ...renderConfigKeys(node.properties, indent + "  "),
+        `${indent}},`,
+      );
+      continue;
+    }
+    if (node.examples?.[0] === undefined) throw new Error(`config key ${key} has no example`);
+    lines.push(`${indent}${key}: ${JSON.stringify(node.examples[0])},`);
+  }
+  return lines;
+}
+
+type TableNode = {
+  type?: string;
+  description?: string;
+  default?: unknown;
+  required?: readonly string[];
+  properties?: Record<string, TableNode>;
+  items?: TableNode;
+  anyOf?: TableNode[];
+  patternProperties?: Record<string, TableNode>;
+  additionalProperties?: TableNode | boolean;
+};
+
+/** The words for a schema node's type: a table reader sees `list`, not `array`. */
+function typeWord(node: TableNode): string {
+  if (node.anyOf !== undefined) return "one of several";
+  if (node.type === "array") return node.items?.type === "string" ? "string list" : "list";
+  if (node.type === "object") return "object";
+  return node.type ?? "value";
+}
+
+const withDefault = (node: TableNode): string =>
+  (node.description ?? "") + (node.default === undefined ? "" : ` Default ${node.default}.`);
+
+const tableRow = (field: string, node: TableNode): string =>
+  `| \`${field}\` | ${typeWord(node)} | ${withDefault(node).replaceAll("|", "\\|")} |`;
+
+export function renderRunSettingsTable(): string {
+  const props = CONFIG_SCHEMA.properties as unknown as Record<string, TableNode>;
+  const rows = Object.entries(props)
+    .filter(([key]) => key !== "$schema" && key !== "rules")
+    .map(([key, node]) => tableRow(key, node));
+  return ["| Key | Type | Meaning |", "| --- | --- | --- |", ...rows].join("\n") + "\n";
+}
+
+/**
+ * The fields of a rule, from CONFIG_SCHEMA. The three kinds share most fields, so a field appears
+ * once, with the first description the schema gives it. A nested object lists its own fields under
+ * a dotted path.
+ */
+export function renderRuleFieldsTable(): string {
+  const props = CONFIG_SCHEMA.properties as unknown as Record<string, TableNode>;
+  const use = props["rules"]!.properties!["use"]!;
+  const seen = new Map<string, TableNode>();
+  const visit = (node: TableNode, path: string) => {
+    for (const branch of node.anyOf ?? []) visit(branch, path);
+    for (const [key, child] of Object.entries(node.properties ?? {})) {
+      const at = path === "" ? key : `${path}.${key}`;
+      if (!seen.has(at) && child.description !== undefined) seen.set(at, child);
+      visit(child, at);
+    }
+    if (node.items !== undefined) visit(node.items, path);
+  };
+  visit(use.items!, "");
+  const rows = [...seen].map(([field, node]) => tableRow(field, node));
+  return ["| Field | Type | Meaning |", "| --- | --- | --- |", ...rows].join("\n") + "\n";
+}
+
+// --- the reference pages ---------------------------------------------------
+/**
+ * One reference entry: the name, a few badges, a description and, for the CLI, one example. The
+ * pages are data, and two views render it: markdown for the repo and the agent, and the site's own
+ * component, which draws the badges. Neither view holds a fact the data lacks.
+ */
+export interface RefEntry {
+  readonly id: string;
+  /** 3 for a top-level entry, 4 for one nested under the entry before it. */
+  readonly level: 3 | 4;
+  readonly name: string;
+  /** A badge is text, or a [label, value] pair such as a default. Backticks mark code. */
+  readonly pills: readonly (string | readonly [string, string])[];
+  readonly body: string;
+  readonly example?: string;
+}
+
+/** Values and their meanings, for a section with nothing to show under each value. */
+export interface RefTable {
+  readonly columns: readonly [value: string, meaning: string];
+  readonly rows: readonly (readonly [value: string, meaning: string])[];
+}
+
+export interface RefSection {
+  readonly title: string;
+  readonly intro?: string;
+  readonly entries: readonly RefEntry[];
+  readonly table?: RefTable;
+}
+
+export type RefPages = Record<"config" | "environment" | "cli", readonly RefSection[]>;
+
+/** A schema node's type as a reader writes it in a config: `string[]`, not `array`. */
+function typeLabel(node: TableNode): string {
+  if (node.anyOf !== undefined) return "string | object";
+  if (node.type === "array") return node.items?.type === "string" ? "string[]" : "object[]";
+  return node.type ?? "value";
+}
+
+/**
+ * One config field. `within` is the key the section under it is named for: the section title says
+ * it, so the entry shows the path below it. The id keeps the whole path, so every anchor is
+ * unique.
+ */
+function fieldEntry(path: string, node: TableNode, required: boolean, within?: string): RefEntry {
+  return {
+    id: path.replaceAll(".", "-").toLowerCase(),
+    level: 3,
+    name: within === undefined ? path : path.slice(within.length + 1),
+    pills: [
+      typeLabel(node),
+      ...(node.default === undefined ? [] : [["default", String(node.default)] as const]),
+      ...(required ? ["required"] : []),
+    ],
+    body: (node.description ?? "").replaceAll("\n", " "),
+  };
+}
+
+/** The fields a rule's functions are written with or given, from the schemas that define them. */
+function customFieldEntries(
+  within: string,
+  fields: Readonly<Record<string, { description?: string; display?: string }>>,
+): RefEntry[] {
+  return Object.entries(fields).map(([name, schema]) => ({
+    id: `${within}-${name}`.toLowerCase(),
+    level: 3,
+    name,
+    pills: [schema.display ?? ""],
+    body: schema.description ?? "",
+  }));
+}
+
+/** The config reference: every key and rule field as one entry, all from the schema. */
+export function configSections(): RefSection[] {
+  const root = CONFIG_SCHEMA as unknown as TableNode;
+  const props = root.properties!;
+  const rules = props["rules"]!;
+  const run = Object.entries(props).filter(([key]) => key !== "$schema" && key !== "rules");
+  const scope = Object.entries(rules.properties!).filter(([key]) => key !== "use");
+  const fields = new Map<string, { node: TableNode; required: boolean }>();
+  const visit = (node: TableNode, path: string) => {
+    for (const branch of node.anyOf ?? []) visit(branch, path);
+    for (const [key, child] of Object.entries(node.properties ?? {})) {
+      const at = path === "" ? key : `${path}.${key}`;
+      if (!fields.has(at) && child.description !== undefined) {
+        fields.set(at, { node: child, required: (node.required ?? []).includes(key) });
+      }
+      visit(child, at);
+    }
+    if (node.items !== undefined) visit(node.items, path);
+  };
+  visit(rules.properties!["use"]!.items!, "");
+  const entries = (keep: (path: string) => boolean, within?: string) =>
+    [...fields]
+      .filter(([path]) => keep(path))
+      .map(([path, { node, required }]) => fieldEntry(path, node, required, within));
+  return [
+    {
+      title: "Run settings",
+      entries: run.map(([key, node]) => fieldEntry(key, node, (root.required ?? []).includes(key))),
+    },
+    {
+      title: "Rule scope",
+      entries: scope.map(([key, node]) =>
+        fieldEntry(`rules.${key}`, node, (rules.required ?? []).includes(key)),
+      ),
+    },
+    {
+      title: "Rule fields",
+      intro: "Each entry of `rules.use` is a rule name or a rule object with these fields.",
+      entries: entries((path) => !path.startsWith("handle.")),
+    },
+    {
+      title: "Rule handler fields",
+      intro:
+        "The `handle` of a rule turns its answer into a severity. The fields it takes depend on the rule kind.",
+      entries: entries((path) => path.startsWith("handle."), "handle"),
+    },
+    {
+      title: "Rule function fields",
+      intro:
+        "Functions, so they work only in `jint.config.ts`. A JSON config cannot compose a state yet: one with a `state` or `classify` field is an error.",
+      entries: customFieldEntries("function", FUNCTION_FIELD_SCHEMAS),
+    },
+    {
+      title: "Element fields",
+      intro: "The `self` a function is given: one captured element.",
+      entries: customFieldEntries("element", SHAPE_SCHEMAS.element.properties),
+    },
+    {
+      title: "Context fields",
+      intro: "The `ctx` of `handle`.",
+      entries: customFieldEntries("context", SHAPE_SCHEMAS.context.properties),
+    },
+    {
+      title: "File fields",
+      intro:
+        "The `file` of an element, and what a `files` target judges. It has the fields of an element, and these.",
+      entries: customFieldEntries("file", SHAPE_SCHEMAS.file.properties),
+    },
+  ];
+}
+
+/** The environment variables, from ENV_VARS: the one list a guard test keeps whole. */
+export function envSections(): RefSection[] {
+  return [
+    {
+      title: "Variables",
+      entries: ENV_VARS.map((v) => ({
+        id: v.name.toLowerCase().replaceAll("_", "-"),
+        level: 3,
+        name: v.name,
+        pills: v.default === "none" ? [] : [["default", v.default] as const],
+        body: v.meaning,
+      })),
+    },
+  ];
+}
+
+/**
+ * The verbs of the CLI. Under a verb, indented, come its nouns and the flags it takes, each with
+ * one example; the flags every verb takes come last. The tables are the parser's own, and so is the
+ * rule for which verb takes which flag.
+ */
+export function cliSections(): RefSection[] {
+  type FlagSpec = { arg?: string; aliases?: readonly string[] };
+  const flagEntry = (
+    verb: keyof typeof VERBS,
+    name: string,
+    id: string,
+    level: 3 | 4,
+    example = flagExample(verb, name),
+  ): RefEntry => {
+    const spec = (FLAGS as Record<string, FlagSpec>)[name]!;
+    return {
+      id,
+      level,
+      name,
+      pills: [
+        ...(spec.arg === undefined ? [] : [`\`${spec.arg}\``]),
+        ...(spec.aliases ?? []).map((alias) => `\`${alias}\``),
+      ],
+      body: flagBlurb(verb, name),
+      example,
+    };
+  };
+  const verbEntries = (Object.keys(VERBS) as (keyof typeof VERBS)[]).flatMap((name): RefEntry[] => [
+    {
+      id: `verb-${name}`,
+      level: 3,
+      name,
+      pills: [],
+      body: VERBS[name].blurb,
+      example: VERBS[name].example,
+    },
+    ...(name === "run"
+      ? Object.entries(NOUNS).map(
+          ([noun, spec]): RefEntry => ({
+            id: `noun-${noun}`,
+            level: 4,
+            name: noun,
+            pills: [],
+            body: spec.blurb,
+            example: spec.example,
+          }),
+        )
+      : []),
+    ...flagsOfVerb(name).map((flagName) =>
+      flagEntry(name, flagName, `flag-${name}-${flagName.replace(/^-+/, "")}`, 4),
+    ),
+  ]);
+  return [
+    {
+      title: "Verbs",
+      intro:
+        "The first operand is the verb. There is no default verb. The nouns and flags of a verb are indented under it.",
+      entries: verbEntries,
+    },
+    {
+      title: "Flags for every verb",
+      entries: GLOBAL_FLAG_NAMES.map((name) =>
+        flagEntry("run", name, `flag-${name.replace(/^-+/, "")}`, 3, `jint ${name}`),
+      ),
+    },
+    {
+      title: "Exit codes",
+      intro: "Every exit path of the CLI uses one of these codes. Warnings alone never fail a run.",
+      entries: [],
+      table: {
+        columns: ["Code", "Meaning"],
+        rows: EXIT_CODES.map(({ code, meaning }) => [String(code), meaning] as const),
+      },
+    },
+  ];
+}
+
+export function referencePages(): RefPages {
+  return { config: configSections(), environment: envSections(), cli: cliSections() };
+}
+
+export function renderReferenceJson(): string {
+  return JSON.stringify({ $comment: GENERATION_NOTE, ...referencePages() }, null, 2) + "\n";
+}
+
+function renderReferenceTable({ columns, rows }: RefTable): string[] {
+  return [
+    `| ${columns.join(" | ")} |`,
+    "| --- | --- |",
+    ...rows.map(([value, meaning]) => `| \`${value}\` | ${meaning.replaceAll("|", "\\|")} |`),
     "",
   ];
-  return lines.join("\n");
+}
+
+/**
+ * One page as markdown, for the repo and the agent: a real heading for every entry, with its
+ * description, its badges as one line and its example. A heading is a section to a reader of the
+ * file and to jint, so each entry is a unit that carries its own name.
+ */
+export function renderReferenceMarkdown(sections: readonly RefSection[]): string {
+  const pill = (p: string | readonly [string, string]) => (typeof p === "string" ? p : p.join(" "));
+  return sections
+    .flatMap((section) => [
+      `## ${section.title}`,
+      "",
+      ...(section.intro === undefined ? [] : [section.intro, ""]),
+      ...(section.table === undefined ? [] : renderReferenceTable(section.table)),
+      ...section.entries.flatMap((entry) => [
+        `${"#".repeat(entry.level)} \`${entry.name}\``,
+        "",
+        entry.body,
+        "",
+        ...(entry.pills.length === 0 ? [] : [`*${entry.pills.map(pill).join(" · ")}*`, ""]),
+        ...(entry.example === undefined ? [] : ["```sh", entry.example, "```", ""]),
+      ]),
+    ])
+    .join("\n");
+}
+
+export function renderConfigExample(): string {
+  const keys = renderConfigKeys(CONFIG_SCHEMA.properties as Record<string, ConfigNode>, "  ");
+  return [
+    "```ts",
+    'import { defineConfig } from "jint:sdk";',
+    "",
+    "export default defineConfig({",
+    ...keys,
+    "});",
+    "```",
+  ].join("\n");
+}
+
+/**
+ * Replaces the body between a doc's `<!-- generated:<name> ... -->` and `<!-- /generated:<name>
+ * -->` markers. The prose around the markers is hand-written and stays as it is; the open marker
+ * spells the regenerate command, so a file with a generated region is declared in
+ * GENERATED_OUTPUTS.
+ */
+export function spliceGenerated(doc: string, name: string, body: string): string {
+  const open = doc.match(new RegExp(`<!-- generated:${name}\\b[^\\n]*-->\\n`));
+  const closeTag = `<!-- /generated:${name} -->`;
+  const close = doc.indexOf(closeTag);
+  if (open?.index === undefined || close < open.index + open[0].length) {
+    throw new Error(`doc has no generated:${name} region (open and close markers)`);
+  }
+  return doc.slice(0, open.index + open[0].length) + "\n" + body + "\n" + doc.slice(close);
 }
 
 // ---------------------------------------------------------------------------
 // Edge: the only code that touches the filesystem. Everything above is pure.
 // ---------------------------------------------------------------------------
 
-function repoPath(rel: string): string {
-  return new URL("../" + rel, import.meta.url).pathname;
+const REPO_ROOT = new URL("../", import.meta.url).pathname;
+
+/** Where an output lands under an output root: the repo itself, or a directory a caller owns. */
+function outPath(root: string, rel: string): string {
+  const path = join(root, rel);
+  mkdirSync(dirname(path), { recursive: true });
+  return path;
 }
 
-const embeddedDir = new URL("../packages/sdk/src/core/grammars/embedded/", import.meta.url)
-  .pathname;
-
-function readEmbeddedQueriesScm(language: string): string {
-  return readFileSync(embeddedDir + language + "/queries.scm", "utf8");
+function splicedFile(rel: string, regions: Record<string, string>): string {
+  let doc = readFileSync(REPO_ROOT + rel, "utf8");
+  for (const [name, body] of Object.entries(regions)) doc = spliceGenerated(doc, name, body);
+  return doc;
 }
 
-/** Per grammar: which element captures its .scm actually assigns (the keyword census). */
-function captureCensus(): Record<string, Set<string>> {
-  const census: Record<string, Set<string>> = {};
-  for (const language of knownLanguages()) {
-    const scm = readEmbeddedQueriesScm(language);
-    const found = new Set<string>();
-    const declared = scmCaptureDeclarations(scm);
-    for (const pattern of parseScmPatterns(scm)) {
-      // addressable = shared (lingua franca) or declared autonomous (the open namespace):
-      // the census counts what a rule could ADDRESS, declared captures included
-      if (
-        pattern.capture !== null &&
-        (isSharedCapture(pattern.capture) || declared.definitions.has(pattern.capture))
-      )
-        found.add(pattern.capture);
-    }
-    census[language] = found;
-  }
-  return census;
-}
-
-/** The directive reference row a #set! name belongs to, and the capture it names, if any. */
-function directiveRowOf(name: string): { row: string; capture?: string } {
-  const knob = name.match(/^capture\.([^.]+)\.(.+)$/);
-  return knob === null ? { row: name } : { row: `capture.<name>.${knob[2]}`, capture: knob[1] };
-}
-
-/** Per directive row: the embedded grammars declaring it, as "grammar" or "grammar (captures)". */
-function directiveUsageByGrammar(): Map<string, string[]> {
-  const capturesByGrammarByRow = new Map<string, Map<string, Set<string>>>();
-  for (const language of knownLanguages()) {
-    for (const directive of scmDirectives(readEmbeddedQueriesScm(language))) {
-      const { row, capture } = directiveRowOf(directive.name);
-      const byGrammar = capturesByGrammarByRow.get(row) ?? new Map<string, Set<string>>();
-      const captures = byGrammar.get(language) ?? new Set<string>();
-      if (capture !== undefined) captures.add(capture);
-      byGrammar.set(language, captures);
-      capturesByGrammarByRow.set(row, byGrammar);
-    }
-  }
-  const usage = new Map<string, string[]>();
-  for (const [row, byGrammar] of capturesByGrammarByRow) {
-    const grammars = [...byGrammar].map(([language, captures]) =>
-      captures.size === 0 ? language : `${language} (${[...captures].join(", ")})`,
-    );
-    usage.set(row, grammars);
-  }
-  return usage;
-}
-
-function writeGeneratedOutputs() {
-  const schemaOut = repoPath(GENERATED_OUTPUTS[0]!);
-  writeFileSync(schemaOut, renderSchemaJson());
-  // Match the repo formatter so `bun run schema` output is stable under `bun run lint`.
-  Bun.spawnSync(["bunx", "oxfmt", schemaOut]);
-  process.stdout.write("wrote " + schemaOut + "\n");
-
-  const mdxOut = repoPath(GENERATED_OUTPUTS[1]!);
-  writeFileSync(mdxOut, renderRulesDoc(defaultSpecs));
-  process.stdout.write("wrote " + mdxOut + "\n");
-
-  const followOut = repoPath(GENERATED_OUTPUTS[2]!);
-  writeFileSync(followOut, renderSkillFollow(defaultSpecs));
-  Bun.spawnSync(["bunx", "oxfmt", followOut]);
-  process.stdout.write("wrote " + followOut + "\n");
-
-  const authorOut = repoPath(GENERATED_OUTPUTS[3]!);
-  const example = {
-    $schema: "./jint.schema.json",
-    rules: [
-      defaultSpecs.find((spec) => spec.name === "is_greppable"),
-      defaultSpecs.find((spec) => spec.name === "is_cognitively_complex"),
-    ],
+/** Every generated output: its path under the output root, and its content. */
+function generatedOutputs(): Record<string, string> {
+  const pages = referencePages();
+  const runAddress = { "run-address": renderRunAddress() };
+  return {
+    "jint.schema.json": renderSchemaJson(),
+    "skills/writing-rules/SKILL.md": splicedFile("skills/writing-rules/SKILL.md", runAddress),
+    "docs/targets.md": splicedFile("docs/targets.md", { targets: renderTargetsTable() }),
+    "docs/directives.md": splicedFile("docs/directives.md", {
+      directives: renderDirectivesTable(directiveVocabulary()),
+    }),
+    "docs/config.md": splicedFile("docs/config.md", {
+      config: renderConfigExample(),
+      "run-settings": renderRunSettingsTable(),
+      "rule-fields": renderRuleFieldsTable(),
+    }),
+    "docs/reference/config.md": splicedFile("docs/reference/config.md", {
+      reference: renderReferenceMarkdown(pages.config),
+    }),
+    "docs/reference/environment.md": splicedFile("docs/reference/environment.md", {
+      reference: renderReferenceMarkdown(pages.environment),
+    }),
+    "docs/reference/cli.md": splicedFile("docs/reference/cli.md", {
+      reference: renderReferenceMarkdown(pages.cli),
+    }),
+    "web/src/data/reference.json": renderReferenceJson(),
+    "docs/grammars.md": splicedFile("docs/grammars.md", { grammars: renderGrammarsTable() }),
+    "packages/sdk/src/core/grammars/embedded/SOURCES.md": renderGrammarSources(),
   };
-  writeFileSync(
-    authorOut,
-    renderSkillAuthor(
-      renderRuleSchemaBlock(extractRuleSchemaProps()),
-      JSON.stringify(example, null, 2),
-    ),
-  );
-  process.stdout.write("wrote " + authorOut + "\n");
-
-  const referenceOut = repoPath(GENERATED_OUTPUTS[4]!);
-  writeFileSync(
-    referenceOut,
-    renderReference(
-      defaultSpecs.find((spec) => spec.name === "is_greppable")!,
-      defaultSpecs.find((spec) => spec.name === "is_cognitively_complex")!,
-    ),
-  );
-  Bun.spawnSync(["bunx", "oxfmt", authorOut, referenceOut]);
-  process.stdout.write("wrote " + referenceOut + "\n");
-
-  const targetsOut = repoPath(GENERATED_OUTPUTS[5]!);
-  writeFileSync(targetsOut, renderTargetsDoc(captureCensus(), knownLanguages()));
-  Bun.spawnSync(["bunx", "oxfmt", targetsOut]);
-  process.stdout.write("wrote " + targetsOut + "\n");
-
-  const directivesOut = repoPath(GENERATED_OUTPUTS[6]!);
-  writeFileSync(
-    directivesOut,
-    renderDirectivesDoc(directiveVocabulary(), directiveUsageByGrammar()),
-  );
-  Bun.spawnSync(["bunx", "oxfmt", directivesOut]);
-  process.stdout.write("wrote " + directivesOut + "\n");
 }
 
-if (import.meta.main) writeGeneratedOutputs();
+/**
+ * Writes every generated output under `root` (the repo by default). A test passes a temp directory
+ * so regenerating never rewrites the tracked files other processes may be reading. The formatter
+ * runs ONCE over the files written, from the repo root so it finds the repo's formatter config.
+ */
+function writeGeneratedOutputs(rootArg: string = REPO_ROOT) {
+  const root = resolve(rootArg);
+  const written = Object.entries(generatedOutputs()).map(([rel, content]) => {
+    const out = outPath(root, rel);
+    writeFileSync(out, content);
+    return out;
+  });
+  Bun.spawnSync([join(REPO_ROOT, "node_modules/.bin/oxfmt"), ...written], { cwd: REPO_ROOT });
+  for (const out of written) process.stdout.write("wrote " + out + "\n");
+}
+
+if (import.meta.main) writeGeneratedOutputs(process.argv[2]);

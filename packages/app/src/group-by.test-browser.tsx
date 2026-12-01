@@ -5,16 +5,18 @@ import { expect, test, afterEach } from "vitest";
 import { page } from "vitest/browser";
 import { router } from "./router";
 
-// ---- PINNED FIXTURE CONSTANTS (tests/fixtures/run-a: 15 captures + report.json, 12 cells) ----
+// ---- PINNED FIXTURE CONSTANTS (tests/fixtures/run-a: 17 captures + report.json, 16 cells) ----
 // severity comes from the span-aware join: findings first, handle projection second.
-// 15 cells across 13 files.
+// 16 cells across 14 files; src/decisions.ts (a decisions-form recording) has no classification, like
+// src/none.ts, so it is a request and no cell.
 // is_name_purposeful: 0.5 warn (finding), 0.92 null, 0.08 error, 0.51 warn, 0.7 null -> 5 cells
 // "has_nothing in mind": 0.8 silent, 0.2 null, 0.3 null -> 3 cells, all no-verdict
 // will_comment_drift: 0.95 error (>0.9), 0.45 null -> 2 cells
-// will_error_lose_cause: score 3 -> error (x2); is_noul_documented: 0.8 -> null
+// will_error_lose_cause: score 3 -> error (x2), 1 refused (src/refused.ts: no value, no verdict);
+// is_noul_documented: 0.8 -> null
 const RULES = 6;
-// src/none.ts has no measurements -> no cell, no group
-const FILES = 13;
+// src/none.ts has no classifications -> no cell, no group
+const FILES = 14;
 // ----------------------------------------------------------------------------------------------
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -106,7 +108,7 @@ test("request mode is the capture log: max-p column, no grouped rows, no rule ch
   mount();
   await openRun();
   modeButton("request").click();
-  await expectCounter("15/15 requests");
+  await expectCounter("17/17 requests");
   expect(q('[data-testid="sort-maxProb"]')?.textContent).toContain("max-p");
   // grouped rows are gone: no group parents, no rule-carrying children
   expect(all('tr[data-testid^="group-"]')).toHaveLength(0);
@@ -121,7 +123,7 @@ test("the group-by toggle renders all three modes", async () => {
   modeButton("file").click();
   await ruleGroupsReady(FILES);
   modeButton("request").click();
-  await expectCounter("15/15 requests");
+  await expectCounter("17/17 requests");
   expect(q('[data-testid="sort-maxProb"]')?.textContent).toContain("max-p");
 });
 
@@ -182,7 +184,7 @@ test("file mode parents expand; file-level cells render as explicit (file) rows"
   for (const c of children) expect(c.textContent).toContain("L1-L6");
 });
 
-test("a cell click opens PairDetail addressed by (rule, input)", async () => {
+test("a cell click opens ClassificationDetail addressed by (rule, input)", async () => {
   mount();
   await openRun();
   modeButton("rule").click();
@@ -198,7 +200,8 @@ test("a cell click opens PairDetail addressed by (rule, input)", async () => {
   await waitFor(
     () => {
       const d = document.body.innerText;
-      if (!d.includes("is_name_purposeful @ src/low.ts")) throw new Error("pair detail not open");
+      if (!d.includes("is_name_purposeful @ src/low.ts"))
+        throw new Error("classification detail not open");
     },
     { timeout: 2_000 },
   );
@@ -215,7 +218,7 @@ test("a cell click opens PairDetail addressed by (rule, input)", async () => {
     { timeout: 2_000 },
   );
   // closing returns to the table
-  const close = q("[data-testid='close-pair']");
+  const close = q("[data-testid='close-classification']");
   if (close === null) throw new Error("detail close button missing");
   close.click();
   await waitFor(
@@ -266,80 +269,23 @@ test("grouped parents order by weighted findings: 1 error > 1 warning, 4 warning
       });
       expect(scores.length).toBeGreaterThanOrEqual(1);
       for (let i = 1; i < scores.length; i++)
-        expect(scores[i - 1]).toBeGreaterThanOrEqual(scores[i]);
+        expect(scores[i - 1]).toBeGreaterThanOrEqual(scores[i]!);
     },
     { timeout: 2_000 },
   );
 });
 
-test("a report-panel rule click switches to rule mode, expands + scrolls to the group", async () => {
-  mount();
-  await openRun();
-  const reportRow = q('[data-testid="report-rule-has_nothing in mind"]');
-  expect(reportRow).toBeTruthy();
-  reportRow!.click();
-  await waitFor(
-    () => {
-      if (groupRows() < 1) throw new Error("not in rule mode");
-    },
-    { timeout: 2_000 },
-  );
-  // the clicked rule's group is expanded: children are FILES (rule-mode children name the
-  // file, not the rule - the parent holds the rule), 3 cells all no-verdict silent-band values
-  await waitFor(
-    () => {
-      if (cellRows("has_nothing in mind@src/greedy.ts").length < 1)
-        throw new Error("group not expanded");
-    },
-    { timeout: 2_000 },
-  );
-  // 6 parents + 3 expanded children
-  expect(groupRows()).toBe(RULES);
-});
-
-test("a report-panel rule click resets rule state: closes every group, opens only the chosen rule", async () => {
-  mount();
-  await openRun();
-  modeButton("rule").click();
-  await ruleGroupsReady(RULES);
-  // open a NON-target rule group first (will_comment_drift carries 2 cells: 0.95 error, 0.45 null)
-  groupRow("rule:will_comment_drift").click();
-  await waitFor(
-    () => {
-      if (!cellRows("will_comment_drift@").some((c) => (c.textContent ?? "").includes("0.45")))
-        throw new Error("will_comment_drift children missing");
-    },
-    { timeout: 2_000 },
-  );
-  // now click a DIFFERENT rule in the report panel (has_nothing in mind -> 3 cells)
-  const reportRow = q('[data-testid="report-rule-has_nothing in mind"]');
-  expect(reportRow).toBeTruthy();
-  reportRow!.click();
-  await waitFor(
-    () => {
-      if (cellRows("has_nothing in mind@src/greedy.ts").length < 1)
-        throw new Error("chosen group not expanded");
-    },
-    { timeout: 2_000 },
-  );
-  // the previously-open group is CLOSED: only the 6 parents + 3 chosen children remain
-  expect(groupRows()).toBe(RULES);
-  // ...and its children are gone (the 0.45 cell is no longer on screen)
-  expect(all('tr[data-testid^="cell-"]').some((c) => (c.textContent ?? "").includes("0.45"))).toBe(
-    false,
-  );
-});
-
-test("request rows still drill in: a request click opens the pair detail of its first pair", async () => {
+test("request rows still drill in: a request click opens the classification detail of its first classification", async () => {
   mount();
   await openRun();
   modeButton("request").click();
-  await expectCounter("15/15 requests");
-  // exact path: "low.ts" substring-matches src/greedy-low.ts (earlier seq) and opens the wrong pair
+  await expectCounter("17/17 requests");
+  // exact path: "low.ts" substring-matches src/greedy-low.ts (earlier seq) and opens the wrong classification
   requestRow("src/low.ts").click();
   await waitFor(
     () => {
-      if (!document.body.innerText.includes("@ src/low.ts")) throw new Error("pair detail missing");
+      if (!document.body.innerText.includes("@ src/low.ts"))
+        throw new Error("classification detail missing");
     },
     { timeout: 2_000 },
   );
@@ -347,112 +293,38 @@ test("request rows still drill in: a request click opens the pair detail of its 
   expect(q(".detail-pane")?.textContent).toContain("0.08");
 });
 
-test("generated fixture: an element cell click resolves to the element capture by uuid", async () => {
+test("a refused cell is muted, sorts after valued cells, and opens a classification view with no verdict", async () => {
   mount();
-  // the elements case (fixture-pipeline): GENERATED run, served as the nested id generated/elements
-  await page.getByTestId("run-picker").click();
-  await page.getByTestId("run-option-generated/elements").click();
-  await waitFor(
-    () => {
-      if (q('[data-testid="run-marker"]') === null) throw new Error("run not open");
-    },
-    { timeout: 20_000 },
-  );
+  await openRun();
   modeButton("rule").click();
-  await ruleGroupsReady(11);
-  // is_name_purposeful targets definitions: expanding it reveals ONLY element cells.
-  // Rule-mode children name the FILE (complex.ts / helpers.ts) with the SPAN in the
-  // location cell - the span label from Element.span, never the uuid.
-  groupRow("rule:is_name_purposeful").click();
+  await ruleGroupsReady(RULES);
+  groupRow("rule:will_error_lose_cause").click();
   await waitFor(
     () => {
-      if (cellRows("is_name_purposeful@complex.ts").length === 0)
-        throw new Error("element cells not expanded");
+      if (cellRows("will_error_lose_cause@src/refused.ts").length === 0)
+        throw new Error("refused cell missing");
     },
     { timeout: 2_000 },
   );
-  const cells = cellRows("is_name_purposeful@complex.ts");
-  // cells render the span label from Element.span ("L9" / "L12-L20"), never the uuid
-  for (const c of cells) expect(c.textContent).toMatch(/L\d+(-L\d+)?/);
-  cells[0]!.click();
+  // 2 valued cells + 1 refused: the refused one comes last under the default severity sort
+  const rows = cellRows("will_error_lose_cause@");
+  expect(rows).toHaveLength(3);
+  expect(rows[2]!.getAttribute("data-testid")).toBe("cell-will_error_lose_cause@src/refused.ts");
+  expect(rows[2]!.querySelector('[data-testid="cell-refused"]')).toBeTruthy();
+  expect(rows[0]!.querySelector('[data-testid="cell-refused"]')).toBeNull();
+  // it is in no severity bucket: the group's err count stays the two valued score-3 cells
+  expect(groupRow("rule:will_error_lose_cause").textContent).toContain("2 err");
+  rows[2]!.click();
   await waitFor(
     () => {
-      const pane = q(".detail-pane")?.textContent ?? "";
-      if (pane.includes("no answer for")) {
-        throw new Error("pair fell back to a capture without the rule: " + pane.slice(0, 120));
-      }
-      if (!pane.includes("is_name_purposeful")) throw new Error("rule heading missing");
+      if (q('.detail-pane [data-testid="answer-refused"]') === null)
+        throw new Error("refused header missing");
     },
     { timeout: 2_000 },
   );
-  // the addressed element's OWN answer is present. is_name_purposeful became a SCORE rule in
-  // the defaults: the protagonist renders the rounded level INDEX (0), the caption carries the
-  // raw score (0.25) - both come from the same deterministic stub
-  let answer: string | null = null;
-  await waitFor(
-    () => {
-      answer = q(".detail-pane [data-answer]")?.getAttribute("data-answer") ?? null;
-      if (answer === null) throw new Error("answer not rendered yet");
-    },
-    { timeout: 2_000 },
-  );
-  expect(answer).toBe("0");
-  expect(q(".detail-pane")?.textContent).toContain("0.25");
-  // the pane title names the element's file + its span label (Element.span), proving the
-  // element capture won - the uuid stays a key, never a display string
-  const loc = all(".detail-pane span")
-    .map((s) => s.textContent ?? "")
-    .find((t) => /^@ (complex|helpers)\.ts · L\d+(-L\d+)?$/.test(t));
-  expect(loc).toBeTruthy();
-});
-
-test("a torn score answer renders its distribution + the torn frame (confidence 0)", async () => {
-  mount();
-  await page.getByTestId("run-picker").click();
-  await page.getByTestId("run-option-generated/elements").click();
-  await waitFor(
-    () => {
-      if (q('[data-testid="run-marker"]') === null) throw new Error("run not open");
-    },
-    { timeout: 20_000 },
-  );
-  modeButton("rule").click();
-  await ruleGroupsReady(11);
-  // the fixture's deliberately torn rule: score 2 (error fires) with mass split between the
-  // distant levels 0 and 2, confidence 0 - the bimodal coin-flip finding
-  groupRow("rule:is_cognitively_complex").click();
-  await waitFor(
-    () => {
-      if (cellRows("is_cognitively_complex@").length === 0)
-        throw new Error("torn rule cells not expanded");
-    },
-    { timeout: 2_000 },
-  );
-  cellRows("is_cognitively_complex@")[0]!.click();
-  await waitFor(
-    () => {
-      if (q('[data-testid="answer-distribution"]') === null)
-        throw new Error("distribution strip not rendered");
-    },
-    { timeout: 2_000 },
-  );
-  // ONE bar per criterion option, structurally addressed: option key + its probability
-  const bars = all('[data-testid="answer-distribution"] > li');
-  expect(bars.length).toBe(3);
-  const byOption = new Map(
-    bars.map((b) => [b.getAttribute("data-option"), Number(b.getAttribute("data-probability"))]),
-  );
-  expect(byOption.get("0")).toBeCloseTo(0.45);
-  expect(byOption.get("1")).toBeCloseTo(0.1);
-  expect(byOption.get("2")).toBeCloseTo(0.45);
-  // the answered level (2) is the emphasized one - its bar element carries the darker class
-  const answered = q('[data-testid="answer-distribution"] li[data-option="2"] span span');
-  expect(answered?.className).toContain("bg-foreground/70");
-  // the card frames the coin-flip: the torn marker + the caption naming confidence 0.00
-  await waitFor(() => {
-    const header = q("[data-torn-answer]");
-    if (header?.getAttribute("data-torn-answer") !== "true")
-      throw new Error("torn frame not on the answer header");
-  });
-  expect(q(".detail-pane")?.textContent).toContain("confidence 0.00");
+  // no probability, no bars; the question's criteria and the element's code still show
+  expect(q(".detail-pane [data-answer]")).toBeNull();
+  expect(q('.detail-pane [data-testid="answer-distribution"]')).toBeNull();
+  expect(q(".detail-pane")?.textContent).toContain("holds");
+  expect(q(".detail-pane")?.textContent).toContain("export function pad");
 });

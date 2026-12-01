@@ -1,8 +1,8 @@
 /** The content echo for element-scoped queries - stderr only; stdout stays finding data. */
 import { fileUnit } from "../input/file.ts";
-import { elementWireId, selectElement, selectElements } from "../rules/classify.ts";
+import { spanLabel, selectElement, selectElements } from "../rules/classify.ts";
 import type { InventoryElement } from "../grammars/walk.ts";
-import type { Finding, Span, Unit } from "../types.ts";
+import type { Finding, Rule, Span, Unit } from "../types.ts";
 
 const NL = String.fromCharCode(10);
 
@@ -10,6 +10,11 @@ export interface EchoSelection {
   readonly path: string;
   readonly anchor?: number;
   readonly ranges?: readonly { readonly start: number; readonly end: number }[];
+  /**
+   * The run's scoped rules: an anchor resolves exactly as the run does (innermost measured
+   * element).
+   */
+  readonly rules?: readonly Rule[];
 }
 /** The verdicts an element received: rule: level score; [] when none. */
 function verdicts(findings: readonly Finding[], span: Span): string[] {
@@ -51,9 +56,12 @@ export interface EchoRender {
   readonly body: string;
 }
 
-/** One resolved element of an element-scoped selection, wire-shaped: what the run judged. */
+/**
+ * One resolved element of an element-scoped selection, as the report carries it: what the run
+ * judged.
+ */
 export interface SelectedElement {
-  /** The wire id (L38, L58-L59) findings and selectors paste back. */
+  /** The span label (L38, L58-L59) findings and selectors paste back. */
   readonly id: string;
   readonly path: string;
   /** The jint capture the element is (definition, comment, ...). */
@@ -66,14 +74,17 @@ export interface SelectedElement {
   readonly content: string;
 }
 
-/** The walk once, then anchor + range resolution: the picked elements per selector label. */
 function pickElements(
   selection: EchoSelection,
   inventory: readonly InventoryElement[],
 ): { label: string; elements: InventoryElement[] }[] {
   const items: { label: string; elements: InventoryElement[] }[] = [];
   if (selection.anchor !== undefined) {
-    const element = selectElement(inventory, { line: selection.anchor });
+    const element = selectElement(
+      inventory,
+      { line: selection.anchor },
+      selection.rules === undefined ? undefined : { rules: selection.rules, path: selection.path },
+    );
     items.push({ label: "@" + selection.anchor, elements: element === undefined ? [] : [element] });
   }
   for (const range of selection.ranges ?? []) {
@@ -86,21 +97,22 @@ function pickElements(
 }
 
 /**
- * The wire-shaped selection: one walk of the file, every element the selector picks, in selector
- * order. The run's consumer prints WHICH element was captured before trusting any score against it
- * - the SDK exposes the fact, the client owns the rendering.
+ * The selection as the report carries it: one walk of the file, every element the selector picks,
+ * in selector order. The run's consumer prints WHICH element was captured before trusting any score
+ * against it - the SDK exposes the fact, the client owns the rendering.
  */
 export async function selectedElements(selection: EchoSelection): Promise<SelectedElement[]> {
   const unit: Unit = await fileUnit(selection.path);
+  const { nameOrKey } = await import("../grammars/walk.ts");
   const { walkUnit } = await import("../rules/classify.ts");
   const inventory: InventoryElement[] = (await walkUnit(unit)).inventory;
   if (inventory.length === 0) return [];
   const picked: InventoryElement[] = pickElements(selection, inventory).flatMap((i) => i.elements);
   return picked.map((e) => ({
-    id: elementWireId(e.span),
+    id: spanLabel(e.span),
     path: selection.path,
     kind: e.capture,
-    name: e.name,
+    name: nameOrKey(e),
     spanStart: e.span.start.line,
     spanEnd: e.span.end.line,
     content: e.content,
@@ -108,8 +120,8 @@ export async function selectedElements(selection: EchoSelection): Promise<Select
 }
 
 /**
- * The full echo block. One walk of the selected file; spans render as wire ids (L38, L58-L59), the
- * notation findings and selectors use.
+ * The full echo block. One walk of the selected file; spans render as span labels (L38, L58-L59),
+ * the notation findings and selectors use.
  */
 export async function selectionEcho(
   selection: EchoSelection,
@@ -122,7 +134,7 @@ export async function selectionEcho(
   const items = pickElements(selection, inventory).map((item) => ({
     label: item.label,
     elements: item.elements,
-    spans: item.elements.map((e) => elementWireId(e.span)),
+    spans: item.elements.map((e) => spanLabel(e.span)),
   }));
   const headers = items.map((item) => {
     const noun = item.spans.length === 1 ? "element" : "elements";
@@ -130,7 +142,7 @@ export async function selectionEcho(
   });
   const picked = new Map<string, InventoryElement>();
   for (const item of items)
-    for (const element of item.elements) picked.set(elementWireId(element.span), element);
+    for (const element of item.elements) picked.set(spanLabel(element.span), element);
   const blocks: string[] = [];
   for (const [id, element] of picked) {
     const v = verdicts(findings, element.span);

@@ -6,27 +6,33 @@
     "jint": "./packages/cli/dist/cli.js"
   },
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "packages/rules/*",
+    "web"
   ],
   "files": [
     "jint.schema.json"
   ],
   "type": "module",
   "scripts": {
-    "test": "bun test --parallel",
-    "schema": "bun scripts/generate-schema.ts",
-    "build": "bun run schema && tsc -p packages/cli && chmod +x packages/cli/dist/cli.js",
-    "typecheck": "tsc --noEmit && tsc -p packages/sdk --noEmit && tsc -p packages/cli --noEmit",
-    "validate": "bun run schema && bun run typecheck && bun run lint && bun run build",
+    "prepare": "git config core.hooksPath .githooks",
+    "test": "bun test --parallel=8",
+    "schema:generate": "bun scripts/generate-schema.ts",
+    "build": "bun run schema:generate && tsc -p packages/cli && chmod +x packages/cli/dist/cli.js",
+    "typecheck": "tsc --noEmit && bun run --cwd web check",
+    "validate": "bun run schema:generate && bun run typecheck && bun run lint && bun run build",
     "lint": "bunx --bun oxlint --type-aware && oxfmt --check",
     "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check",
-    "build:compile": "bun run scripts/build.ts",
-    "ui": "bun run --cwd packages/app build && bun run --cwd packages/app serve",
-    "ui:dev": "bun run --cwd packages/app dev"
+    "cli:build": "bun run scripts/build.ts",
+    "ui:serve": "bun run --cwd packages/app build && bun run --cwd packages/app serve",
+    "ui:dev": "bun run --cwd packages/app dev",
+    "web:build": "bun run web:check && bun run --cwd web build",
+    "web:check": "bun run schema:generate && git diff --exit-code docs && bun run --cwd web check && bun test web/src",
+    "web:preview": "bun run --cwd web build && bun run --cwd web preview",
+    "web:dev": "bun run --cwd web dev"
   },
   "dependencies": {
-    "@jint/defaults": "workspace:*"
+    "@jint/rules": "workspace:*"
   },
   "devDependencies": {
     "@jint/sdk": "workspace:*",

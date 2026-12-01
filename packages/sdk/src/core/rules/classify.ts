@@ -4,27 +4,29 @@
  * as typed errors. Deciding severity is the handle callback's job, never this seam's.
  */
 
+import { CAPTURE_ADDRESS } from "@jint/contract/schema";
 import {
   charsToTokens,
-  decompose,
   fileElement,
-  languageOf,
   MAX_ELEMENT_TOKENS,
   projectElement,
-  EMBEDDED,
   type GrammarRegistry,
   type Inventory,
   type InventoryElement,
 } from "../grammars/walk.ts";
+import { estimateTokens } from "../provider/pacer.ts";
 import { judgesWholeUnit, ruleInScope } from "../scope.ts";
 import {
   ClassifyError,
   InternalError,
   type AnyState,
+  type ElementState,
+  type FileState,
   type ClassifiedAnswer,
+  type Refusal,
   type Element,
   type Classifier,
-  type Measurement,
+  type Classification,
   type QuestionSchema,
   type Rule,
   type Span,
@@ -33,7 +35,7 @@ import {
   type RuleTarget,
 } from "../types.ts";
 
-/** Which rule and block (block wire id or unit id) a question id belongs to. */
+/** Which rule and block (block span label or unit id) a question id belongs to. */
 export interface QuestionAttribution {
   readonly rule: string;
   readonly blockId: string | null;
@@ -48,14 +50,14 @@ export interface QuestionBatch {
   readonly attribution: Map<string, QuestionAttribution>;
 }
 
-export function questionKey(ruleName: string, blockId: string): string {
+export function questionId(ruleName: string, blockId: string): string {
   return `${ruleName} in ${blockId}`;
 }
 
 function questionSpec(rule: Rule, instructions: string): QuestionSchema {
-  return rule.kind === "score"
-    ? { type: "score", instructions, criteria: rule.criteria }
-    : { type: "noul", instructions, criteria: rule.criteria };
+  if (rule.kind === "score") return { type: "score", instructions, criteria: rule.criteria };
+  if (rule.kind === "choice") return { type: "choice", instructions, criteria: rule.criteria };
+  return { type: "noul", instructions, criteria: rule.criteria };
 }
 
 /**
@@ -68,9 +70,9 @@ export function compileRuleQuestions(rules: readonly Rule[], unitId: string): Qu
   const questions: Record<string, QuestionSchema> = {};
   const attribution = new Map<string, QuestionAttribution>();
   for (const rule of rules) {
-    const questionId = questionKey(rule.name, unitId);
-    questions[questionId] = questionSpec(rule, rule.instructions);
-    attribution.set(questionId, { rule: rule.name, blockId: unitId });
+    const id = questionId(rule.name, unitId);
+    questions[id] = questionSpec(rule, rule.instructions);
+    attribution.set(id, { rule: rule.name, blockId: unitId });
   }
   return { questions, attribution };
 }
@@ -91,12 +93,12 @@ export function compileElementQuestions(
 }
 
 /**
- * The wire id for a judged span of a file: the LOC interval, 1-based — "L19" for a single line,
+ * The span label for a judged span of a file: the LOC interval, 1-based — "L19" for a single line,
  * "L19-L28" for a range. Top-level spans are disjoint, so ids are unique within a file and point
  * straight at the source. Unit ids only — element identity is a classify-time uuidv4, never a
  * positional span.
  */
-export function elementWireId(span: {
+export function spanLabel(span: {
   readonly start: { readonly line: number };
   readonly end: { readonly line: number };
 }): string {
@@ -105,32 +107,88 @@ export function elementWireId(span: {
     : `L${span.start.line}-L${span.end.line}`;
 }
 
+/**
+ * The state a unit is classified under: the one place its shape and key order are written. The
+ * model reads the same state differently under another key order, so every state a classifier is
+ * asked about - a run's, the one-shot classify's, the run UI's try-it - is built here. A file's id
+ * is its line interval; an element brings its own. `includePath` is set only for a caller that
+ * decides it, and never travels.
+ */
+export function classifiedState(
+  of: { readonly path: string; readonly content: string },
+  includePath?: boolean,
+): FileState;
+export function classifiedState(
+  of: { readonly path: string; readonly source: string; readonly id: string },
+  includePath?: boolean,
+): ElementState;
+export function classifiedState(
+  of: { readonly path: string } & (
+    | { readonly content: string }
+    | { readonly source: string; readonly id: string }
+  ),
+  includePath?: boolean,
+): FileState | ElementState {
+  const flag = includePath === undefined ? {} : { includePath };
+  if ("content" in of) {
+    const lines = of.content.split("\n").length;
+    return {
+      path: of.path,
+      content: of.content,
+      id: spanLabel({ start: { line: 1 }, end: { line: lines } }),
+      ...flag,
+    };
+  }
+  return { path: of.path, source: of.source, id: of.id, ...flag };
+}
+
 export function invalidAnswerError(
   input: string,
   ruleName: string,
   unusableAnswer?: ClassifiedAnswer,
 ): ClassifyError {
   return new ClassifyError(
-    "JEV_RESPONSE_INVALID",
+    "PROVIDER_RESPONSE_INVALID",
     input,
     `answer for '${ruleName}' is missing or not a finite number`,
-    unusableAnswer === undefined ? undefined : { cause: unusableAnswer },
+    unusableAnswer === undefined ? { rule: ruleName } : { cause: unusableAnswer, rule: ruleName },
   );
 }
 
-function isUsableAnswer(answer: ClassifiedAnswer | undefined): boolean {
-  return answer !== undefined && typeof answer.value === "number" && Number.isFinite(answer.value);
+type AskedAnswer = ClassifiedAnswer | Refusal | undefined;
+
+export function isRefusal(answer: unknown): answer is Refusal {
+  return typeof answer === "object" && answer !== null && (answer as Refusal).refused === true;
 }
 
-function measurementFields(rule: string, input: string, answer: ClassifiedAnswer): Measurement {
-  // Direct optional properties: score rules only (noul's probability IS the value - no separate
-  // distribution). Consumers gate on !== undefined, identical for absent and present-undefined.
+/**
+ * The outcome of one asked question: a refusal is a refused classification, a finite value a valued
+ * one, anything else (missing, malformed) a response-invalid error.
+ */
+function outcomeFor(
+  rule: string,
+  input: string,
+  answer: AskedAnswer,
+): Classification | ClassifyError {
+  if (isRefusal(answer)) return { rule, input, refused: true, cached: answer.cached };
+  if (answer === undefined || typeof answer.value !== "number" || !Number.isFinite(answer.value))
+    return invalidAnswerError(input, rule, answer as ClassifiedAnswer | undefined);
+  return classificationFields(rule, input, answer);
+}
+
+function classificationFields(
+  rule: string,
+  input: string,
+  answer: ClassifiedAnswer,
+): Classification {
   return {
     rule,
     input,
     value: answer.value,
     probabilities: answer.probabilities,
     confidence: answer.confidence,
+    choice: answer.choice,
+    cached: answer.cached,
   };
 }
 
@@ -138,25 +196,24 @@ export async function* classifyUnit(
   unit: Unit,
   rules: readonly Rule[],
   classifier: Classifier,
-): AsyncGenerator<Measurement | ClassifyError> {
+): AsyncGenerator<Classification | ClassifyError> {
   if (rules.length === 0) return;
   // Any acquisition resolves into target instances upstream, so every rule participates.
   const unitId = unit.state.id;
-  const questionBatch = compileRuleQuestions(rules, unitId);
-  let answers: Record<string, ClassifiedAnswer>;
-  try {
-    answers = await classifier(unit.state, questionBatch.questions);
-  } catch (thrown) {
-    yield toClassifyError(unit.state.path, thrown);
+  const reply = await askByPath(
+    unit.state,
+    rules,
+    (group) => compileRuleQuestions(group, unitId).questions,
+    classifier,
+    unit.state.path,
+  );
+  if (reply.error !== null) {
+    yield reply.error;
     return;
   }
+  const answers = reply.answers;
   for (const rule of rules) {
-    const answer = answers[questionKey(rule.name, unitId)];
-    if (!isUsableAnswer(answer)) {
-      yield invalidAnswerError(unit.state.path, rule.name, answer);
-      continue;
-    }
-    yield measurementFields(rule.name, unit.state.path, answer!);
+    yield outcomeFor(rule.name, unit.state.path, answers[questionId(rule.name, unitId)]);
   }
 }
 
@@ -179,7 +236,7 @@ export function toClassifyError(input: string, thrown: unknown): ClassifyError {
 // ---------------------------------------------------------------------------
 
 export interface ClassifyEvent {
-  readonly event: Measurement | ClassifyError;
+  readonly event: Classification | ClassifyError;
   /** The measured subject; whole-unit readings measure the file itself. */
   readonly element?: Element;
 }
@@ -192,24 +249,27 @@ export interface OversizedElement {
   readonly span: Span;
   /** Source size in UTF-16 code units (content.length), as the note reports it. */
   readonly chars: number;
+  /**
+   * Set when the call, not the element alone, did not fit the model's input window: the window
+   * (maxInputTokens). Absent = skipped by the fixed backstop.
+   */
+  readonly limit?: number;
 }
 
 export interface ClassifyResult {
   readonly events: ClassifyEvent[];
-  /** A JEV_AUTH error aborts the whole run. */
+  /** A PROVIDER_AUTH error aborts the whole run. */
   readonly fatal: boolean;
   /** The derived inventory, when the source parsed into elements; absent on derivation failure. */
   readonly inventory?: Inventory;
   /** Elements skipped as oversized: never judged; every skip named in-band, not counted. */
   readonly oversized: readonly OversizedElement[];
-  /** Per-rule scoping (issue 008): scoped-out element counts, never silent. */
   readonly notes: string[];
 }
 
 /**
- * The run-wide in-flight-call ceiling. Measured, not guessed: 16 sustained 53.9 rps, zero 429s,
- * median 283ms / p95 380ms (probe over 300 real core elements, 2026-09-28). Quota and pacing are
- * the caller's run-wide wrapper's job; a second cap here could never bind.
+ * The run-wide in-flight-call ceiling. Quota and pacing are the caller's run-wide wrapper's job; a
+ * second cap here could never bind.
  */
 export const DEFAULT_CONCURRENCY = 16;
 
@@ -250,24 +310,14 @@ export interface TargetableElement {
 export function matchesTarget(target: string, element: TargetableElement): boolean {
   if (element.oversized === true) return false;
   const isCommentElement = element.capture === "comment";
-  // "owns documentation" is about CONTENT, not field presence: every definition carries
-  // internalCommentCount (often 0) and attachedComment may be absent, so the check counts real
-  // comments - otherwise every bare definition would read as a comments match
   const ownsComments =
     (element.attachedComment?.length ?? 0) > 0 ||
     (element.internalCommentCount ?? 0) > 0 ||
     (element.docstringCount ?? 0) > 0;
   switch (target) {
     case "comments":
-      // the PAIR frame: a definition judged together with the comments it owns (attached run,
-      // internal notes, docstrings - the frame carries code + comment). Owned comment ELEMENTS
-      // never match separately - that would judge the same comment twice (narration fires once
-      // per documented definition).
       return ownsComments;
     case "loose-comments":
-      // the complement: a comment element NO definition owns (standalone runs, inline comments
-      // outside any definition, and the module docstring - no definition owns it either).
-      // Disjoint from comments and jointly exhaustive over comment text.
       return (
         isCommentElement &&
         (element.docstringOf === undefined || element.docstringOf.kind === "module")
@@ -283,9 +333,6 @@ export function matchesTarget(target: string, element: TargetableElement): boole
     case "bindings":
       return element.capture === "binding";
     case "definitions":
-      // the umbrella shorthand: the SHARED definition captures at once. New rules prefer the
-      // specific targets - the shorthand stays for old rules. Grammar-autonomous captures
-      // (markdown's @section) are NOT definitions: no code-calibrated default measures them.
       return (
         element.capture === "function" ||
         element.capture === "method" ||
@@ -296,15 +343,9 @@ export function matchesTarget(target: string, element: TargetableElement): boole
     case "imports":
       return element.capture === "import";
     case "files":
-      // whole-unit target: never element-addressable (explicit, not drift - files-target rules
-      // route through wholeUnitRules; this case only sees a validated target that slipped in)
       return false;
     default: {
-      // THE QUALIFIED CAPTURE ADDRESS (the direct-targeting road): {grammar}:{capture} grammar-scoped
-      // - the element must come from THAT grammar AND carry THAT capture. Validation is the loud
-      // gate (schema rejects bare unknowns; load rejects bad addresses), so an unknown name HERE
-      // is an invariant break, never a silent no-match.
-      const qualified = target.match(/^([a-z][a-z0-9_-]*):([a-z][a-z0-9_-]*)$/);
+      const qualified = target.match(CAPTURE_ADDRESS);
       if (qualified === null) {
         throw new InternalError("unvalidated rule target reached the evaluator: " + target);
       }
@@ -313,7 +354,7 @@ export function matchesTarget(target: string, element: TargetableElement): boole
   }
 }
 
-/** Per-rule scoping (issue 008): a scoped-out rule/element pair costs zero classifier calls. */
+/** Per-rule scoping: a scoped-out rule/element pair costs zero classifier calls. */
 /** One rule's targets, list or shorthand, as a list. */
 export const targetsOf = (rule: {
   readonly target: RuleTarget | readonly RuleTarget[];
@@ -349,59 +390,22 @@ export interface ClassifyFileOptions {
    * below, which has no walk at all).
    */
   readonly configAdmits?: boolean;
+  /**
+   * The model's input window in tokens. Set: each call is sized against it with its own rules'
+   * questions, and the fixed element backstop does not apply. Unset: the fixed backstop.
+   */
+  readonly maxInputTokens?: number;
+  /** Characters of request JSON per token for that sizing; unset = the default of 4. */
+  readonly charsPerToken?: number;
 }
 
-/**
- * The walk phase, extracted: read + parse + extract the inventory (metadata + parent links), free
- * the tree. The lint pipeline walks every file unit ONCE up front and hands the result back, so
- * nothing ever re-walks.
- */
-export interface WalkedUnit {
-  readonly inventory: InventoryElement[];
-  readonly derived?: Inventory;
-  /** Why the unit could not be mapped to elements (file units only); streamed as an error. */
-  readonly failed: string | null;
-  readonly failedCause: unknown;
-}
+/** ClassifyFileOptions under construction: a caller sets only the options it has. */
+export type ClassifyFileOptionsDraft = {
+  -readonly [K in keyof ClassifyFileOptions]: ClassifyFileOptions[K];
+};
 
-function missingGrammarReason(unit: Unit): string {
-  // The message names the remedy: a file extension can gain a grammar mapping (sweep coverage);
-  // a str unit has nothing to map, so the caller declares the language.
-  return unit.kind === "file"
-    ? "no grammar mapping for extension"
-    : "cannot infer a grammar for piped stdin - declare it with --language";
-}
-
-export async function walkUnit(unit: Unit, options: ClassifyFileOptions = {}): Promise<WalkedUnit> {
-  if (unit.kind !== "file")
-    return { inventory: [], failed: missingGrammarReason(unit), failedCause: undefined };
-  const state = unit.state;
-  const registry = options.registry ?? EMBEDDED;
-  const language = options.language ?? languageOf(registry, state.path);
-  if (language === null)
-    return { inventory: [], failed: missingGrammarReason(unit), failedCause: undefined };
-  // FileState.content is required and every unit constructor carries it — a typed read, no
-  // union discriminator and no fallback to parse around.
-  const source = state.content;
-  try {
-    const parsedSource = await decompose(source, language, { registry });
-    const inventory = [
-      ...parsedSource.definitions,
-      ...parsedSource.comments,
-      ...parsedSource.imports,
-    ];
-    if (inventory.length === 0)
-      return {
-        inventory,
-        failed:
-          "no definitions, comments, or imports found — element-target rules cannot measure this file (per-rule exclude it if that is intentional)",
-        failedCause: undefined,
-      };
-    return { inventory, derived: parsedSource, failed: null, failedCause: undefined };
-  } catch (thrown) {
-    return { inventory: [], failed: "parse failed", failedCause: thrown };
-  }
-}
+export { walkUnit, type WalkedUnit } from "./walk-unit.ts";
+import { walkUnit, type WalkedUnit } from "./walk-unit.ts";
 
 /**
  * The measured pair frame of one element: owned documentation, then code, joined by single
@@ -428,7 +432,7 @@ export function elementContent(element: InventoryElement): string {
 }
 
 interface ClassifierReply {
-  readonly answers: Record<string, ClassifiedAnswer>;
+  readonly answers: Record<string, ClassifiedAnswer | Refusal>;
   readonly error: ClassifyError | null;
 }
 
@@ -447,10 +451,38 @@ async function askClassifier(
 }
 
 /**
+ * One classifier call per includePath group: the path reaches only the rules that ask for it, so
+ * every other rule reads the same code the same way wherever the file sits. A unit whose rules all
+ * agree makes the one call it always did.
+ */
+async function askByPath(
+  state: AnyState,
+  rules: readonly Rule[],
+  compile: (group: readonly Rule[]) => Record<string, QuestionSchema>,
+  classifier: Classifier,
+  input: string,
+): Promise<ClassifierReply> {
+  const answers: Record<string, ClassifiedAnswer | Refusal> = {};
+  for (const withPath of [false, true]) {
+    const group = rules.filter((rule) => (rule.includePath === true) === withPath);
+    if (group.length === 0) continue;
+    const reply = await askClassifier(
+      { ...state, includePath: withPath },
+      compile(group),
+      classifier,
+      input,
+    );
+    if (reply.error !== null) return reply;
+    Object.assign(answers, reply.answers);
+  }
+  return { answers, error: null };
+}
+
+/**
  * Emit one unit-level call's answers. Answers are keyed by question id; the rule name is the id's
  * prefix before the block id.
  */
-function emitWholeUnitMeasurements(
+function emitWholeUnitClassifications(
   events: ClassifyEvent[],
   element: Element,
   unitReply: ClassifierReply,
@@ -461,14 +493,9 @@ function emitWholeUnitMeasurements(
     events.push({ event: unitReply.error });
     return;
   }
-  for (const questionId of questionIds) {
-    const answer = unitReply.answers[questionId];
-    const rule = questionId.slice(0, questionId.indexOf(" in "));
-    if (!isUsableAnswer(answer)) {
-      events.push({ event: invalidAnswerError(input, rule, answer) });
-      continue;
-    }
-    events.push({ event: measurementFields(rule, input, answer!), element });
+  for (const id of questionIds) {
+    const rule = id.slice(0, id.indexOf(" in "));
+    events.push({ event: outcomeFor(rule, input, unitReply.answers[id]), element });
   }
 }
 
@@ -493,11 +520,10 @@ function wholeUnitRules(
 }
 
 /**
- * Per-rule scoping (issue 008): scoped-out pairs cost zero calls, but they are SIGNAL. One
- * aggregated note per unit (review 396888e finding 4: per-unit-per-rule notes inherit the rules x
- * files fan-out and drown the stream) lists each scoped rule and what it skipped. The path is
- * constant within a unit, so every scoped rule is either in scope for the whole unit or out for all
- * of it.
+ * Per-rule scoping: scoped-out pairs cost zero calls, but they are SIGNAL. One aggregated note per
+ * unit (per-unit-per-rule notes would inherit the rules x files fan-out and drown the stream) lists
+ * each scoped rule and what it skipped. The path is constant within a unit, so every scoped rule is
+ * either in scope for the whole unit or out for all of it.
  */
 function scopeNotesFor(
   rules: readonly Rule[],
@@ -521,32 +547,74 @@ function scopeNotesFor(
     if (scopedOut > 0) noteParts.push(`rule '${rule.name}' scope excluded ${scopedOut} element(s)`);
   }
   // A file only a RULE scope admitted: every unscoped rule (no include of its own - it
-  // follows the config include) is out too - ONE aggregate line, not one per rule (review
-  // 396888e finding 4's noise lesson).
+  // follows the config include) is out too - ONE aggregate line, not one per rule.
   if (!configAdmits) {
     const unscopedRules = rules.filter((rule) => rule.include === undefined).length;
     if (unscopedRules > 0)
       noteParts.push(
-        `${unscopedRules} unscoped rule(s) follow the config scope and skip this scope-claimed file`,
+        `${unscopedRules} unscoped rule(s) follow the config scope and skip this file (the unscoped option measures it anyway)`,
       );
   }
   if (noteParts.length === 0) return [];
   return [`${path}: scope excluded - ${noteParts.join("; ")}`];
 }
 
+const spanLines = (e: InventoryElement): number => e.span.end.line - e.span.start.line;
+
 /**
- * The element a selector names: the one element whose span covers the line (start.line <= L <=
- * end.line; top-level spans are disjoint, so containment is unique). Undefined = nothing matches:
- * the caller reports in-band, never silence. (Element ids are run-scoped internals, never a
- * selector — the only public query is the line.)
+ * The definition a comment line belongs to when the comment sits ABOVE it (outside its span): the
+ * nearest following element whose attached run carries the comment's text.
+ */
+function ownerOfComment(
+  inventory: readonly InventoryElement[],
+  comment: InventoryElement,
+): InventoryElement | undefined {
+  const text = comment.content.trim();
+  return inventory
+    .filter(
+      (e) =>
+        e.capture !== "comment" &&
+        e.span.start.line > comment.span.end.line &&
+        (e.attachedComment ?? []).join("\n").includes(text),
+    )
+    .sort((x, y) => x.span.start.line - y.span.start.line)[0];
+}
+
+/**
+ * The element a line selector names: always ONE WHOLE element, never a fragment. Candidates are the
+ * elements containing the line (start.line <= L <= end.line) plus, for a comment line, the
+ * definition the comment sits above; a comment element itself is never the pick when a definition
+ * is - the unit of the comments target is the definition with its comments. The inventory nests
+ * (methods in classes), so the pick is the INNERMOST (smallest span) candidate.
+ *
+ * With `rules` (the run's scoped rules), only candidates some rule measures count, and an oversized
+ * element is not measurable: a method inside an over-size class is still reachable. When no
+ * candidate is measurable the outermost containing element is returned, so the caller's skip note
+ * explains the miss - never silence. Undefined = nothing contains the line: the caller reports
+ * in-band. (Element ids are run-scoped internals, never a selector - the only public query is the
+ * line.)
  */
 export function selectElement(
   inventory: readonly InventoryElement[],
   selector: { readonly line: number },
+  rules?: { readonly rules: readonly Rule[]; readonly path?: string },
 ): InventoryElement | undefined {
-  return inventory.find(
+  const containing = inventory.filter(
     (e) => e.span.start.line <= selector.line && selector.line <= e.span.end.line,
   );
+  if (containing.length === 0) return undefined;
+  const candidates = containing.filter((e) => e.capture !== "comment");
+  for (const comment of containing.filter((e) => e.capture === "comment")) {
+    const owner = ownerOfComment(inventory, comment);
+    if (owner !== undefined && !candidates.includes(owner)) candidates.push(owner);
+  }
+  const innermost = (list: readonly InventoryElement[]): InventoryElement | undefined =>
+    [...list].sort((x, y) => spanLines(x) - spanLines(y))[0];
+  if (rules === undefined) return innermost(candidates) ?? innermost(containing);
+  const measurable = candidates.filter(
+    (e) => e.oversized !== true && rulesForElement(rules.rules, e, rules.path).length > 0,
+  );
+  return innermost(measurable) ?? containing[0];
 }
 
 /**
@@ -564,7 +632,7 @@ export function selectElements(
 }
 
 interface ElementJob {
-  /** Run-scoped uuidv4: state.id -> input suffix -> findings -> UI cells, never positional. */
+  /** The walked element's id, carried from the request through findings to the UI; never positional. */
   readonly id: string;
   readonly element: Element;
   readonly source: string;
@@ -580,19 +648,53 @@ function elementJobsFor(
   inventory: readonly InventoryElement[],
   path: string,
   configAdmits: boolean,
-): ElementJob[] {
+  maxInputTokens?: number,
+  charsPerToken?: number,
+): { jobs: ElementJob[]; skipped: OversizedElement[] } {
   const jobs: ElementJob[] = [];
+  const skipped: OversizedElement[] = [];
   for (const element of inventory) {
     const scoped = rulesForElement(rules, element, path, configAdmits);
     if (scoped.length === 0) continue;
-    jobs.push({
-      id: crypto.randomUUID(),
-      element: projectElement(element),
+    const job: ElementJob = {
+      id: element.id,
+      element: projectElement(element, element.parent),
       source: elementContent(element),
       rules: scoped,
-    });
+    };
+    const limit = maxInputTokens;
+    if (limit !== undefined && callTokens(job, path, charsPerToken) > limit) {
+      skipped.push({
+        label: element.label,
+        capture: element.capture,
+        span: element.span,
+        chars: element.content.length,
+        limit,
+      });
+      continue;
+    }
+    jobs.push(job);
   }
-  return jobs;
+  return { jobs, skipped };
+}
+
+/**
+ * The estimated tokens of an element's largest call: its source plus the questions of the rules
+ * that apply to it. The path group that asks for the path sends a few more tokens, so both groups
+ * are sized and the larger one counts.
+ */
+function callTokens(job: ElementJob, statePath: string, charsPerToken?: number): number {
+  let largest = 0;
+  for (const withPath of [false, true]) {
+    const group = job.rules.filter((rule) => (rule.includePath === true) === withPath);
+    if (group.length === 0) continue;
+    const state = classifiedState({ path: statePath, source: job.source, id: job.id }, withPath);
+    largest = Math.max(
+      largest,
+      estimateTokens(state, compileElementQuestions(group, job.element.kind), charsPerToken),
+    );
+  }
+  return largest;
 }
 
 /**
@@ -606,22 +708,25 @@ async function classifyElementJob(
   events: ClassifyEvent[],
 ): Promise<boolean> {
   const input = `${statePath}#${job.id}`;
-  const elementReply = await askClassifier(
-    { path: statePath, source: job.source, id: job.id },
-    compileElementQuestions(job.rules, job.element.kind),
+  const questions = compileElementQuestions(job.rules, job.element.kind);
+  const elementReply = await askByPath(
+    classifiedState({ path: statePath, source: job.source, id: job.id }),
+    job.rules,
+    (group) => compileElementQuestions(group, job.element.kind),
     classifier,
     input,
   );
   if (elementReply.error !== null) {
     events.push({ event: elementReply.error });
-    return elementReply.error.code === "JEV_AUTH";
+    return elementReply.error.code === "PROVIDER_AUTH";
   }
-  for (const [rule, answer] of Object.entries(elementReply.answers)) {
-    if (!isUsableAnswer(answer)) {
-      events.push({ event: invalidAnswerError(input, rule, answer) });
-      continue;
-    }
-    events.push({ event: measurementFields(rule, input, answer), element: job.element });
+  // Every question asked gets a classification or an error: a refusal is a refused classification, an
+  // answer the model never gave is reported, not dropped.
+  for (const rule of Object.keys(questions)) {
+    events.push({
+      event: outcomeFor(rule, input, elementReply.answers[rule]),
+      element: job.element,
+    });
   }
   return false;
 }
@@ -665,21 +770,23 @@ async function classifyWholeUnit(
   const wholeRules = wholeUnitRules(rules, state.path, unit.kind, configAdmits);
   if (wholeRules.length === 0) return false;
   const fileId = state.id;
-  const unitReply = await askClassifier(
+  const unitReply = await askByPath(
     state,
-    compileRuleQuestions(wholeRules, fileId).questions,
+    wholeRules,
+    (group) => compileRuleQuestions(group, fileId).questions,
     classifier,
     state.path,
   );
-  emitWholeUnitMeasurements(
+  emitWholeUnitClassifications(
     events,
     fileElement(fileId, state.content),
     unitReply,
-    wholeRules.map((rule) => questionKey(rule.name, fileId)),
+    wholeRules.map((rule) => questionId(rule.name, fileId)),
     state.path,
   );
   return events.some(
-    (streamed) => streamed.event instanceof ClassifyError && streamed.event.code === "JEV_AUTH",
+    (streamed) =>
+      streamed.event instanceof ClassifyError && streamed.event.code === "PROVIDER_AUTH",
   );
 }
 
@@ -723,18 +830,6 @@ function oversizedElements(inventory: Inventory | undefined): OversizedElement[]
     .map((e) => ({ label: e.label, capture: e.capture, span: e.span, chars: e.content.length }));
 }
 
-/**
- * One pass over a unit, no candidacy: every measurement is a reading the rule's handle judges.
- *
- * No fallback: a file that maps to no elements yields no element classification and its
- * inventory-scoped rules fail with a per-unit walk error. Unit-scoped rules judge the unit itself;
- * their target never needed parsing.
- *
- * REGRESSION BAN — the state x question MATRIX form (array state with many questions) is banned: it
- * makes the judge answer every question from the file's average, not the element (readings pinned
- * 0.61-0.66 across 21 elements whose per-element readings spread 0.60-0.92). Hence ONE element per
- * call, all of that element's rules batched inside, elements fanned out by concurrency.
- */
 export async function classifyFile(
   unit: Unit,
   rules: readonly Rule[],
@@ -745,33 +840,31 @@ export async function classifyFile(
 ): Promise<ClassifyResult> {
   const state = unit.state;
   const events: ClassifyEvent[] = [];
-  // the walk-union gate for rules riding the config scope (absent = bypass input, admitted)
   const configAdmits = options.configAdmits ?? true;
 
-  // The FILE unit needs the same token backstop the elements have: file-scope rules send the
-  // whole content, and jev rejects over-budget requests with a 400 (the only red errors in the
-  // verilator-cpp sweep). One constant serves both sides - a token is a token to jev, and the
-  // criteria reserve the margin protects is the same shape for a files-rule batch as an element
-  // batch - so the file unit reuses the element cap rather than growing a second constant.
-  // Skips are a coverage note, never a 400; element rules still measure the file.
+  const maxInputTokens = options.maxInputTokens;
+  const wholeRules = wholeUnitRules(rules, state.path, unit.kind, configAdmits);
+  const fileLimit = maxInputTokens ?? MAX_ELEMENT_TOKENS;
   const fileOversized =
-    "content" in state && charsToTokens(state.content.length) > MAX_ELEMENT_TOKENS;
+    "content" in state &&
+    (maxInputTokens === undefined
+      ? charsToTokens(state.content.length) > fileLimit
+      : wholeRules.length > 0 &&
+        estimateTokens(
+          state,
+          compileRuleQuestions(wholeRules, state.id).questions,
+          options.charsPerToken,
+        ) > fileLimit);
   const fileOversizedNote =
-    fileOversized && wholeUnitRules(rules, state.path, unit.kind, configAdmits).length > 0
+    fileOversized && wholeRules.length > 0
       ? [
-          `file too large for file-scope rules - ${state.content.length} chars over the ${MAX_ELEMENT_TOKENS}-token backstop`,
+          `file too large for file-scope rules - ${state.content.length} chars over the ${fileLimit}-token ${maxInputTokens === undefined ? "backstop" : "input window"}`,
         ]
       : [];
-  // the oversized-file note rides the same channel as the other coverage notes; the file-scope
-  // call is skipped entirely - no request is ever attempted for an over-cap file unit
   if (!fileOversized && (await classifyWholeUnit(unit, rules, classifier, events, configAdmits)))
     return { events, fatal: true, oversized: [], notes: [] };
 
-  // Walk-first: lint already walked every file unit; reuse verbatim. Without a passed-in walk
-  // (the one-shot call), walk now. Only file units stream the failure — a str unit has no
-  // grammar to fail on by construction.
   const walkedUnit = walked ?? (await walkUnit(unit, options));
-  // the walk is only load-bearing for inventory-scoped rules; files-tier units measure without it
   const needsInventory = rules.some(
     (rule) =>
       ruleInScope(rule, state.path) &&
@@ -784,9 +877,17 @@ export async function classifyFile(
     ...scopeNotesFor(rules, walkedUnit.inventory, state.path, unit.kind, configAdmits),
     ...fileOversizedNote,
   ];
-  const oversized = oversizedElements(walkedUnit.derived);
-  if (isAborted()) return { events, fatal: false, oversized, notes };
-  const elementJobs = elementJobsFor(rules, walkedUnit.inventory, state.path, configAdmits);
+  const flagged = oversizedElements(walkedUnit.derived);
+  if (isAborted()) return { events, fatal: false, oversized: flagged, notes };
+  const { jobs: elementJobs, skipped } = elementJobsFor(
+    rules,
+    walkedUnit.inventory,
+    state.path,
+    configAdmits,
+    maxInputTokens,
+    options.charsPerToken,
+  );
+  const oversized = [...flagged, ...skipped];
   if (elementJobs.length === 0) return { events, fatal: false, oversized, notes };
 
   const authAborted = await runElementJobs(elementJobs, state.path, classifier, isAborted, events);

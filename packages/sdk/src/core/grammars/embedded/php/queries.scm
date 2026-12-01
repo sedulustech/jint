@@ -13,39 +13,41 @@
 ;   keeps it one import element; splitting is a WAITING.
 
 ; --- functions ---------------------------------------------------------------------------------
-(function_definition name: (name) @name) @function
-(method_declaration name: (name) @name) @method
+(function_definition name: (name) @name body: (_)? @body) @function
+(method_declaration name: (name) @name body: (_)? @body) @method
 
 ; Closures are functions (nameless functions are still functions - precedent: ts arrows, verilog
 ; always, test composites). ASSIGNED closures keep ONE element with the function capture: the
 ; wrapper assignment is captured first (pattern order is priority on the outer node - the ts
 ; callable-initializer precedent); the bare patterns follow for unassigned closures (arguments,
 ; returns). A closure nested in another function is a SAME-capture child: it surfaces as its own
-; element unless absorb-shaped. The opacity policy hides only DIFFERENT-capture interiors (a
+; element unless absorb-shaped. The leaf policy hides only DIFFERENT-capture interiors (a
 ; local binding in a body) - no special case.
 (assignment_expression
   left: (variable_name (name) @name)
-  right: (arrow_function)) @function ; @priority
+  right: (arrow_function body: (_)? @body)) @function ; @priority
 (assignment_expression
   left: (variable_name (name) @name)
-  right: (anonymous_function)) @function ; @priority
-(anonymous_function) @function
-(arrow_function) @function
+  right: (anonymous_function body: (_)? @body)) @function ; @priority
+(anonymous_function body: (_)? @body) @function
+(arrow_function body: (_)? @body) @function
 
 ; --- types --------------------------------------------------------------------------------------
 ; @class is the named-class capture; interfaces, traits and enums stay @type. anonymous_class is
 ; deliberately NOT judged (an expression, not a unit) - the trial's verdict stands.
-(class_declaration name: (name) @name) @class
+(class_declaration name: (name) @name body: (_)? @body) @class
 (interface_declaration name: (name) @name) @type
 (trait_declaration name: (name) @name) @type
 (enum_declaration name: (name) @name) @type
 
 ; --- state ---------------------------------------------------------------------------------------
 (assignment_expression left: (variable_name (name) @name)) @binding ; @priority
-(const_declaration (const_element (name) @name)) @binding
+((const_declaration (const_element (name) @name)) @binding (#set! "capture.binding.naming" "first")) ; const A = 1, B = 2; keeps the first
 
 ; --- imports --------------------------------------------------------------------------------------
 (namespace_use_declaration) @import
 
 ; --- comments --------------------------------------------------------------------------------------
-(comment) @comment
+; The file header: the comment run that opens the file documents the file, not the definition below.
+((program . (text)? . (php_tag) . (comment) @comment) (#set! "docstring.owner" "module")) ; @priority
+((comment) @comment (#set! "capture.comment.merge" "contiguous")) ; @priority

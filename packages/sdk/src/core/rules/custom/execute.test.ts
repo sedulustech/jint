@@ -119,7 +119,7 @@ describe("cross-tier target consistency (the drift killer)", () => {
         new Map([["src/fixture.ts", inventory]]),
       );
       const tsPicked = targetsOf([...resolved.values()][0]!);
-      expect(tsPicked.map((e) => e.id).sort()).toEqual(jsonPicked.map((e) => e.label).sort());
+      expect(tsPicked.map((e) => e.label).sort()).toEqual(jsonPicked.map((e) => e.label).sort());
     }
   });
 });
@@ -133,7 +133,7 @@ describe("resolveAllCustomTargets", () => {
     // never matches separately (narration fires once per frame); the loose standalone run (c1)
     // is loose-comments, not comments
     if (!("targets" in resolvedRule)) throw new Error("expected a resolved target list");
-    expect(resolvedRule.targets.map((t) => t.id)).toEqual(["d0"]);
+    expect(resolvedRule.targets.map((t) => t.label)).toEqual(["d0"]);
     expect(resolvedRule.targets.map((t) => t.capture)).toEqual(["function"]);
   });
 
@@ -142,7 +142,7 @@ describe("resolveAllCustomTargets", () => {
     const resolved = resolveAllCustomTargets([ruleOf({ target: "loose-comments" })], inventory);
     const resolvedRule = [...resolved.values()][0]!;
     if (!("targets" in resolvedRule)) throw new Error("expected a resolved target list");
-    expect(resolvedRule.targets.map((t) => t.id)).toEqual(["c1"]);
+    expect(resolvedRule.targets.map((t) => t.label)).toEqual(["c1"]);
     expect(resolvedRule.targets.every((t) => t.capture === "comment")).toBe(true);
   });
 
@@ -166,7 +166,7 @@ describe("resolveAllCustomTargets", () => {
         new Map([["src/fixture.ts", inventory]]),
       );
       const targets = targetsOf([...resolved.values()][0]!);
-      expect(targets.some((e) => e.id === "d9")).toBe(false);
+      expect(targets.some((e) => e.label === "d9")).toBe(false);
     }
     // ...and not even the function-selection form sees it: the view excludes the element.
     const seen = resolveAllCustomTargets(
@@ -174,7 +174,7 @@ describe("resolveAllCustomTargets", () => {
       new Map([["src/fixture.ts", inventory]]),
     );
     const all = targetsOf([...seen.values()][0]!);
-    expect(all.some((e) => e.id === "d9")).toBe(false);
+    expect(all.some((e) => e.label === "d9")).toBe(false);
   });
 
   test("a dangling parent label throws instead of silently nulling", () => {
@@ -192,7 +192,7 @@ describe("resolveAllCustomTargets", () => {
       internalCommentCount: 0,
       parent: "d99",
     } as InventoryElement;
-    expect(() => tsElementsOf([dangling], "src/fixture.ts")).toThrow(/d99/);
+    expect(() => tsElementsOf([dangling], "src/fixture.ts", "")).toThrow(/d99/);
   });
 
   test("the function form receives the FULL inventory and is evaluated ONCE", async () => {
@@ -236,13 +236,21 @@ describe("tsElementsOf — materialized parent view", () => {
       "typescript",
     );
     const inventory = [...inv.definitions, ...inv.comments, ...inv.imports];
-    const elements = tsElementsOf(inventory, "src/w.ts");
+    const elements = tsElementsOf(inventory, "src/w.ts", "");
     const klass = elements.find((e) => e.capture === "class")!;
     const method = elements.find((e) => e.capture === "method")!;
     expect(klass.parent).toBeNull();
     expect(method.parent?.id).toBe(klass.id);
     // The parent chain materializes the SAME view (shared element identity).
     expect(method.parent?.source).toBe(klass.source);
+  });
+
+  test("a rule's element carries the id the walk minted, and keeps the label apart", async () => {
+    const inv = await decompose("function f() {}\nfunction g() {}\n", "typescript");
+    const elements = tsElementsOf(inv.definitions, "src/f.ts", "");
+    expect(elements.map((e) => e.id)).toEqual(inv.definitions.map((d) => d.id));
+    expect(elements.map((e) => e.label)).toEqual(["d0", "d1"]);
+    expect(new Set(elements.map((e) => e.id)).size).toBe(2);
   });
 });
 
@@ -251,16 +259,21 @@ describe("runCustomRules — impossible state fails loud", () => {
     const inventory = await oneFile(SOURCE);
     const rule = ruleOf({});
     await expect(
-      runCustomRules([rule], new Map(), fakeClassifier(0.9), () => false),
+      runCustomRules(
+        [rule],
+        resolveAllCustomTargets([], new Map()),
+        fakeClassifier(0.9),
+        () => false,
+      ),
     ).rejects.toThrow(/no resolution entry/);
     void inventory;
   });
 });
 
-// Review 396888e finding 3: scoping is a cross-tier feature — the custom tier must be TESTED, not
+// Scoping is a cross-tier feature — the custom tier must be TESTED, not
 // just compiled. Zero-cost filtering on BOTH selection paths, and the note the JSON tier emits.
 describe("per-rule scoping on the custom tier", () => {
-  test("zero-cost: a scoped-out element costs zero jev calls (grammar path)", async () => {
+  test("zero-cost: a scoped-out element costs zero provider calls (grammar path)", async () => {
     const inventory = await oneFile(SOURCE, "tests/fixture.ts");
     const calls: Call[] = [];
     const phase = await run(
@@ -269,7 +282,7 @@ describe("per-rule scoping on the custom tier", () => {
       fakeClassifier(0.8, calls),
     );
     expect(calls).toHaveLength(0);
-    expect(phase.events.some((e) => e.type === "measurement")).toBe(false);
+    expect(phase.events.some((e) => e.type === "classification")).toBe(false);
     // the gap is signal: one run-level note names the rule and the skipped count
     const notes = phase.events.filter((e) => e.type === "note");
     expect(notes).toHaveLength(1);
@@ -310,27 +323,27 @@ describe("per-rule scoping on the custom tier", () => {
   });
 });
 
-describe("runCustomRules — JEV_RESPONSE_INVALID guard", () => {
-  test("a missing answer streams JEV_RESPONSE_INVALID, never a measurement", async () => {
+describe("runCustomRules — PROVIDER_RESPONSE_INVALID guard", () => {
+  test("a missing answer streams PROVIDER_RESPONSE_INVALID, never a classification", async () => {
     const inventory = await oneFile(SOURCE);
     const phase = await run(ruleOf({}), inventory, async () => ({}));
-    // comments resolves the frame alone; the call fails the guard, no measurement results
+    // comments resolves the frame alone; the call fails the guard, no classification results
     expect(phase.events).toHaveLength(1);
     expect(phase.events[0]?.type).toBe("error");
     expect(phase.events[0]?.type === "error" && phase.events[0].error.code).toBe(
-      "JEV_RESPONSE_INVALID",
+      "PROVIDER_RESPONSE_INVALID",
     );
   });
 
-  test("a non-finite answer streams JEV_RESPONSE_INVALID too", async () => {
+  test("a non-finite answer streams PROVIDER_RESPONSE_INVALID too", async () => {
     const inventory = await oneFile(SOURCE);
     const phase = await run(ruleOf({}), inventory, async (_s, q) =>
       Object.fromEntries(Object.keys(q).map((k) => [k, { value: Number.NaN }])),
     );
     expect(
-      phase.events.some((e) => e.type === "error" && e.error.code === "JEV_RESPONSE_INVALID"),
+      phase.events.some((e) => e.type === "error" && e.error.code === "PROVIDER_RESPONSE_INVALID"),
     ).toBe(true);
-    expect(phase.events.some((e) => e.type === "measurement")).toBe(false);
+    expect(phase.events.some((e) => e.type === "classification")).toBe(false);
   });
 });
 
@@ -369,8 +382,8 @@ describe("runCustomRules — classification", () => {
       expect(Object.keys(call.questions)).toEqual(["is_test_rule"]);
       expect(call.questions["is_test_rule"]?.type).toBe("noul");
     }
-    const measurements = phase.events.filter((e) => e.type === "measurement");
-    expect(measurements).toHaveLength(2);
+    const classifications = phase.events.filter((e) => e.type === "classification");
+    expect(classifications).toHaveLength(2);
   });
 
   test("state synthesis is free: the composed state reaches the classifier verbatim", async () => {
@@ -378,10 +391,10 @@ describe("runCustomRules — classification", () => {
     const calls: Call[] = [];
     await run(
       ruleOf({
-        classify: (self, ctx) =>
+        classify: (target) =>
           spec({
-            comment: self.source,
-            total: ctx.targets.length,
+            comment: target.source,
+            path: target.file.path,
             made_up: { a: 1 },
           }) as never,
       }),
@@ -393,19 +406,19 @@ describe("runCustomRules — classification", () => {
     // attachedComment, never folded into source
     expect(calls[0]?.state as unknown as Record<string, unknown>).toEqual({
       comment: "export function alpha() {\n  return 1;\n}",
-      total: 1,
+      path: "src/fixture.ts",
       made_up: { a: 1 },
     });
   });
 
-  test("measurements bind to the target's span", async () => {
+  test("classifications bind to the target's span", async () => {
     const inventory = await oneFile(SOURCE);
     const phase = await run(ruleOf({}), inventory, fakeClassifier(0.8));
-    const measurement = phase.events.find((e) => e.type === "measurement");
+    const classification = phase.events.find((e) => e.type === "classification");
     // identity is path#uuidv4 (json-tier scheme) — assert the shape, not a minted uuid
-    expect(measurement?.type === "measurement" && measurement.measurement.input).toMatch(
-      /^src\/fixture\.ts#\w{8}-\w{4}-\w{4}-\w{4}-\w{12}$/,
-    );
+    expect(
+      classification?.type === "classification" && classification.classification.input,
+    ).toMatch(/^src\/fixture\.ts#\w{8}-\w{4}-\w{4}-\w{4}-\w{12}$/);
   });
 
   test("a throwing classify is RULE_FAILED per element; the run continues", async () => {
@@ -475,7 +488,7 @@ describe("runCustomRules — classification", () => {
     expect(phase.events.some((e) => e.type === "note" && e.note.includes("blob"))).toBe(true);
   });
 
-  test("a classifier transport error streams as its JEV code", async () => {
+  test("a classifier transport error streams as its PROVIDER code", async () => {
     const inventory = await oneFile(SOURCE);
     const phase = await run(ruleOf({}), inventory, fakeClassifier(0, [], new Error("down")));
     const error = phase.events.find((e) => e.type === "error");
@@ -497,7 +510,7 @@ describe("runCustomRules — policy", () => {
     expect(finding?.location?.span.start.line).toBe(2);
   });
 
-  test("declarative handle below warn_at stays silent (measurement only)", async () => {
+  test("declarative handle below warn_at stays silent (classification only)", async () => {
     const inventory = await oneFile(SOURCE);
     const phase = await run(
       ruleOf({ handle: { warn: { greater_than: 0.9 }, error: { greater_than: 0.95 } } }),
@@ -506,7 +519,7 @@ describe("runCustomRules — policy", () => {
     );
     expect(phase.events.filter((e) => e.type === "finding")).toHaveLength(0);
     // one comments target measured (the frame), silent under the higher thresholds
-    expect(phase.events.filter((e) => e.type === "measurement")).toHaveLength(1);
+    expect(phase.events.filter((e) => e.type === "classification")).toHaveLength(1);
   });
 
   test("callback handle runs ONCE, results aligned with targets, message rides the finding", async () => {
@@ -541,5 +554,35 @@ describe("runCustomRules — policy", () => {
     const error = phase.events.find((e) => e.type === "error");
     expect(error?.type === "error" && error.error.code).toBe("RULE_FAILED");
     expect(error?.type === "error" && error.error.message).toContain("one decision per result");
+  });
+});
+
+describe("an element's file", () => {
+  test("classify sees the judged element's file: its text, and every element as the same objects", async () => {
+    const inventory = await oneFile(SOURCE);
+    const rule = ruleOf({
+      target: "functions",
+      classify: (target) =>
+        spec({
+          same: target.file.definitions.includes(target),
+          path: target.file.path,
+          source: target.file.source,
+          definitions: target.file.definitions.map((d) => d.label),
+          comments: target.file.comments.length,
+        }),
+    });
+    const calls: Call[] = [];
+    const resolved = resolveAllCustomTargets(
+      [rule],
+      inventory,
+      new Map([["src/fixture.ts", SOURCE]]),
+    );
+    await runCustomRules([rule], resolved, fakeClassifier(0.1, calls), () => false);
+    expect(calls[0]!.state).toMatchObject({
+      same: true,
+      path: "src/fixture.ts",
+      source: SOURCE,
+      comments: 2,
+    });
   });
 });

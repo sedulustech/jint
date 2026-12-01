@@ -56,7 +56,10 @@ describe("custom registration is a value per call - the impossible leak", () => 
     expect(shadowed.map((e) => e.span.start.line).sort()).toEqual([3, 7]);
     // the next call, custom dir absent: heading sections with names, paragraphs as paragraphs
     const after = await capture(file);
-    expect(after.filter((e) => e.kind === "section").map((e) => e.name)).toEqual(["Title", "Sub"]);
+    expect(after.filter((e) => /^h[1-6]$/.test(e.kind)).map((e) => e.name)).toEqual([
+      "Title",
+      "Sub",
+    ]);
     expect(after.filter((e) => e.kind === "paragraph")).toHaveLength(2);
   });
 
@@ -92,16 +95,17 @@ describe("custom registration is a value per call - the impossible leak", () => 
       join(dir, "jint.config.json"),
       JSON.stringify({
         input: "doc.md",
-        apiKey: "test-key",
-        rules: [
-          {
-            name: "prose_probe",
-            target: "markdown:paragraph",
-            instructions: "Judge the unit.",
-            criteria: { true: "t", false: "f" },
-            handle: { warn: { greater_than: 0.5 } },
-          },
-        ],
+        rules: {
+          use: [
+            {
+              name: "prose_probe",
+              target: "markdown:paragraph",
+              instructions: "Judge the unit.",
+              criteria: { true: "t", false: "f" },
+              handle: { warn: { greater_than: 0.5 } },
+            },
+          ],
+        },
       }),
     );
     const config = await loadConfig(join(dir, "jint.config.json"));
@@ -111,6 +115,6 @@ describe("custom registration is a value per call - the impossible leak", () => 
     const report = await collectReport(
       lint({ config, input: file, classifier: async () => ({}) as never }),
     );
-    expect(report.measurements).toBeDefined();
+    expect(report.classifications).toBeDefined();
   });
 });

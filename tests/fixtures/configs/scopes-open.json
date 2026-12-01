@@ -1,4 +1,16 @@
 {
-  "include": [],
-  "exclude": []
+  "rules": {
+    "include": [],
+    "exclude": [],
+    "use": [
+      "is_comment_narration",
+      "is_comment_patching_readability",
+      "will_comment_drift",
+      "is_function_srp",
+      "is_cognitively_complex",
+      "will_error_lose_cause",
+      "is_greppable",
+      "has_filename_mismatch"
+    ]
+  }
 }

@@ -1,30 +1,32 @@
 /**
  * The core nouns, strictly separated — each declaration below carries its own contract: the
- * classifying mechanism, the raw reading it always produces (never actionable by itself), the
- * reading that cleared its policy (the only actionable output), the streamed per-unit failure to
- * produce a reading (carried as a value, never thrown past the pipeline), the thrown
- * setup/infrastructure failure (optionally carrying structured detail the consumer renders into
- * prose), and the bug/escape-hatch bucket: the error that says "this is jint's fault, not the
+ * classifying mechanism, the raw classification it always produces (never actionable by itself),
+ * the classification that cleared its policy (the only actionable output), the streamed per-unit
+ * failure to produce a classification (carried as a value, never thrown past the pipeline), the
+ * thrown setup/infrastructure failure (optionally carrying structured detail the consumer renders
+ * into prose), and the bug/escape-hatch bucket: the error that says "this is jint's fault, not the
  * invocation's".
  */
 
 /**
- * One verdict word list for the whole toolchain: defined beside the wire vocabulary it annotates,
+ * One verdict word list for the whole toolchain: defined beside the report schema it annotates,
  * re-exported here — never redefined locally.
  */
 export type { Severity } from "@jint/contract";
-import type { RuleTarget, Severity } from "@jint/contract";
+import type { Classification, RuleTarget, Severity } from "@jint/contract";
 export type { RuleTarget };
 /**
- * Readings stay raw probabilities — whether one fires is the policy's decision, never baked into
- * the value.
+ * Values stay raw probabilities — whether one fires is the policy's decision, never baked into the
+ * value.
  */
 export interface HandleOutcome {
   readonly severity: Severity;
   /** The rule author's message attached at the fired tier; the finding's note. Absent = bare. */
   readonly message?: string;
+  /** The value was too close to call and the rule's undecided tier fired. */
+  readonly undecided?: true;
 }
-/** Null is a deliberate silent verdict: the reading happened, nothing surfaces. */
+/** Null is a deliberate silent verdict: the classification happened, nothing surfaces. */
 export type HandleResult = HandleOutcome | null;
 /** Input kinds; "dir" exists only at inference time — dirs resolve to file units before classifying. */
 export type InputKind = "file" | "dir";
@@ -63,18 +65,20 @@ export type SetupDetail =
 /**
  * Codes a streamed per-unit failure carries: request-layer causes (auth, availability, request and
  * response shape, timeout), a unit that could not be mapped to elements, and a custom rule's
- * handler throwing mid-run — per-unit, non-fatal, the run continues. INTERNAL is the escape hatch:
- * a classifier-adjacent failure of unknown shape streams under it; a thrown invariant violation is
- * the bug bucket instead, never a streamed code.
+ * handler throwing mid-run — per-unit, non-fatal, the run continues. SCOPE_EMPTY is the one
+ * run-level code: every input fell outside every rule's scope, so nothing was measured. INTERNAL is
+ * the escape hatch: a classifier-adjacent failure of unknown shape streams under it; a thrown
+ * invariant violation is the bug bucket instead, never a streamed code.
  */
 export type ClassifyErrorCode =
-  | "JEV_AUTH"
-  | "JEV_UNAVAILABLE"
-  | "JEV_REQUEST_INVALID"
-  | "JEV_RESPONSE_INVALID"
-  | "JEV_TIMEOUT"
+  | "PROVIDER_AUTH"
+  | "PROVIDER_UNAVAILABLE"
+  | "PROVIDER_REQUEST_INVALID"
+  | "PROVIDER_RESPONSE_INVALID"
+  | "PROVIDER_TIMEOUT"
   | "WALK_FAILED"
   | "RULE_FAILED"
+  | "SCOPE_EMPTY"
   | "INTERNAL";
 
 /**
@@ -113,29 +117,35 @@ export class InternalError extends Error {
 }
 
 /**
- * A per-unit failure to produce a measurement: the request to the classifier failed (JEV_*), or the
- * unit could not be mapped to elements (WALK_FAILED). Either way no judgment exists for the unit.
- * One bad unit never kills the run and never fails it by itself — the error streams as a value and
- * the run is failed only by findings. The seam throws it and the pipeline catches it into the
- * stream; it never escapes the pipeline boundary.
+ * A per-unit failure to produce a classification: the request to the classifier failed
+ * (PROVIDER_*), or the unit could not be mapped to elements (WALK_FAILED). Either way no judgment
+ * exists for the unit. One bad unit never kills the run and never fails it by itself — the error
+ * streams as a value and the run is failed only by findings. The seam throws it and the pipeline
+ * catches it into the stream; it never escapes the pipeline boundary.
  */
 export class ClassifyError extends Error {
+  /** The rule whose classification failed, when the error concerns one rule's answer. */
+  readonly rule?: string;
   constructor(
     readonly code: ClassifyErrorCode,
     readonly input: string,
     message: string,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; rule?: string },
   ) {
     super(message, options);
+    if (options?.rule !== undefined) this.rule = options.rule;
     this.name = "ClassifyError";
     Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 
-/** The rule target vocabulary is defined beside the wire vocabulary it annotates, re-exported here. */
+/** The rule target vocabulary is defined beside the report schema it annotates, re-exported here. */
 
-/** The judgment primitive: a calibrated yes/no reading or an ordered rubric score. */
-export type RuleKind = "noul" | "score";
+/**
+ * The judgment primitive: a calibrated yes/no value, an ordered rubric score, or a choice between
+ * named options.
+ */
+export type RuleKind = "noul" | "score" | "choice";
 
 interface RuleBase {
   readonly name: string;
@@ -151,10 +161,12 @@ interface RuleBase {
    * is custom-tier (code policy). This is what the run manifest snapshots.
    */
   readonly handleData?: import("@jint/contract").HandlerData;
-  /** Per-rule scoping (issue 008): glob list; absent = the rule applies to all paths. */
+  /** Per-rule scoping: glob list; absent = the rule applies to all paths. */
   readonly include?: readonly string[];
   /** Per-rule scoping: glob list; ALWAYS wins over include. */
   readonly exclude?: readonly string[];
+  /** True: the model is handed the file's path with the source (see RuleSchema.includePath). */
+  readonly includePath?: boolean;
 }
 
 /** A noul rule: one yes/no judgment; the value is the yes probability (0..1). */
@@ -163,24 +175,21 @@ export interface NoulRule extends RuleBase {
   readonly kind?: "noul";
   /**
    * The yes/no question the model answers, specific to the rule's claim. REQUIRED: a generic
-   * fallback question would silently recalibrate every reading. The compiler prepends the
-   * element-kind sentence, so the question never leaves the judged object implicit. Changing a
-   * rule's instructions is a recalibration event: readings move.
+   * fallback question would silently recalibrate every classification. Changing a rule's
+   * instructions is a recalibration event: values move.
    */
   readonly instructions: string;
   /**
    * The calibrated question, criteria-as-rule: what makes the unit a yes and what makes it a no —
    * boundary cases belong on the no side. Passes straight through to the question; editing either
-   * side is a recalibration event, since thresholds are anchored to readings taken under this
-   * text.
+   * side is a recalibration event, since thresholds are anchored to values taken under this text.
    */
   readonly criteria: { readonly true: string; readonly false: string };
 }
 
 /**
  * The rubric of a score rule: at least two descriptions indexed by ordered score 0..N. The rubric
- * is ordered, so the scored question is the right primitive; the named-option question form stays
- * unused.
+ * is ordered, so the scored question is the right primitive; unordered options are a choice rule.
  */
 export type ScoreRubric = readonly [string, string, ...string[]];
 
@@ -189,55 +198,47 @@ export interface ScoreRule extends RuleBase {
   readonly kind: "score";
   /** The ordered rubric; the question text lives in instructions. */
   readonly criteria: ScoreRubric;
-  /** The question sentence, judged per unit; the compiler prepends the kind sentence to it. */
+  /** The question sentence, judged per element. */
   readonly instructions: string;
 }
 
-/** A rule: one System One judgment over a state, plus a handle that reads the value. */
-export type Rule = NoulRule | ScoreRule;
+/** The options of a choice rule: option label -> what selecting it means; at least two options. */
+export type ChoiceOptions = Readonly<Record<string, string>>;
 
-/**
- * The raw noul value for (rule, input). Values pass through untouched — near 0.5 means undecided,
- * not medium.
- */
-export interface Measurement {
-  readonly rule: string;
-  readonly input: string;
-  readonly value: number;
-  readonly probabilities?: Record<string, number>;
-  readonly confidence?: number;
-  /**
-   * The measured subject, fully typed: the element projection — kind, span, label, parent,
-   * kind-specific name. A whole-unit judgment is a file element (a file IS an element), so there is
-   * no parallel unit string. The span is the stable sort key and the display source — the uuid
-   * input is identity, never presentation.
-   */
-  readonly element?: Element;
+export interface ChoiceRule extends RuleBase {
+  readonly kind: "choice";
+  readonly criteria: ChoiceOptions;
+  readonly instructions: string;
 }
 
+/** A rule: one classifier judgment over a state, plus a handle that reads the value. */
+export type Rule = NoulRule | ScoreRule | ChoiceRule;
+
 /**
- * A measurement that mattered: it cleared the rule's policy and carries the returned severity.
+ * A classification that mattered: it cleared the rule's policy and carries the returned severity.
  * value is the JUDGED value on the defect pole (inverted when the rule fires on no), so value and
  * severity always agree under the rule's own thresholds. message is the custom-tier callback's
- * remediation instruction (revision of the no-message contract: severity says whether, message says
- * how — rendered beneath the finding line) — absent for threshold-derived findings.
+ * remediation instruction, rendered beneath the finding line: severity says whether, message says
+ * how. It is absent for threshold-derived findings.
  */
 export interface Finding {
   readonly rule: string;
   readonly input: string;
   readonly value: number;
   readonly severity: Severity;
-  /**
-   * The answer's certainty, copied from the finding's measurement when the answer carried one
-   * (score answers): 1 = concentrated, 0 = torn between distant levels (bimodal). Absent when the
-   * answer had none (noul answers, callback tiers).
-   */
-  readonly confidence?: number;
   /** The full distribution the value summarizes: one probability per criterion option. */
   readonly probabilities?: Record<string, number>;
+  /** The provider's own number on a score or choice answer; absent when it sent none. */
+  readonly confidence?: number;
+  /** The selected option's label, choice rules only; value is that option's probability. */
+  readonly choice?: string;
+  /** Served by the answer cache instead of a request to the classifier. */
+  readonly cached?: true;
+  /** The value is too close to call; the rule's undecided tier sets the severity. */
+  readonly undecided?: true;
   /**
-   * Additive (custom tier): a policy callback's remediation instruction to the caller
-   * (schema-validated at the callback boundary). Absent for threshold-derived findings.
+   * A policy callback's remediation instruction to the caller (schema-validated at the callback
+   * boundary). Absent for threshold-derived findings.
    */
   readonly message?: string;
   /**
@@ -246,19 +247,18 @@ export interface Finding {
    */
   readonly location?: { readonly input: string; readonly span: Span };
   /**
-   * The rule author's message attached at the fired handle tier; absent = a bare finding. The
-   * criteria legend echo is gone: rubric prose never reaches findings.
+   * The rule author's message attached at the fired handle tier; absent = a bare finding. Rubric
+   * prose never reaches findings.
    */
   readonly note?: string;
 }
 
 /** Exact location of an element: line+col points and byte offsets into the source. */
 export type Span = import("@jint/contract").Span;
-/** The typed subject of a measurement: the closed element union. */
 export type Element = import("@jint/contract").Element;
 /**
  * An element's capture name: THE OPEN NAMESPACE - a shared capture (the lingua franca) or a
- * grammar-declared autonomous one (its kind on the wire). Cannot derive from Element["kind"]
+ * grammar-declared autonomous one (its kind in the report). Cannot derive from Element["kind"]
  * anymore: the union's open string member swallows every literal under Exclude. "file" is not a
  * capture (files-target rules judge whole units, never walk elements).
  */
@@ -275,21 +275,29 @@ export type DocstringOwner = import("@jint/contract").DocstringOwner;
 export interface FileState {
   readonly path: string;
   readonly content: string;
-  /** Wire id for a whole file: its full LOC interval (the same wire-id form elements use). */
+  /** Span label for a whole file: its full LOC interval (the same form elements use). */
   readonly id: string;
+  /** False: `path` stays out of the request. Absent: the state goes out as it is. Never sent. */
+  readonly includePath?: boolean;
 }
 
 /**
- * State for ONE element judgment: the element's source under its own name, plus the file path so
- * the model knows the enclosing context. Never batch elements into an array state - one state x
- * many questions makes jev answer every question from the file's average (probes: noul pinned
- * 0.61-0.66 across 21 elements whose isolated readings spread 0.60-0.92).
+ * State for ONE element judgment: the element's source under its own name; the file path rides
+ * along for jint's own use and reaches the model only for a rule that asks (includePath). Never
+ * batch elements into an array state - one state x many questions makes the provider answer every
+ * question from the file's average (probes: noul pinned 0.61-0.66 across 21 elements whose isolated
+ * values spread 0.60-0.92).
  */
 export interface ElementState {
   readonly path: string;
   readonly source: string;
-  /** Identity: a uuidv4 minted at classify time, propagated unchanged (input, finding, cell). */
+  /**
+   * Identity: a uuidv4 minted at classify time, propagated unchanged (input, finding, cell). Never
+   * sent to the model: the classifier strips it from the state it sends.
+   */
   readonly id: string;
+  /** False: `path` stays out of the request. Absent: the state goes out as it is. Never sent. */
+  readonly includePath?: boolean;
 }
 
 export type UnitState = FileState;
@@ -302,13 +310,6 @@ export interface Unit {
   readonly state: UnitState;
 }
 
-/**
- * The documented yes/no question; structurally compatible with the classifier's question shape —
- * the adapter owns the real vendor type. Instructions map unit ids to their task sentences
- * (criteria-as-rule: the rule lives in the criteria, not here); criteria describe what true and
- * false mean. Question ids (the record keys) are never sent to the model — they only correlate
- * answers.
- */
 export interface NoulQuestionSchema {
   readonly type: "noul";
   readonly instructions: string;
@@ -321,31 +322,76 @@ export interface ScoreQuestionSchema {
   readonly criteria: ScoreRubric;
 }
 
-export type QuestionSchema = NoulQuestionSchema | ScoreQuestionSchema;
+export interface ChoiceQuestionSchema {
+  readonly type: "choice";
+  readonly instructions: string;
+  readonly criteria: ChoiceOptions;
+}
 
-/**
- * Jint's reexport of the classifier's answer type for a rule: the raw answer, structurally the
- * vendor response shape — the TS policy callback's input, aligned with the rule's targets by index.
- * noul-only in v1.
- */
+export type QuestionSchema = NoulQuestionSchema | ScoreQuestionSchema | ChoiceQuestionSchema;
+
 export type NoulResult = { readonly type: "noul"; readonly noul: number };
 export type ScoreResult = { readonly type: "score"; readonly score: number };
 export type RuleResult = NoulResult | ScoreResult;
 
 /**
- * The swappable backend seam: answers keyed by question name. Implemented by the jev adapter; faked
- * in tests.
+ * The swappable backend seam: answers keyed by question name. Implemented by the provider adapter;
+ * faked in tests.
  */
 export type Classifier = (
   state: AnyState,
   questions: Record<string, QuestionSchema>,
-) => Promise<Record<string, import("@jint/contract").ClassifiedAnswer>>;
+) => Promise<
+  Record<string, import("@jint/contract").ClassifiedAnswer | import("@jint/contract").Refusal>
+>;
 
-export type { ClassifiedAnswer } from "@jint/contract";
+/** What one question batch asks: the state the model judges (never its id) and the questions. */
+export interface Ask {
+  readonly state: Omit<FileState, "id"> | Omit<ElementState, "id">;
+  readonly questions: Record<string, QuestionSchema>;
+}
+
+export interface Usage {
+  input_tokens: number;
+  output_tokens: number;
+  cached_input_tokens: number;
+  gateway_cost?: number;
+}
+
+export interface Asked {
+  readonly answers: Record<
+    string,
+    import("@jint/contract").ClassifiedAnswer | import("@jint/contract").Refusal
+  >;
+  readonly usage: Usage;
+  readonly model: string;
+}
+
+export interface AskOptions {
+  /** Abandons the call: the transport stops waiting and the call rejects. */
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * The adapter in the shape the classifier consumes: asks the provider the questions and returns
+ * answers the rules read. It throws ClassifyError for every failure (transport, status,
+ * wrong-shaped reply); nothing of the provider's client escapes.
+ */
+export interface Adapter {
+  ask(ask: Ask, options?: AskOptions): Promise<Asked>;
+}
+
+export type {
+  ClassifiedAnswer,
+  Classification,
+  RefusedClassification,
+  Refusal,
+  ValuedClassification,
+} from "@jint/contract";
 
 /** What the lint pipeline streams. */
 export type LintEvent =
-  | { type: "measurement"; measurement: Measurement }
+  | { type: "classification"; classification: Classification }
   | { type: "finding"; finding: Finding }
   | { type: "error"; error: ClassifyError }
   /** In-band degradation note (e.g. oversized elements skipped): not silent, not an error. */

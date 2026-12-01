@@ -6,18 +6,20 @@
   "exports": {
     ".": "./src/index.ts",
     "./ui/api": "./src/ui/api.ts",
+    "./ui/rules": "./src/ui/rules.ts",
     "./ui/serve": "./src/ui/serve.ts"
   },
   "dependencies": {
     "@jint/contract": "workspace:*",
     "@sinclair/typebox": "^0.34.52",
-    "@typesafe-ai/sdk": "^0.6.0",
+    "@typesafe-ai/sdk": "0.7.0",
+    "openai": "7.43.0",
     "tree-sitter-go": "^0.25.0",
     "tree-sitter-python": "^0.25.0",
     "tree-sitter-typescript": "^0.23.2",
     "web-tree-sitter": "^0.27.0"
   },
   "devDependencies": {
-    "@jint/defaults": "workspace:*"
+    "@jint/rules": "workspace:*"
   }
 }

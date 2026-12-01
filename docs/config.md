@@ -1,140 +1,183 @@
+---
+title: Configuration
+description: "One config file per run: every key, in its JSON and TypeScript forms."
+sidebar:
+  label: Config
+---
+
 # Configuration
 
-One config file per run, two tiers. Discovery prefers `jint.config.ts` and falls back to
-`jint.config.json`; `--config` overrides discovery; no config file means the built-in defaults
-(all default rules, input from the CLI positional). Both tiers share one validation boundary
-(`validateConfig`) and resolve to the same `ResolvedConfig` shape.
+A run reads one config file, either in `.json` or `.ts` form.
 
-## Tier 1: `jint.config.json` — declarative
+`jint.config.ts` has precedence. `--config` overrides discovery. A run with no config fails.
 
-Plain JSON (no comments, no code): data only, the engine owns every behavior, so nothing here
-executes and no import gate is needed. Loaded by `loadDeclarativeConfig`, validated against
-`CONFIG_SCHEMA` — the same schema emitted verbatim as the checked-in [`jint.schema.json`](../jint.schema.json)
-for editor autocomplete via `$schema`.
-
-| key                                      | value                                                                                  |
-| ---------------------------------------- | -------------------------------------------------------------------------------------- |
-| `input`                                  | path positional (a file or directory)                                                  |
-| `rules`                                  | default rule **names** or full rule objects; last wins per name; absent = all defaults |
-| `disable`                                | rule names removed after composition                                                   |
-| `exclude`                                | input exclusion globs, on top of the walker's defaults                                 |
-| `concurrency` / `rps_budget` / `timeout` | run knobs (in-flight ceiling, request-start budget, per-call timeout)                  |
-
-A rule object is a [default-rule-shaped spec](rules.md): `name`, `instructions`, `criteria`
-(`{true, false}` for noul, an ordered rubric for `kind: "score"`), `target`, `handle`, plus
-per-rule `include`/`exclude` globs (exclude always wins; a rule whose exclude cancels its
-include is a warning, never an error).
-
-**Choosing a kind.** A rule is `noul` (a yes/no probability) or `score` (an ordered rubric). A
-score answer is the expected level, and the handle rounds it to the nearest level. Use `score`
-only when the levels sit on one axis, each worse than the one before. Unordered categories break
-that read: a reading split evenly between level 0 and level 8 rounds to level 4, a category the
-classifier did not choose, and the finding carries level 4's message. To judge independent
-defects, write one noul rule per defect. Each rule is its own question with its own probability, threshold, and
-message, and one unit can fail several at once. The rules on one unit batch into one classifier
-call, so separate questions add no calls.
-
-**Walk-union discovery: scopes and admission.** A file is walked when the config `include`
-OR any rule's `include` matches. A rule claims a file when its `include` names it AND its own
-`exclude` does not subtract it: the claim carries across the config `exclude` (the more specific
-scope wins, gitignore style). Consequence: a BROAD rule `include` makes the config exclude soft
-for what it names — only the denylist (and gitignore) stay walls; narrow the rule `include`
-where the exclude must win. Each rule then measures only files its own scope admits: unscoped
-rules (no `include` of their own) follow the config scope and never measure a file only a rule
-include claimed. `run.input.admitted` attributes every included file to its scope (`config` or
-`rule:<name>`) — for walked discovery AND named operands alike.
-
-**File operands honor the same scopes.** `jint run <file>` evaluates the one config-scope
-test (include whitelist AND not excluded) on the named path: a named file inside the config
-scope is measured by unscoped rules exactly as a walked file is; a named file the config
-scope excludes is skipped by every unscoped rule, and a rule `include` claims it across the
-config exclude as in the walk. A named file nothing claims measures nothing, with a note
-saying so — never silence. A scope-excluded operand that also fails to RESOLVE throws its hard
-error (missing path, no grammar) instead of printing the note: naming a broken file is explicit
-consent to hear about the break, and the scopes only decide which rules may measure. The
-secret denylist is not a scope — it is an always-win exclusion and applies to named operands
-too (naming a secret-shaped path does not hand its contents to the classifier; pattern-level
-— the PEM content sniff stays walk-only, an innocent-named operand is explicit consent like
-piped source). The `str` and `paths` nouns keep always-true (no path semantics to evaluate:
-the paths list is caller-curated selection; str has no real path); an element-scope run pins
-its selector file, which scope-checks like any operand. Capture's explicit FILE target still
-bypasses the walk scoping (it prints structure, no classifier) — but its `--rule` preview
-marker applies the same scope predicate.
-
-## Tier 2: `jint.config.ts` — imperative composition
-
-A TS module default-exporting `defineConfig({ ... })` from `"jint:sdk"`, loaded by `loadTsConfig`
-through the import gate (imports scanned before the module ever runs). A TS config takes the same
-keys a config file takes, minus `customRules` — there is no `customRules` key anywhere.
-
-Rule sources importable from the config:
-
-| source                | what it is                                                     | versioning                                      |
-| --------------------- | -------------------------------------------------------------- | ----------------------------------------------- |
-| `jint:sdk`            | `defineConfig` — the typed config entry                        | virtual module, compiled-in                     |
-| `jint:defaults`       | the declarative default specs (`defaultRules` + named exports) | virtual module; its version IS the CLI baseline |
-| `@jint/defaults`      | the same specs as a real package                               | workspace / install-versioned                   |
-| `./`, `../`, absolute | your own files                                                 | —                                               |
-
-Bare npm specifiers and `node:*` builtins are rejected before execution. External users and
-compiled binaries use `jint:defaults` (no install needed); workspace consumers may prefer
-`@jint/defaults` to pin their own version.
-
-### Inline custom rules
-
-A `rules` entry that carries a callback — a `classify` function, a function `target`, or a
-function `handle` — is an inline custom rule: it runs on the callback engine (element
-inventories, free state composition) while declarative entries around it compile through the same
-seam as the JSON tier. This is the repo-root pattern:
+<!-- generated:config — do not edit. Regenerate with `bun run schema:generate`. -->
 
 ```ts
-import { defaultRules, type RuleSchema } from "@jint/defaults";
 import { defineConfig } from "jint:sdk";
 
-const is_literal_shared: RuleSchema = {/* a full declarative spec, authored in-file */};
-
 export default defineConfig({
-  rules: [
-    ...defaultRules,
-    is_literal_shared,
-    {
-      name: "is_comment_paired_with_code",
-      target: "comments",
-      classify: (self, ctx) => ({/* free state composition */}),
-      handle: { warn: { less_than: 0.4 }, error: { less_than: 0.15 } },
-    },
-  ],
-  include: ["**/*.ts", "**/*.css"],
+  // The file or directory to measure. A path given to jint run overrides it.
+  input: "src/",
+  // The rules to run, and the files they read.
+  rules: {
+    // The files jint reads, and the default scope of every rule.
+    include: ["**/*.ts"],
+    // The files jint skips. Exclude always wins over include.
+    exclude: ["**/*.test.ts"],
+    // The rules to run: names from a rule domain, or full rule objects.
+    use: ["is_greppable", "is_function_srp"],
+  },
+  // Replaces the built-in denylist of secret-shaped files (gitignore patterns).
+  secretDenylist: ["!.env.example"],
+  // The most classifier calls in flight, run-wide, at most 64.
+  concurrency: 16,
+  // The time one classifier call may take, retries included, in seconds. Each attempt
+  // gets a third of it.
+  timeout: 30,
+  // The most input tokens the model accepts in one call. A call over it is skipped with a
+  // note. Unset: elements over 30000 tokens are skipped.
+  maxInputTokens: 4096,
+  // The characters of a request's JSON that count as one token, when sizing a call
+  // against maxInputTokens. Use a lower number for a model whose tokenizer splits code
+  // finely.
+  charsPerToken: 2,
 });
 ```
 
-The pattern above is the complete shape: a callback rule is a config `rules` entry whose
-`classify(self, ctx)` returns the question for that element (instructions, criteria, and a
-free-form `state` object the rule composes - the pairing IS the state); the repo root's own
-`jint.config.ts` mixes defaults with an inline declarative rule the same way.
+<!-- /generated:config -->
 
-The `handle` may instead be a `(results, ctx) => decisions` function, called once after
-classification with one decision per reading: `{ severity: "error" | "warn" | null, message? }`.
-`null` severity is silent (measurement only). `message` is an instruction to the caller fixing the finding; severity says whether, message says how - it renders beneath the finding line and rides the report as `finding.message`. Tiered decisions are natural: the handle sees the raw readings, so it can branch on them (e.g. a deep miss vs a marginal one) into different remediation instructions.
+## Run settings
 
-### Composition rules
+These keys are not rules. They set what a run reads and how it asks.
 
-- Composition is **in-file**: one module, one default export. No `extends`, no cross-file merge —
-  rejected by design; a config that needs variants is two configs (`--config` picks one).
-- Entries compose **last wins by rule name**: re-declaring a name replaces the earlier entry, so
-  ```ts
-  export default defineConfig({
-    rules: [
-      is_greppable,
-      { ...is_greppable, include: ["src/**"], handle: { warn: { less_than: 0.8 } } },
-    ],
-  });
-  ```
-  runs one `is_greppable`, the tighter one.
-- Names are global across the two rule forms: a callback rule re-declaring a declarative entry's
-  name (or vice versa) is a fatal `RULE_INVALID`, not an override.
-- `disable` removes by name after composition; `rules: []` alone is `CONFIG_NO_RULES` (a run that
-  would measure nothing is a config error).
-- Scoping is per rule: each entry's own `include`/`exclude` globs (exclude always wins). A rule
-  `include` is also a DISCOVERY scope (walk-union, above) - a rule wanting a file type the config
-  `include` excludes admits it by naming it; no global carve-out is ever needed.
+<!-- generated:run-settings — do not edit. Regenerate with `bun run schema:generate`. -->
+
+| Key              | Type        | Meaning                                                                                                                                                                              |
+| ---------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `input`          | string      | The file or directory to measure. A path given to jint run overrides it.                                                                                                             |
+| `secretDenylist` | string list | Replaces the built-in denylist of secret-shaped files (gitignore patterns).                                                                                                          |
+| `concurrency`    | number      | The most classifier calls in flight, run-wide, at most 64. Default 16.                                                                                                               |
+| `timeout`        | number      | The time one classifier call may take, retries included, in seconds. Each attempt gets a third of it. Default 30.                                                                    |
+| `maxInputTokens` | number      | The most input tokens the model accepts in one call. A call over it is skipped with a note. Unset: elements over 30000 tokens are skipped.                                           |
+| `charsPerToken`  | number      | The characters of a request's JSON that count as one token, when sizing a call against maxInputTokens. Use a lower number for a model whose tokenizer splits code finely. Default 4. |
+
+<!-- /generated:run-settings -->
+
+The `rules` key holds `include`, `exclude` and `use`. These keys are rule settings. See
+[what are rules](what-are-rules.md).
+
+## Rule fields
+
+Each entry of `rules.use` is a rule name or a rule object with these fields.
+
+<!-- generated:rule-fields — do not edit. Regenerate with `bun run schema:generate`. -->
+
+| Field                       | Type           | Meaning                                                                                                                                                                                                            |
+| --------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`                      | string         | The rule id: findings join back to it. Two entries with one name are a config error unless the later one sets override.                                                                                            |
+| `kind`                      | string         | The question type. Absent means noul.                                                                                                                                                                              |
+| `instructions`              | string         | The yes/no question the model answers, specific to the rule's claim. Required - a generic fallback question would silently recalibrate every classification.                                                       |
+| `criteria`                  | object         | The two-sided contract: true names the exact observable condition for yes, false for no. The defect side decides the handle direction.                                                                             |
+| `criteria.true`             | string         | The condition for yes.                                                                                                                                                                                             |
+| `criteria.false`            | string         | The condition for no.                                                                                                                                                                                              |
+| `target`                    | one of several | What the rule measures: files, a kind of element, or a capture. A list measures each.                                                                                                                              |
+| `handle`                    | one of several | How a value becomes a finding. The shape follows the kind of the rule.                                                                                                                                             |
+| `handle.map`                | list           | One tier for each score level, in the order of the criteria.                                                                                                                                                       |
+| `handle.map.level`          | one of several | The severity of a finding: pass raises none.                                                                                                                                                                       |
+| `handle.map.message`        | string         | The rule author's feedback; the finding's note when this tier fires.                                                                                                                                               |
+| `handle.choices`            | object         | One tier for each option, keyed by the option label.                                                                                                                                                               |
+| `handle.undecided`          | object         | The tier of a value with no clear winner among the options.                                                                                                                                                        |
+| `handle.undecided.margin`   | number         | The gap between the two likeliest options under which the value is undecided.                                                                                                                                      |
+| `handle.undecided.level`    | one of several | The severity of a finding: pass raises none.                                                                                                                                                                       |
+| `handle.undecided.message`  | string         | The note on the finding of an undecided value.                                                                                                                                                                     |
+| `handle.warn`               | one of several | One threshold comparison: exactly one operator. The operator IS the defect direction - greater_than fires on high values, less_than on low ones. Within (0, 1).                                                    |
+| `handle.warn.greater_than`  | number         | The threshold. A value above it fires.                                                                                                                                                                             |
+| `handle.warn.message`       | string         | The rule author's feedback; the finding's note when this tier fires.                                                                                                                                               |
+| `handle.warn.less_than`     | number         | The threshold. A value below it fires.                                                                                                                                                                             |
+| `handle.error`              | one of several | One threshold comparison: exactly one operator. The operator IS the defect direction - greater_than fires on high values, less_than on low ones. Within (0, 1).                                                    |
+| `handle.error.greater_than` | number         | The threshold. A value above it fires.                                                                                                                                                                             |
+| `handle.error.message`      | string         | The rule author's feedback; the finding's note when this tier fires.                                                                                                                                               |
+| `handle.error.less_than`    | number         | The threshold. A value below it fires.                                                                                                                                                                             |
+| `handle.silent_band`        | list           | A [low, high] range of values that raises no finding.                                                                                                                                                              |
+| `include`                   | string list    | Globs of the files this rule reads. It replaces the run include for this rule.                                                                                                                                     |
+| `exclude`                   | string list    | Globs of the files this rule skips. Exclude always wins over include.                                                                                                                                              |
+| `includePath`               | boolean        | true: the model is handed the file's path with the source. Default false: only the source is sent, so the same code reads the same wherever the file sits. Set it for a rule whose claim is about the path itself. |
+| `override`                  | boolean        | true: this entry replaces an earlier entry of the same name. Without it a repeated name is a config error, and with it an entry that replaces nothing is too.                                                      |
+
+<!-- /generated:rule-fields -->
+
+### Input window
+
+`maxInputTokens` is the most input tokens the model accepts in one call. Set it to the model limit,
+not to the server context size. Jint estimates each call as the element plus the questions of the
+rules that apply to it. It skips a call over `maxInputTokens`, and names the element in a note.
+
+Jint has no tokenizer. It counts one token for every `charsPerToken` characters of the request
+JSON. The default is 4. A model that splits code finely needs a lower number. Measure it: send a
+few real calls and divide the request characters by the input tokens the server reports. We
+measured about 2 for `Laya-GGUF`. A wrong number makes jint send calls the server refuses, or skip
+calls that fit.
+
+```json
+{
+  "maxInputTokens": 4096,
+  "charsPerToken": 2
+}
+```
+
+`charsPerToken` has no effect without `maxInputTokens`. Without `maxInputTokens`, jint skips each
+element over 30000 tokens and sends the rest.
+
+### Concurrency and timeout
+
+A flag overrides the config key, and the config key overrides the default. The flags are
+`--concurrency` and `--timeout`.
+
+The endpoint sets the right values. A fast API accepts the defaults. A server that answers one
+request at a time, such as a local model on a CPU, needs `concurrency` of 1. A slow server also
+needs a longer `timeout`.
+
+An attempt gets one third of `timeout`. The default of 30 seconds gives each attempt 10 seconds and
+allows two retries. A `timeout` of 120 gives each attempt 40 seconds.
+
+```json
+{
+  "concurrency": 1,
+  "timeout": 120
+}
+```
+
+## Environment variables
+
+Environment variables name the endpoint and the places jint keeps files. A config file holds none
+of them, because a team commits its config.
+
+| Variable           | Default                      | Meaning                                                                                      |
+| ------------------ | ---------------------------- | -------------------------------------------------------------------------------------------- |
+| `OPENAI_API_KEY`   | -                            | The key for `api.openai.com`. jint sends it nowhere else.                                    |
+| `JINT_API_URL`     | OpenAI's Decisions API       | The endpoint. Its last segment names the protocol. See [models and endpoints](endpoints.md). |
+| `JINT_API_KEY`     | -                            | The key for the url in `JINT_API_URL`. It wins over `OPENAI_API_KEY`.                        |
+| `JINT_API_MODEL`   | `gpt-6-luna` on `/decisions` | The model to ask. A `/v1/systemone` server needs it, except TypeSafe's own host.             |
+| `JINT_RUNS_DIR`    | `~/.jint/runs`               | The directory where jint records runs.                                                       |
+| `JINT_CACHE_DIR`   | `~/.jint/cache`              | The directory of the answer cache.                                                           |
+| `JINT_GRAMMAR_DIR` | `~/.jint/grammars`           | The directory of custom grammars.                                                            |
+| `JINT_UI_HOST`     | `127.0.0.1`                  | The host that `jint ui serve` binds. Give a host, not `host:port`.                           |
+| `JINT_UI_PORT`     | a free port                  | The port that `jint ui serve` binds.                                                         |
+| `JINT_LOG_LEVEL`   | `off`                        | The log level on stderr: `debug`, `info`, `warn`, `error` or `off`.                          |
+
+An empty variable counts as unset.
+
+## `jint.config.json`
+
+The declarative tier is plain data. Nothing in it executes. We ship a JSON schema for editor
+autocomplete.
+
+## `jint.config.ts`
+
+The imperative configuration is a TypeScript module that default-exports `defineConfig({ ... })` from
+`"jint:sdk"`. It takes the same keys as the JSON tier.
+
+jint rejects bare npm specifiers and `node:*` builtins in the config file before it runs. This
+fence keeps the config portable. It is not a sandbox, because a relative helper can import anything
+the runtime offers.

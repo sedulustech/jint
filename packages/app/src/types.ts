@@ -2,7 +2,10 @@ import type { Element, HandlerData } from "@jint/contract";
 
 export interface RunSummary {
   id: string;
-  mtime: string;
+  /** When the run started. */
+  createdAt: string;
+  /** When the run's record last changed, such as a classification filed from the UI. */
+  updatedAt: string;
   requests: number;
   /** Distinct rules the run measured (manifest handle snapshot). */
   ruleCount: number;
@@ -15,7 +18,11 @@ export interface RunSummary {
   /** Wall duration of the run in ms (manifest durationMs); absent on pre-stats runs. */
   durationMs?: number;
   /** Token usage summed across the run's classifier responses; absent on pre-stats runs. */
-  usage?: { input: number; output: number };
+  usage?: { input: number; output: number; cached?: number };
+  /** The model the run asked; absent on runs recorded before the manifest carried it. */
+  model?: string;
+  /** Input cost in USD at the model's published price; absent when the model is unpriced. */
+  cost?: number;
 }
 
 export interface RunDetail {
@@ -25,6 +32,8 @@ export interface RunDetail {
   results: RequestItem[];
   /** Per-rule handle snapshot from manifest.json; empty when manifest.json is absent. */
   handles: Record<string, HandlerData>;
+  /** Each rule's question kind (noul, score, choice), from its questions' type. */
+  kinds?: Record<string, string>;
   /**
    * Report.json was a fragment (torn write): canonical rules + severities fell back to per-request
    * answers.
@@ -36,22 +45,42 @@ export interface RunDetail {
   cells: Cell[];
 }
 
-/** One rule measured against one input - the atom the grouped table navigates by. */
-export interface Cell {
+interface CellBase {
   rule: string;
   /** Bare path, never carries a #span. */
   file: string;
-  /** Full measurement input: the file path, or path#uuid for an element. */
+  /** Full classification input: the file path, or path#uuid for an element. */
   input: string;
   /** The measured subject, from the report's Element projection. Absent = whole-unit (file). */
   element?: Element;
-  /** The request file this cell's measurement came from; direct fetch on click. */
+  /** The request file this cell's classification came from; direct fetch on click. */
   requestFile?: string;
-  /** The rule's own reading (p-space noul, or a score index for score handles). */
+  /** The answer cache served this reading: nothing was asked for it in this run. */
+  cached?: true;
+}
+
+/** One rule measured against one input - the atom the grouped table navigates by. */
+export interface ValuedCell extends CellBase {
+  /**
+   * The rule's own reading: p-space noul, a score index for score handles, and for a choice rule
+   * the probability its winning tier holds.
+   */
   value: number;
   /** Null = no verdict (never "clean"). */
   severity: "error" | "warn" | null;
+  /** The handle judged the reading and it needs no action. Absent when there is no handle. */
+  pass?: true;
+  /** A choice reading too close to call. */
+  undecided?: true;
+  refused?: undefined;
 }
+
+/** A refused cell: the model gave no answer, so there is no value and no verdict. */
+export interface RefusedCell extends CellBase {
+  refused: true;
+}
+
+export type Cell = ValuedCell | RefusedCell;
 
 export interface RequestItem {
   file: string;
@@ -74,7 +103,7 @@ export interface RequestItem {
   severities: Record<string, "error" | "warn" | null>;
 }
 
-// The request-file wire shape is SDK-owned (the run-store API lives in @jint/sdk); one name, no drift.
+// The request-file schema is SDK-owned (the run-store API lives in @jint/sdk); one name, no drift.
 export type { RequestFile } from "@jint/sdk/ui/api";
 
 // jint report shapes come from the contract package - one definition, shared with the engine.

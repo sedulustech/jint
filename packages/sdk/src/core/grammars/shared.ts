@@ -10,7 +10,6 @@
  * directives and the engine resolves them at walk time.
  */
 
-/** The shared element captures: the closed lingua franca every grammar may address. */
 export const SHARED_ELEMENT_CAPTURES = [
   "function",
   "method",
@@ -56,36 +55,26 @@ export function sharedDefinitionDefault(capture: string): boolean {
 /** One capture's suppression shape, resolved per grammar by the suppression pass. */
 export interface SuppressionShape {
   readonly absorbTail: number;
-  readonly opaque: boolean;
+  readonly leaf: boolean;
 }
 
-/**
- * DEFAULT suppression shapes for the shared definition captures (the lingua franca's shape -
- * tier-1): absorbTail is the largest same-capture wrapper tail in BYTES that still reads as
- * prefix-absorb; opaque hides a different-capture candidate strictly inside. A grammar OVERRIDES
- * with `capture.<name>.absorbTail` / `capture.<name>.opaque` in its .scm. The cpp field/prototype
- * and verilog-trial nested-always questions settled these values as DATA; they live here as the
- * shared promise, not as per-grammar branches.
- */
 export const SHARED_POLICY_DEFAULTS: Readonly<Record<string, SuppressionShape>> = {
-  function: { absorbTail: 0, opaque: true },
-  // method: function's shape (a nested method with a real body surfaces as a child)
-  method: { absorbTail: 0, opaque: true },
-  // class: type's shape (show-through interior - its methods surface as elements)
-  class: { absorbTail: 2, opaque: false },
-  type: { absorbTail: 2, opaque: false },
-  binding: { absorbTail: 2, opaque: true },
+  function: { absorbTail: 0, leaf: true },
+  method: { absorbTail: 0, leaf: true },
+  class: { absorbTail: 2, leaf: false },
+  type: { absorbTail: 2, leaf: false },
+  binding: { absorbTail: 2, leaf: true },
 };
 
 /** An autonomous capture's conservative default (undeclared): hide nothing, absorb nothing. */
-export const AUTONOMOUS_POLICY_DEFAULT: SuppressionShape = { absorbTail: 0, opaque: false };
+export const AUTONOMOUS_POLICY_DEFAULT: SuppressionShape = { absorbTail: 0, leaf: false };
 
 export function sharedPolicyDefault(capture: string): SuppressionShape {
   return SHARED_POLICY_DEFAULTS[capture] ?? AUTONOMOUS_POLICY_DEFAULT;
 }
 
 /**
- * The shared kinds' wire shapes (tier-1): how each lingua-franca capture projects to the contract
+ * The shared kinds' report shapes (tier-1): how each lingua-franca capture projects to the contract
  * Element. Autonomous captures never appear here - walk.ts projects them through the generic
  * element shape (kind = capture name) - so this table stays CLOSED over the shared names; the
  * structural guard fails if a capture-keyed behavior container appears anywhere else.

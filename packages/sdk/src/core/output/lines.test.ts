@@ -5,7 +5,7 @@ import { LINE_SCHEMA } from "./report-schema.ts";
 import type { LintReport } from "../lint.ts";
 
 const report: LintReport = {
-  measurements: [],
+  classifications: [],
   findings: [
     { rule: "is_name_purposeful", input: "src/a.ts", value: 0.5347219, severity: "warn" },
     {
@@ -31,6 +31,22 @@ const report: LintReport = {
 };
 
 describe("renderLines", () => {
+  test("refused readings are counted per rule on stderr, never as findings", () => {
+    const refused = { input: "src/a.ts#u", refused: true } as const;
+    const { stdout, stderr } = renderLines({
+      ...report,
+      findings: [],
+      classifications: [
+        { rule: "is_function_srp", ...refused },
+        { rule: "will_error_lose_cause", ...refused },
+        { rule: "is_function_srp", ...refused, input: "src/b.ts#v" },
+      ],
+    });
+    expect(stdout).toBe("");
+    expect(stderr).toContain("refused: 3 (is_function_srp 2, will_error_lose_cause 1)\n");
+    expect(stderr).toContain("0 problems");
+  });
+
   test("one line per finding; every line parses per LINE_SCHEMA", () => {
     const { stdout } = renderLines(report);
     const lines = stdout.trimEnd().split("\n");
@@ -55,28 +71,6 @@ describe("renderLines", () => {
     expect(stdout).not.toContain("#");
     expect(stdout).not.toContain("run=");
     expect(stdout).not.toContain("[");
-  });
-
-  // The confidence visibility floor, human print only: a torn answer (confidence < 0.25 - in
-  // practice 0, bimodal) self-announces; a confident or absent confidence stays clean.
-  test("a torn finding self-announces `(confidence 0.00)`; confident findings stay clean", () => {
-    const torn: LintReport = {
-      measurements: [],
-      rules: [],
-      notes: [],
-      errors: [],
-      findings: [
-        { rule: "probe", input: "src/x.ts", value: 0.9, severity: "warn", confidence: 0 },
-        { rule: "probe", input: "src/y.ts", value: 0.9, severity: "warn", confidence: 0.7 },
-        { rule: "probe", input: "src/z.ts", value: 0.9, severity: "warn" },
-      ],
-    };
-    const { stdout } = renderLines(torn);
-    const lines = stdout.trimEnd().split("\n");
-    expect(lines[0]!.endsWith("  (confidence 0.00)")).toBe(true);
-    expect(lines[1]!.includes("confidence")).toBe(false);
-    expect(lines[2]!.includes("confidence")).toBe(false);
-    for (const line of lines) expect(Value.Check(LINE_SCHEMA, line)).toBe(true);
   });
 
   test("a finding's message renders as an indented continuation line beneath it", () => {
@@ -115,18 +109,23 @@ describe("renderLines", () => {
     const { stderr } = renderLines({
       ...report,
       errors: [
-        { name: "JEV_TIMEOUT", input: "src/x.ts", code: "JEV_TIMEOUT", message: "timed out" },
+        {
+          name: "PROVIDER_TIMEOUT",
+          input: "src/x.ts",
+          code: "PROVIDER_TIMEOUT",
+          message: "timed out",
+        },
       ],
       notes: ["src/big.ts: 1 oversized element(s) skipped"],
     });
-    expect(stderr).toContain("error JEV_TIMEOUT src/x.ts: timed out");
+    expect(stderr).toContain("error PROVIDER_TIMEOUT src/x.ts: timed out");
     expect(stderr).toContain("note: src/big.ts: 1 oversized element(s) skipped");
     expect(stderr).not.toContain("jint:");
   });
 
   test("clean run: empty stdout, zero totals on stderr", () => {
     const { stdout, stderr } = renderLines({
-      measurements: [],
+      classifications: [],
       findings: [],
       errors: [],
       notes: [],
@@ -138,7 +137,7 @@ describe("renderLines", () => {
 
   test("measured clean run: zero totals stay unqualified (a real pass reads as one)", () => {
     const { stderr } = renderLines({
-      measurements: [{ input: "src/x.ts#d0", rule: "r", value: 0.1 }],
+      classifications: [{ input: "src/x.ts#d0", rule: "r", value: 0.1 }],
       findings: [],
       errors: [],
       rules: [],

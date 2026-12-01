@@ -13,18 +13,15 @@ import {
   type RuleGroup,
   type SortKey,
 } from "./useRun";
-import type { Cell, RequestItem } from "../types";
+import type { Cell, RequestItem, ValuedCell } from "../types";
 import { Button } from "@/components/ui/button";
 
 interface Props {
   runId: string;
   mode: Mode;
   onMode: (m: Mode) => void;
-  /** Rule the report panel wants surfaced: switch to rule mode, expand + scroll to it once. */
-  focusRule: string | null;
-  onFocusHandled: () => void;
   selectedFile: string | null;
-  onSelectPair: (pair: { rule: string; input: string; requestFile?: string }) => void;
+  onSelectClassification: (address: { rule: string; input: string; requestFile?: string }) => void;
 }
 
 /**
@@ -60,7 +57,10 @@ interface ParentRow {
 // parents order by FINDINGS, heaviest first: the weighted score (err=2, warn=1) keeps 1 error
 // above 1 warning while 4 warnings outweigh 1 error; ties fall back to the name
 const findingsScore = (cells: Cell[]): number =>
-  cells.reduce((sum, c) => sum + (c.severity === "error" ? 2 : c.severity === "warn" ? 1 : 0), 0);
+  cells.reduce(
+    (sum, c) => sum + (c.refused ? 0 : c.severity === "error" ? 2 : c.severity === "warn" ? 1 : 0),
+    0,
+  );
 
 /**
  * Grouped render model: parent rows order by findings weight, heaviest first; children keep cell
@@ -79,7 +79,7 @@ function buildGroupedParents(
 }
 
 /** The click payload for one request-log row: the measured subject, or the file when untargeted. */
-function requestPair(requestRow: RequestItem): {
+function requestAddress(requestRow: RequestItem): {
   rule: string;
   input: string;
   requestFile: string;
@@ -105,7 +105,7 @@ function groupStatsFor(
     : fileGroups.find((group) => fileGroupKey(group.file) === row.key)!.stats;
 }
 
-type Pair = { rule: string; input: string; requestFile?: string };
+type Address = { rule: string; input: string; requestFile?: string };
 
 /** Why the grouped table is empty when the report itself is missing or silent. */
 function emptyStateNote(
@@ -116,7 +116,7 @@ function emptyStateNote(
   if (!hasNoRows || mode === "request" || runData === undefined) return null;
   if (runData.cells.length !== 0) return null;
   if (runData.legacy) return "no report — run recorded before reports existed";
-  if (runData.hasReport) return "report present but zero measurements";
+  if (runData.hasReport) return "report present but zero classifications";
   return "no report — run captured without --json";
 }
 
@@ -134,6 +134,31 @@ function SeverityDot({ severity }: { severity: "error" | "warn" | null }) {
       title={severity}
     />
   );
+}
+
+/**
+ * A cell's verdict: its severity, a green pass where the handle judged it fine, and a dash where
+ * there is no verdict - an undecided reading included, since it settled on no tier.
+ */
+function CellVerdict({ cell }: { cell: Cell }) {
+  if (cell.refused) {
+    return (
+      <span className="text-muted-foreground" title="refused">
+        —
+      </span>
+    );
+  }
+  if (cell.undecided) {
+    return (
+      <span className="text-muted-foreground" title="undecided">
+        —
+      </span>
+    );
+  }
+  if (cell.pass) {
+    return <span className="inline-block h-2 w-2 rounded-full bg-sev-clean" title="pass" />;
+  }
+  return <SeverityDot severity={cell.severity} />;
 }
 
 function ModeButtons({ mode, onMode }: { mode: Mode; onMode: (m: Mode) => void }) {
@@ -197,6 +222,11 @@ function GroupedHeader({ mode }: { mode: Mode }) {
         <th scope="col" className="w-px whitespace-nowrap px-rail py-bar-y text-left font-normal">
           {mode === "rule" ? "rule" : "file"}
         </th>
+        {mode === "rule" && (
+          <th scope="col" className="w-px whitespace-nowrap px-rail py-bar-y text-left font-normal">
+            kind
+          </th>
+        )}
         <th scope="col" className="w-px whitespace-nowrap px-rail py-bar-y text-left font-normal">
           findings
         </th>
@@ -241,11 +271,14 @@ function RequestHeader({
 
 function GroupedParentRow({
   row,
+  kind,
   stats,
   isExpanded,
   onToggleExpand,
 }: {
   row: ParentRow;
+  /** The rule's kind when the parent is a rule; undefined for a file parent. */
+  kind: string | undefined;
   stats: GroupStats & { targets?: number; rules?: number; cells?: number };
   isExpanded: boolean;
   onToggleExpand: (key: string) => void;
@@ -273,6 +306,9 @@ function GroupedParentRow({
       <td className="max-w-[48rem] truncate px-rail" title={row.name}>
         {row.name}
       </td>
+      {kind !== undefined && (
+        <td className="whitespace-nowrap px-rail text-muted-foreground">{kind}</td>
+      )}
       <td className="whitespace-nowrap px-rail">
         {stats.err > 0 || stats.warn > 0 ? (
           <span className="text-muted-foreground">
@@ -289,6 +325,10 @@ function GroupedParentRow({
   );
 }
 
+// the severity a cell shows: an undecided reading shows none, so it sorts with the unjudged
+const shownSeverity = (cell: ValuedCell): ValuedCell["severity"] =>
+  cell.undecided ? null : cell.severity;
+
 type NestedSort = { key: "sev" | "value"; dir: "asc" | "desc" };
 
 // unset sort = severity heaviest-first: the default view answers "what is worst here"
@@ -297,9 +337,11 @@ const NESTED_DEFAULT_SORT: NestedSort = { key: "sev", dir: "desc" };
 const nestedCompare =
   (sort: NestedSort) =>
   (left: Cell, right: Cell): number => {
+    // a refused cell has no severity and no value: it sorts after every valued one, either way
+    if (left.refused || right.refused) return Number(!!left.refused) - Number(!!right.refused);
     const delta =
       sort.key === "sev"
-        ? sevRank(right.severity) - sevRank(left.severity)
+        ? sevRank(shownSeverity(right)) - sevRank(shownSeverity(left))
         : right.value - left.value;
     return sort.dir === "desc" ? delta : -delta;
   };
@@ -312,18 +354,20 @@ const nestedCompare =
  */
 function GroupedNestedTable({
   mode,
+  kinds,
   parentKey,
   cells,
   selectedFile,
-  onSelectPair,
+  onSelectClassification,
   sort,
   onToggle,
 }: {
   mode: Mode;
+  kinds: Record<string, string>;
   parentKey: string;
   cells: Cell[];
   selectedFile: string | null;
-  onSelectPair: (pair: Pair) => void;
+  onSelectClassification: (address: Address) => void;
   sort: NestedSort | undefined;
   onToggle: (parentKey: string, key: "sev" | "value") => void;
 }) {
@@ -350,6 +394,11 @@ function GroupedNestedTable({
           <th scope="col" className="pl-indent pr-rail text-left font-normal">
             {mode === "rule" ? "input" : "rule"}
           </th>
+          {mode === "file" && (
+            <th scope="col" className="w-px whitespace-nowrap px-rail text-left font-normal">
+              kind
+            </th>
+          )}
           {sortHeader("sev", "severity")}
           {sortHeader("value", "value")}
           <th className="w-full" aria-hidden="true" />
@@ -361,8 +410,9 @@ function GroupedNestedTable({
             key={cell.rule + "\u0000" + cell.input}
             cell={cell}
             mode={mode}
+            kind={mode === "file" ? (kinds[cell.rule] ?? "-") : undefined}
             selected={selectedFile === cell.file}
-            onSelectPair={onSelectPair}
+            onSelectClassification={onSelectClassification}
           />
         ))}
       </tbody>
@@ -373,13 +423,16 @@ function GroupedNestedTable({
 function GroupedChildRow({
   cell,
   mode,
+  kind,
   selected,
-  onSelectPair,
+  onSelectClassification,
 }: {
   cell: Cell;
   mode: Mode;
+  /** The child rule's kind when the child is a rule; undefined for a file child. */
+  kind: string | undefined;
   selected: boolean;
-  onSelectPair: (pair: Pair) => void;
+  onSelectClassification: (address: Address) => void;
 }) {
   // The child's identity axis follows the parent: in rule mode the parent is the rule, so the
   // child names the file it fired on; in file mode the reverse. Same grid either way.
@@ -389,7 +442,7 @@ function GroupedChildRow({
       ? null
       : spanLabel(cell.element.span);
   const select = () =>
-    onSelectPair({ rule: cell.rule, input: cell.input, requestFile: cell.requestFile });
+    onSelectClassification({ rule: cell.rule, input: cell.input, requestFile: cell.requestFile });
   return (
     <tr
       data-testid={`cell-${cell.rule}@${cell.input}`}
@@ -419,10 +472,21 @@ function GroupedChildRow({
           </span>
         </span>
       </td>
+      {kind !== undefined && (
+        <td className="w-px whitespace-nowrap px-rail text-muted-foreground">{kind}</td>
+      )}
       <td className="w-px whitespace-nowrap px-rail">
-        <SeverityDot severity={cell.severity} />
+        <CellVerdict cell={cell} />
       </td>
-      <td className="w-px whitespace-nowrap px-rail">{cell.value.toFixed(2)}</td>
+      <td className="w-px whitespace-nowrap px-rail">
+        {cell.refused ? (
+          <span className="text-muted-foreground" data-testid="cell-refused">
+            refused
+          </span>
+        ) : (
+          cell.value.toFixed(2)
+        )}
+      </td>
       <td className="w-full" aria-hidden="true" />
     </tr>
   );
@@ -435,14 +499,14 @@ function GroupedChildRow({
 function RequestLog({
   rows,
   selectedFile,
-  onSelectPair,
+  onSelectClassification,
   sortKey,
   sortDir,
   onToggleSort,
 }: {
   rows: RequestItem[];
   selectedFile: string | null;
-  onSelectPair: (pair: Pair) => void;
+  onSelectClassification: (address: Address) => void;
   sortKey: SortKey;
   sortDir: "asc" | "desc";
   onToggleSort: (key: SortKey) => void;
@@ -458,7 +522,7 @@ function RequestLog({
             height={ROW_HEIGHT}
             selected={requestRow.file === selectedFile}
             severity={requestRow.severity}
-            onSelect={() => onSelectPair(requestPair(requestRow))}
+            onSelect={() => onSelectClassification(requestAddress(requestRow))}
           />
         ))}
       </tbody>
@@ -469,23 +533,26 @@ function RequestLog({
 function GroupedTreeView({
   parents,
   mode,
+  kinds,
   ruleGroups,
   fileGroups,
   expanded,
   onToggleExpand,
   selectedFile,
-  onSelectPair,
+  onSelectClassification,
   nestedSorts,
   onToggleNestedSort,
 }: {
   parents: ParentRow[];
   mode: Mode;
+  /** Each rule's kind (noul, score, choice): a rule row names it beside the rule. */
+  kinds: Record<string, string>;
   ruleGroups: RuleGroup[];
   fileGroups: FileGroup[];
   expanded: Set<string>;
   onToggleExpand: (key: string) => void;
   selectedFile: string | null;
-  onSelectPair: (pair: Pair) => void;
+  onSelectClassification: (address: Address) => void;
   nestedSorts: Record<string, NestedSort>;
   onToggleNestedSort: (parentKey: string, key: "sev" | "value") => void;
 }) {
@@ -497,19 +564,21 @@ function GroupedTreeView({
           <Fragment key={parentRow.key}>
             <GroupedParentRow
               row={parentRow}
+              kind={mode === "rule" ? (kinds[parentRow.name] ?? "-") : undefined}
               stats={groupStatsFor(mode, ruleGroups, fileGroups, parentRow)}
               isExpanded={expanded.has(parentRow.key)}
               onToggleExpand={onToggleExpand}
             />
             {expanded.has(parentRow.key) && (
               <tr>
-                <td colSpan={3} className="p-0">
+                <td colSpan={mode === "rule" ? 4 : 3} className="p-0">
                   <GroupedNestedTable
                     mode={mode}
+                    kinds={kinds}
                     parentKey={parentRow.key}
                     cells={parentRow.cells}
                     selectedFile={selectedFile}
-                    onSelectPair={onSelectPair}
+                    onSelectClassification={onSelectClassification}
                     sort={nestedSorts[parentRow.key]}
                     onToggle={onToggleNestedSort}
                   />
@@ -549,15 +618,7 @@ function EmptyNotice({
   );
 }
 
-export function RequestTable({
-  runId,
-  mode,
-  onMode,
-  focusRule,
-  onFocusHandled,
-  selectedFile,
-  onSelectPair,
-}: Props) {
+export function RequestTable({ runId, mode, onMode, selectedFile, onSelectClassification }: Props) {
   const { query, rows, ruleGroups, fileGroups, filter, setFilter, sortKey, sortDir, toggleSort } =
     useRun(runId);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -614,19 +675,6 @@ export function RequestTable({
   };
   const grouped = useMemo(buildGroupedModel, [mode, ruleGroups, fileGroups]);
 
-  // a report-panel click is a fresh focus: close every group, expand only the chosen rule
-  const focusReportedRule = () => {
-    if (focusRule === null || mode !== "rule") return;
-    const focusedRuleKey = ruleGroupKey(focusRule);
-    setExpanded(new Set([focusedRuleKey]));
-    const focusedParentIndex = grouped.findIndex((parentRow) => parentRow.key === focusedRuleKey);
-    if (focusedParentIndex >= 0)
-      scrollRef.current?.scrollTo({ top: focusedParentIndex * ROW_HEIGHT });
-    onFocusHandled();
-  };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(focusReportedRule, [focusRule, mode]);
-
   const activeFilterText = filter.text !== "" ? `text "${filter.text}"` : null;
   const activeText = activeFilterText !== null ? `active: ${activeFilterText}` : null;
   const totalCount =
@@ -663,7 +711,7 @@ export function RequestTable({
       <RequestLog
         rows={rows}
         selectedFile={selectedFile}
-        onSelectPair={onSelectPair}
+        onSelectClassification={onSelectClassification}
         sortKey={sortKey}
         sortDir={sortDir}
         onToggleSort={(key) => toggleSort(key)}
@@ -672,12 +720,13 @@ export function RequestTable({
       <GroupedTreeView
         parents={grouped}
         mode={mode}
+        kinds={query.data?.kinds ?? {}}
         ruleGroups={ruleGroups}
         fileGroups={fileGroups}
         expanded={expanded}
         onToggleExpand={toggleExpand}
         selectedFile={selectedFile}
-        onSelectPair={onSelectPair}
+        onSelectClassification={onSelectClassification}
         nestedSorts={nestedSorts}
         onToggleNestedSort={toggleNestedSort}
       />

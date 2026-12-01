@@ -1,27 +1,27 @@
-import { describe, test, jest, expect } from "bun:test";
+import { describe, test, jest, expect, afterAll } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { runCli } from "./helpers/cli.ts";
+import { runCli, mockDecisionsEnv, hasLiveKey } from "./helpers/cli.ts";
 import { rmScratchTree, scratchDir } from "./helpers/dir.ts";
-import { startMockJev } from "./helpers/mock-jev.ts";
+import { startMockDecisions } from "./helpers/mock-provider.ts";
 
 // every test here spawns CLI processes: the per-test timeout matches the spawn ceiling
 // (60s), so the framework clock cannot undercut a healthy run on a slow runner
 jest.setTimeout(60_000);
 
-// a key with no reachable jev: the run walks, transport failures stay in-band
-const NO_SERVICE = { TYPESAFE_API_KEY: "test-key", TYPESAFE_BASE_URL: "http://127.0.0.1:1" };
+// a provider that refuses every request: the run walks, the failures stay in-band
+const refusing = startMockDecisions({ status: 404 });
+afterAll(() => refusing.stop());
+const REFUSED = mockDecisionsEnv(refusing.baseUrl);
 
-// Async spawn: tests run concurrently (test.concurrent) and a synchronous wait would serialize
-// every CLI process behind the transport-failure retry chain each NO_SERVICE walk pays.
 async function run(args: string[], env: Record<string, string | undefined> = {}) {
-  return runCli(args, { env: { ...NO_SERVICE, ...env } });
+  return runCli(args, { env: { ...REFUSED, ...env } });
 }
 
 describe("cli: dir walk ignores", () => {
   // The input accounting (run.input): the flat decided shape, over a config that owns every
-  // scope - include, exclude, and the walker's own skips. No reachable jev: the run still walks,
-  // the report still carries the accounting (transport failures abort measurements, not input).
+  // scope - include, exclude, and the walker's own skips. No reachable provider: the run still walks,
+  // the report still carries the accounting (transport failures abort classifications, not input).
   test.concurrent("run.input: flat shape, per-glob exclusion, reason-keyed skips", async () => {
     const tmpRoot = scratchDir("jint-input-summary");
     try {
@@ -32,15 +32,13 @@ describe("cli: dir walk ignores", () => {
       await Bun.write(
         join(tmpRoot, "jint.config.json"),
         JSON.stringify({
-          rules: ["is_greppable"],
-          include: ["**/*.ts"],
-          exclude: ["**/more.ts"],
+          rules: { include: ["**/*.ts"], exclude: ["**/more.ts"], use: ["is_greppable"] },
         }),
       );
       const r = await runCli(
         ["run", join(tmpRoot, "src"), "--json", "--config", join(tmpRoot, "jint.config.json")],
         {
-          env: NO_SERVICE,
+          env: REFUSED,
         },
       );
       const report = JSON.parse(r.stdout);
@@ -56,7 +54,7 @@ describe("cli: dir walk ignores", () => {
       const human = await runCli(
         ["run", join(tmpRoot, "src"), "--config", join(tmpRoot, "jint.config.json")],
         {
-          env: NO_SERVICE,
+          env: REFUSED,
         },
       );
       expect(human.stderr).toContain(
@@ -67,8 +65,8 @@ describe("cli: dir walk ignores", () => {
     }
   }, 30000);
 
-  // The field trial's silent-empty papercut, regressed at the CLI: a config include that filters
-  // EVERY file must be LOUD on stderr (the accounting names the scope), never a bare exit 0.
+  // A config include that filters EVERY file is LOUD on stderr (the accounting names the scope),
+  // never a bare exit 0.
   test.concurrent("capture <dir> with an include that matches nothing: loud, naming the scope", async () => {
     const tmpRoot = scratchDir("jint-capture-empty");
     try {
@@ -77,7 +75,7 @@ describe("cli: dir walk ignores", () => {
       await Bun.write(join(tmpRoot, "src", "main.rs"), "fn b() -> u32 { 2 }\n");
       await Bun.write(
         join(tmpRoot, "jint.config.json"),
-        JSON.stringify({ rules: ["is_greppable"], include: ["**/*.py"] }),
+        JSON.stringify({ rules: { include: ["**/*.py"], use: ["is_greppable"] } }),
       );
       const r = await runCli([
         "capture",
@@ -93,14 +91,14 @@ describe("cli: dir walk ignores", () => {
       await rmScratchTree(tmpRoot);
     }
   }, 30000);
-  test.concurrent("ignored files never reach the report; resolver excludes them pre-jev", async () => {
-    // No reachable jev: transport errors abort before measurements exist, but the report still
+  test.concurrent("ignored files never reach the report; resolver excludes them pre-provider", async () => {
+    // No reachable provider: transport errors abort before classifications exist, but the report still
     // lists the units it attempted. Ignored files must not even be attempted.
     const r = await run(["run", "tests/fixtures/sample-dir", "--json"]);
-    expect(r.code).toBe(4);
+    expect(r.code).toBe(3);
     const report = JSON.parse(r.stdout);
     const attempted: string[] = [
-      ...(report.measurements ?? []).map((m: any) => m.input),
+      ...(report.classifications ?? []).map((m: any) => m.input),
       ...(report.errors ?? []).map((d: any) => d.input),
     ].filter(Boolean);
     for (const p of attempted) {
@@ -120,16 +118,18 @@ describe("cli: dir walk ignores", () => {
       await Bun.write(join(tmpRoot, "tests", "sub", "x.ts"), "export const x = 1;\n");
       await Bun.write(
         join(tmpRoot, "jint.config.json"),
-        JSON.stringify({ rules: ["is_greppable"], exclude: ["**/tests/**"] }),
+        JSON.stringify({
+          rules: { exclude: ["**/tests/**"], use: ["is_greppable"] },
+        }),
       );
       const r = await runCli(
         ["run", join(tmpRoot, "tests"), "--json", "--config", join(tmpRoot, "jint.config.json")],
-        { env: NO_SERVICE },
+        { env: REFUSED },
       );
-      expect(r.code).toBe(4);
+      expect(r.code).toBe(2);
       const report = JSON.parse(r.stdout);
       const attempted = [
-        ...(report.measurements ?? []).map((m: any) => m.input),
+        ...(report.classifications ?? []).map((m: any) => m.input),
         ...(report.errors ?? []).map((d: any) => d.input),
       ].filter(Boolean);
       expect(attempted).toEqual([]);
@@ -141,61 +141,65 @@ describe("cli: dir walk ignores", () => {
     const configPath = "/tmp/jint-rules-only-config.json";
     require("node:fs").writeFileSync(
       configPath,
-      JSON.stringify({ rules: ["is_greppable"], exclude: ["**/fixtures/**"] }),
+      JSON.stringify({
+        rules: { exclude: ["**/fixtures/**"], use: ["is_greppable"] },
+      }),
     );
-    // No key: the run reaches input resolution and the units (JEV_AUTH, exit 4) — NOT
-    // CONFIG_INVALID (exit 2), which is what a rules-only config produced before input
-    // became optional.
+    // No key: the run reaches input resolution and the units (PROVIDER_AUTH, exit 3), not
+    // CONFIG_INVALID (exit 2): input is optional in a rules-only config.
     const r = await run(["run", "tests/fixtures/sample-dir", "--json", "--config", configPath]);
-    expect(r.code).toBe(4);
+    expect(r.code).toBe(3);
     const report = JSON.parse(r.stdout);
-    expect(report.errors.some((e: any) => e.code === "JEV_UNAVAILABLE")).toBe(true);
+    expect(report.errors.some((e: any) => e.code === "PROVIDER_UNAVAILABLE")).toBe(true);
   });
 
   // structural twin of the live calibration test: exclusions are CONTRACT (the walker owns
-  // them, pre-jev), so the mock proves them keylessly; the live twin only adds real readings
-  test("mocked jev: ignored files are absent from measurements", async () => {
-    const jev = startMockJev();
+  // them, pre-provider), so the mock proves them keylessly; the live twin only adds real readings
+  test("mocked provider: ignored files are absent from classifications", async () => {
+    const provider = startMockDecisions();
     try {
-      // Async spawn: the mock jev server lives in THIS process — a synchronous spawn would block
+      // Async spawn: the mock provider server lives in THIS process — a synchronous spawn would block
       // its event loop and the child would hang waiting for answers.
       // own config: the repo root config excludes the tests subtree on the config-relative
       // basis, which would (correctly) empty this walk - this test owns the walker contract
       const ownConfig = "/tmp/jint-walker-contract.json";
-      require("node:fs").writeFileSync(ownConfig, JSON.stringify({ rules: ["is_greppable"] }));
+      require("node:fs").writeFileSync(
+        ownConfig,
+        JSON.stringify({ rules: { use: ["is_greppable"] } }),
+      );
       const proc = await runCli(
         ["run", "tests/fixtures/sample-dir", "--json", "--config", ownConfig],
         {
-          env: { TYPESAFE_API_KEY: "test-key", TYPESAFE_BASE_URL: jev.baseUrl },
+          env: mockDecisionsEnv(provider.baseUrl),
         },
       );
       const report = JSON.parse(proc.stdout);
-      const paths = (report.measurements ?? []).map((m: any) => m.input);
+      const paths = (report.classifications ?? []).map((m: any) => m.input);
       expect(paths.length).toBeGreaterThan(0);
       expect(paths.some((p: string) => p.includes("ignored.ts"))).toBe(false);
       expect(paths.some((p: string) => p.includes("node_modules"))).toBe(false);
       expect(paths.some((p: string) => p.includes("blob.bin"))).toBe(false);
       expect(paths.some((p: string) => p.includes("photo.png"))).toBe(false);
     } finally {
-      jev.stop();
+      provider.stop();
     }
   });
 
   // live calibration twin: opt-in only (RUN_LIVE_TESTS=1 + key), never a silent skip
-  test("with a real key: ignored files are absent from measurements", async () => {
+  test("with a real key: ignored files are absent from classifications", async () => {
     if (process.env.RUN_LIVE_TESTS !== "1") return;
-    if (!process.env.TYPESAFE_API_KEY) {
+    if (!hasLiveKey()) {
       throw new Error(
-        "RUN_LIVE_TESTS=1 but TYPESAFE_API_KEY is unset - live tests never skip silently",
+        "RUN_LIVE_TESTS=1 but no API key opens the endpoint - live tests never skip silently",
       );
     }
     const proc = await runCli(["run", "tests/fixtures/sample-dir", "--json"]);
     const report = JSON.parse(proc.stdout);
-    const paths = (report.measurements ?? []).map((m: any) => m.input);
+    const paths = (report.classifications ?? []).map((m: any) => m.input);
     expect(paths.length).toBeGreaterThan(0);
     expect(paths.some((p: string) => p.includes("ignored.ts"))).toBe(false);
     expect(paths.some((p: string) => p.includes("node_modules"))).toBe(false);
     expect(paths.some((p: string) => p.includes("blob.bin"))).toBe(false);
     expect(paths.some((p: string) => p.includes("photo.png"))).toBe(false);
-  }, 30000); // live jev round trip: real network latency, above bun's 5s default
+  }, 30000); // live provider round trip: real network latency, above bun's 5s default
 });

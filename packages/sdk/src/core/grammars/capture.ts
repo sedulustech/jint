@@ -1,10 +1,14 @@
+import { walkInputOptions } from "../input-options.ts";
 import { resolveInput, type InputOptions } from "../input/infer.ts";
 import { inputStats, SKIP_REASONS, type InputSummary } from "../input/stats.ts";
 import { validateRuleSelection } from "../lint.ts";
 import { matchesTarget, targetsOf } from "../rules/classify.ts";
 import { resolveTargets, tsElementsOf } from "../rules/custom/execute.ts";
-import { configScopeAdmits, ruleInScope, walkScopes } from "../scope.ts";
-import { SetupError, type Rule } from "../types.ts";
+import { isCustomRule, type CustomRule } from "../rules/custom/schema.ts";
+import { ruleInScope } from "../scope.ts";
+import { SetupError, type Rule, type Unit } from "../types.ts";
+import { POOL_FAILED_NOTE, walkEach } from "../walk-pool.ts";
+import { CoverageTally } from "./coverage.ts";
 import {
   grammar,
   knownLanguages,
@@ -15,9 +19,8 @@ import {
   EMBEDDED,
   type GrammarRegistry,
 } from "./grammars.ts";
-import { decompose, projectElement, type InventoryElement } from "./walk.ts";
+import { projectElement, type InventoryElement } from "./walk.ts";
 import type { ResolvedConfig } from "../../config/load.ts";
-import type { CustomRule } from "../rules/custom/schema.ts";
 import type { Element } from "@jint/contract";
 
 /**
@@ -28,10 +31,7 @@ import type { Element } from "@jint/contract";
 export type CapturedElement = Element & {
   readonly input: string;
   readonly grammar: string;
-  /**
-   * The element's own source (the span sliced from the file), TRUNCATED: first 200 chars then one
-   * ellipsis when longer. The span stays the authority for the full content.
-   */
+  /** The element's own source: the file sliced by the element's span, whole. */
   readonly text: string;
   /**
    * Population preview (--rule): TRUE on exactly the elements the rule's target and scope globs
@@ -41,10 +41,6 @@ export type CapturedElement = Element & {
   readonly matches?: true;
 };
 
-/**
- * Read the .scm override, loud on a blank path (quoted, never a double space) or an unreadable
- * file.
- */
 async function loadQueryFile(queryPath: string): Promise<string> {
   if (queryPath.trim() === "") {
     throw new SetupError(
@@ -54,10 +50,11 @@ async function loadQueryFile(queryPath: string): Promise<string> {
   }
   return Bun.file(queryPath)
     .text()
-    .catch(() => {
+    .catch((cause: unknown) => {
       throw new SetupError(
         "CONFIG_INVALID",
         `query file "${queryPath}" is unreadable - capture() extracts with an .scm file or no override`,
+        { cause },
       );
     });
 }
@@ -86,127 +83,202 @@ function assertQueriesAuthoredFor(
   }
 }
 
-/**
- * Capture (verb) - run extraction over an input under a chosen grammar and query set, yielding
- * elements; the classifier stays unplugged. It is lint's pipeline with the classifier unplugged:
- * input resolution, grammar registration, walk, inventory - no rules, no jev, no config, no
- * handles. The CLI verb `jint capture` is a thin print of this function (one word, two layers: the
- * SDK function and the CLI verb share the name by design). The config-aware layer below wraps the
- * same walk: run's resolution seams, still no classifier.
- *
- * - TargetPath: a file or dir, through the SAME input resolution lint uses - no new input logic. An
- *   explicit FILE no grammar claims fails loud at resolution; a DIR's unclaimable files are skipped
- *   under lint's sweep-coverage policy, and each skip is ONE onSkip event carrying the file and its
- *   extension token - raw events, no aggregate (what parses is derivable from the returned
- *   elements; the caller folds the events into its own reporting).
- * - QueryPath: an .scm FILE that becomes the extraction source, ALWAYS through the full loud compile
- *   checks (vocabulary, #set! directives, pattern-order conflicts) plus the cross-grammar guard
- *   (unknown node types fail the loud compile; a byte-equal foreign queries.scm fails here). When
- *   both are given, the query file WINS; grammarPath's own queries.scm is ignored for extraction
- *   (grammarPath is still validated for routing and wasm).
- * - GrammarPath: a grammar DIRECTORY (wasm + extensions.json [+ queries.scm]) registered custom for
- *   this call - id from the dir name, wasm tree_sitter_<id> cross-check, extensions.json routing,
- *   every BYOG loud validation. Nothing is installed: the registration is a VALUE in this call's
- *   registry, which dies with the call.
- *
- * Grammar resolution precedence: grammarPath (custom) > embedded. (The JINT_GRAMMAR_DIR scan is the
- * CONFIG scope, exactly as it is lint's.)
- *
- * No filters, no options bag: callers filter the returned array.
- */
+/** The registry plus the call's own grammar (--grammar), when it names one. */
+async function withGrammar(
+  base: GrammarRegistry,
+  grammarPath: string | undefined,
+  queryPath: string | undefined,
+): Promise<GrammarRegistry> {
+  if (grammarPath === undefined) return base;
+  const entry = await registerCustomGrammar(grammarPath, {
+    queriesOptional: queryPath !== undefined,
+  });
+  return { ...base, [entry.language]: entry };
+}
+
 export async function capture(
   targetPath: string,
   queryPath?: string,
   grammarPath?: string,
   onSkip?: (skip: { readonly file: string; readonly extension: string }) => void,
   onStats?: (summary: InputSummary) => void,
+  walkWorkers?: number,
 ): Promise<CapturedElement[]> {
-  // THIS CALL's registry value: the embedded base, plus the grammarPath overlay when given. The
-  // value dies with the call - a custom registration can never outlive the capture that asked for
-  // it, so the walk is side-effect-free by construction.
-  let registry: GrammarRegistry = EMBEDDED;
-  if (grammarPath !== undefined) {
-    // the query file, when present, replaces the dir's own .scm for extraction - registration
-    // still requires routing + wasm, but may skip its queries.scm
-    const entry = await registerCustomGrammar(grammarPath, {
-      queriesOptional: queryPath !== undefined,
-    });
-    registry = { ...EMBEDDED, [entry.language]: entry };
-  }
+  const registry = await withGrammar(EMBEDDED, grammarPath, queryPath);
   const queries = queryPath !== undefined ? await loadQueryFile(queryPath) : undefined;
   const stats = inputStats();
-  const { captured } = await walkAndExtract(
-    { input: targetPath, registry, stats },
-    queries,
-    queryPath,
-    onSkip,
+  const captured = await collect(
+    extractEach({ input: targetPath, registry, stats }, queries, queryPath, onSkip, walkWorkers),
   );
   onStats?.(stats.summary());
   return captured;
 }
 
-/** One walked file's elements in emission order - the flat order `captured` is built in. */
-interface WalkedFile {
-  readonly path: string;
-  readonly elements: readonly InventoryElement[];
+async function collect(
+  source: AsyncIterable<readonly CapturedElement[]>,
+): Promise<CapturedElement[]> {
+  const all: CapturedElement[] = [];
+  for await (const file of source) all.push(...file);
+  return all;
 }
 
-/** The shared walk's product: projected elements plus the per-file inventories they came from. */
-interface WalkOutcome {
-  readonly captured: CapturedElement[];
-  readonly files: readonly WalkedFile[];
+/** The one identity of an element across files: the file it is in and its label there. */
+const elementKey = (path: string, label: string): string => `${path}|${label}`;
+
+/** The rule whose population a capture marks, and the config's admission test for its scope. */
+interface Preview {
+  readonly rule: Rule | CustomRule;
+  readonly configAdmits: (path: string) => boolean;
+}
+
+/** One file's walked elements and their projections, held for a rule that must see every file. */
+interface HeldFile {
+  readonly path: string;
+  readonly source: string;
+  readonly elements: readonly InventoryElement[];
+  readonly projected: readonly CapturedElement[];
+}
+
+function capturedOf(
+  element: InventoryElement,
+  path: string,
+  language: string,
+  matches: boolean,
+): CapturedElement {
+  const captured = {
+    ...projectElement(element, element.parent),
+    input: path,
+    grammar: language,
+    text: element.content,
+  };
+  return matches ? { ...captured, matches: true } : captured;
 }
 
 /**
- * The walk both capture entry points share: resolve the input lint's way, extract each file's
- * inventory, project to CapturedElements. Also records each file's elements in emission order (the
- * exact flat order the captured array is built in), so a rule preview can mark population indices
- * without re-walking - the inventory metadata (comment counts, ownership) that targeting reads
- * lives on the walk-time elements and does not survive projection.
+ * JSON-tier rules evaluate the shared target grammar per element - the same selectors the run
+ * applies - so an element's mark needs nothing but the element and its path.
  */
-async function walkAndExtract(
+function inPopulation(
+  rule: Rule,
+  path: string,
+  element: InventoryElement,
+  configAdmits: (path: string) => boolean,
+): boolean {
+  return (
+    targetsOf(rule).some((target) => matchesTarget(target, element)) &&
+    // preview == run population: unscoped rules follow the config scope too
+    ruleInScope(rule, path) &&
+    (rule.include !== undefined || configAdmits(path))
+  );
+}
+
+/**
+ * Custom (callback) rules select over the whole walk, through the run's own resolver: a function
+ * target is arbitrary selection, and reusing the seam is the only way the preview cannot drift from
+ * what the run would measure.
+ */
+function* markedByCustomRule(
+  rule: CustomRule,
+  held: readonly HeldFile[],
+): Generator<readonly CapturedElement[]> {
+  const resolved = resolveTargets(
+    rule,
+    held.flatMap((file) => tsElementsOf(file.elements, file.path, file.source)),
+  );
+  // a target function that threw: the preview cannot know the population, and the failure is
+  // the rule's own - it surfaces loud, exactly as the run would stream it
+  if ("error" in resolved) throw resolved.error;
+  const picked = new Set(
+    resolved.targets.map((element) => elementKey(element.path, element.label)),
+  );
+  for (const file of held) {
+    yield file.projected.map((projected, i) =>
+      picked.has(elementKey(file.path, file.elements[i]!.label))
+        ? { ...projected, matches: true }
+        : projected,
+    );
+  }
+}
+
+/**
+ * The walk both capture entry points share: resolve the input lint's way, walk each file as it
+ * arrives, and yield its elements projected, one array per file in file order, marked when a rule
+ * preview asks. A file's elements are dropped once yielded, except for a custom rule, which must
+ * see every file.
+ */
+async function* extractEach(
   input: InputOptions,
   queries: string | undefined,
   queryPath: string | undefined,
   onSkip?: (skip: { readonly file: string; readonly extension: string }) => void,
-): Promise<WalkOutcome> {
+  walkWorkers?: number,
+  preview?: Preview,
+): AsyncGenerator<readonly CapturedElement[]> {
   // the CALL's registry rides the input options: fileUnit routes through it, and the walk below
   // reads it back out for every file
   const registry = input.registry ?? EMBEDDED;
-  const captured: CapturedElement[] = [];
-  const files: WalkedFile[] = [];
-  for await (const unit of resolveInput(input)) {
-    // file units only: capture() takes a file or a dir - str/diff forms are lint's callers
-    if (unit.kind !== "file") continue;
-    const language = languageOf(registry, unit.state.path);
-    if (language === null) {
-      // a dir-walked file no grammar claims: lint's sweep-coverage policy (shared, not repeated) -
-      // skip it and emit ONE event carrying the file and its extension token (".json", or
-      // "(extensionless)"); an explicit file never reaches here (fileUnit already failed it loud)
-      input.stats?.retractIncluded();
-      input.stats?.tallySkip(SKIP_REASONS.missingGrammar);
-      onSkip?.({ file: unit.state.path, extension: unclaimedExtension(unit.state.path) });
-      continue;
-    }
-    if (queries !== undefined) assertQueriesAuthoredFor(registry, queries, queryPath!, language);
-    const inventory = await decompose(unit.state.content, language, { queries, registry });
-    const elements = [...inventory.definitions, ...inventory.comments, ...inventory.imports];
-    files.push({ path: unit.state.path, elements });
-    for (const element of elements) {
-      const text =
-        element.content.length > 200 ? element.content.slice(0, 200) + "…" : element.content;
-      captured.push({
-        ...projectElement(element),
-        input: unit.state.path,
-        grammar: language,
-        text,
-      });
+  const languages = new WeakMap<Unit, string>();
+  async function* claimed(): AsyncGenerator<Unit> {
+    for await (const unit of resolveInput(input)) {
+      // file units only: capture() takes a file or a dir - str/diff forms are lint's callers
+      if (unit.kind !== "file") continue;
+      const language = languageOf(registry, unit.state.path);
+      if (language === null) {
+        // a dir-walked file no grammar claims: lint's sweep-coverage policy (shared, not
+        // repeated) - skip it and emit ONE event carrying the file and its extension token
+        // (".json", or "(extensionless)"); an explicit file never reaches here (fileUnit already
+        // failed it loud)
+        input.stats?.retractIncluded();
+        input.stats?.tallySkip(SKIP_REASONS.missingGrammar);
+        onSkip?.({ file: unit.state.path, extension: unclaimedExtension(unit.state.path) });
+        continue;
+      }
+      if (queries !== undefined) assertQueriesAuthoredFor(registry, queries, queryPath!, language);
+      languages.set(unit, language);
+      yield unit;
     }
   }
-  return { captured, files };
+  const custom = preview !== undefined && isCustomRule(preview.rule) ? preview.rule : undefined;
+  const jsonRule = preview !== undefined && !isCustomRule(preview.rule) ? preview : undefined;
+  const held: HeldFile[] = [];
+  const coverage = new CoverageTally();
+  let poolNoted = false;
+  const walked = walkEach(
+    claimed(),
+    registry,
+    { queries },
+    {
+      workers: walkWorkers,
+      onPoolFailed: () => {
+        if (!poolNoted) input.onNote?.(POOL_FAILED_NOTE);
+        poolNoted = true;
+      },
+    },
+  );
+  for await (const { unit, walked: file } of walked) {
+    // a file with nothing to extract is an empty capture; a parse that failed is loud
+    if (file.failed !== null && file.failedCause !== undefined) throw file.failedCause;
+    const path = unit.state.path;
+    const language = languages.get(unit)!;
+    if (file.coverage !== undefined) coverage.add(path, file.coverage);
+    const projected = file.inventory.map((element) =>
+      capturedOf(
+        element,
+        path,
+        language,
+        jsonRule !== undefined &&
+          inPopulation(jsonRule.rule as Rule, path, element, jsonRule.configAdmits),
+      ),
+    );
+    if (custom !== undefined)
+      held.push({ path, source: unit.state.content, elements: file.inventory, projected });
+    else if (projected.length > 0) yield projected;
+  }
+  if (custom !== undefined) yield* markedByCustomRule(custom, held);
+  const own = queries === undefined ? undefined : { label: queryPath!, scm: queries };
+  for (const note of coverage.notes(registry, own)) input.onNote?.(note);
 }
 
-/** Capture() bound to a resolved config: capture's own four params, the config's seams applied. */
 export type ConfiguredCapture = (
   targetPath: string | undefined,
   queryPath?: string,
@@ -221,7 +293,7 @@ export interface CaptureForOptions {
   /**
    * Population preview: ONE rule name, resolved against the config's rules (defaults + custom). The
    * elements the rule's target and scope globs would measure carry matches: true; nothing is
-   * classified - no questions, no criteria, no handles, no jev.
+   * classified - no questions, no criteria, no handles, no provider.
    */
   readonly rule?: string;
   /**
@@ -231,73 +303,24 @@ export interface CaptureForOptions {
   readonly scopeBase?: string;
   /** Walk coverage notes (grammar-dir and secret-denylist skips) - the run's note channel. */
   readonly onNote?: (note: string) => void;
+  /** The threads that parse files, as in a run (default: the pool's own choice). */
+  readonly walkWorkers?: number;
 }
 
-/** A custom (callback) rule is recognizable by its classify function; the JSON tier has none. */
-const isCustomRule = (rule: Rule | CustomRule): rule is CustomRule =>
-  typeof (rule as CustomRule).classify === "function";
+/** The capture as the walk makes it: one array of elements per file, in file order. */
+export type ConfiguredCaptureStream = (
+  targetPath: string | undefined,
+  queryPath?: string,
+  grammarPath?: string,
+  onSkip?: (skip: { readonly file: string; readonly extension: string }) => void,
+  onStats?: (summary: InputSummary) => void,
+) => AsyncGenerator<readonly CapturedElement[]>;
 
-/**
- * Mark one rule's population on the walked elements: JSON-tier rules evaluate the shared target
- * grammar per element (the same selectors the run applies per element); custom rules go through the
- * run's own whole-walk resolver (a function target is arbitrary selection; reusing the seam is the
- * only way the preview cannot drift from what the run would measure). Marks ride the flat index
- * captured was built in.
- */
-function markPreviewPopulation(
-  rule: Rule | CustomRule,
-  captured: CapturedElement[],
-  files: readonly WalkedFile[],
-  configAdmits: (path: string) => boolean,
-): void {
-  const marked = new Set<number>();
-  if (isCustomRule(rule)) {
-    const all = files.flatMap((file) => tsElementsOf(file.elements, file.path));
-    const resolved = resolveTargets(rule, all);
-    // a target function that threw: the preview cannot know the population, and the failure is
-    // the rule's own - it surfaces loud, exactly as the run would stream it
-    if ("error" in resolved) throw resolved.error;
-    const picked = new Set(resolved.targets.map((element) => `${element.path}|${element.id}`));
-    let index = 0;
-    for (const file of files) {
-      for (const element of file.elements) {
-        if (picked.has(`${file.path}|${element.label}`)) marked.add(index);
-        index++;
-      }
-    }
-  } else {
-    let index = 0;
-    for (const file of files) {
-      for (const element of file.elements) {
-        if (
-          targetsOf(rule).some((target) => matchesTarget(target, element)) &&
-          // preview == run population: unscoped rules follow the config scope too
-          ruleInScope(rule, file.path) &&
-          (rule.include !== undefined || configAdmits(file.path))
-        ) {
-          marked.add(index);
-        }
-        index++;
-      }
-    }
-  }
-  for (const index of marked) captured[index] = { ...captured[index]!, matches: true };
-}
-
-/**
- * The config-aware capture scope: captureFor(config) returns capture's own four-param walker with
- * run's resolution seams applied - the SAME loader output (the config arrives resolved, baseline
- * included, because the sdk cannot resolve default rule names itself), the same input fallback
- * (target > config.input), the same walk scoping (config include/exclude/secretDenylist + extra
- * excludes + scopeBase), the same registry build order (the grammar dir's customs first, then the
- * call's own grammarPath). What never crosses: criteria, handles, question shapes, jev, severity.
- * The classifier stays unplugged - captureFor measures the population a run would classify, nothing
- * else. An unknown rule name fails through the run's own rule-selection scope.
- */
-export function captureFor(
+/** The config-aware capture, one file's elements at a time (see captureFor for the array). */
+export function captureStreamFor(
   config: ResolvedConfig,
   options: CaptureForOptions = {},
-): ConfiguredCapture {
+): ConfiguredCaptureStream {
   if (options.rule !== undefined) {
     validateRuleSelection(config.rules, config.customRules ?? [], undefined, [options.rule]);
   }
@@ -305,17 +328,12 @@ export function captureFor(
     options.rule === undefined
       ? undefined
       : [...config.rules, ...(config.customRules ?? [])].find((r) => r.name === options.rule);
-  return async (targetPath, queryPath, grammarPath, onSkip, onStats) => {
-    // THIS CALL's registry value, built in the run's registration order: the grammar dir first (a
-    // run measures through it), then the call's own grammarPath (the BYOG path wins last). The
-    // value dies with the call.
-    let registry = await loadCustomGrammars(undefined, options.onNote);
-    if (grammarPath !== undefined) {
-      const entry = await registerCustomGrammar(grammarPath, {
-        queriesOptional: queryPath !== undefined,
-      });
-      registry = { ...registry, [entry.language]: entry };
-    }
+  return async function* (targetPath, queryPath, grammarPath, onSkip, onStats) {
+    const registry = await withGrammar(
+      await loadCustomGrammars(undefined, options.onNote),
+      grammarPath,
+      queryPath,
+    );
     const queries = queryPath !== undefined ? await loadQueryFile(queryPath) : undefined;
     const input = targetPath ?? config.input;
     if (input === undefined || input === "") {
@@ -325,33 +343,37 @@ export function captureFor(
       );
     }
     const stats = inputStats();
-    const { captured, files } = await walkAndExtract(
+    const { options: walkOptions, configAdmits } = walkInputOptions({
+      config,
+      rules: [...config.rules, ...(config.customRules ?? [])],
+      exclude: options.exclude,
+      scopeBase: options.scopeBase,
+      onNote: options.onNote,
+      stats,
+    });
+    yield* extractEach(
       {
+        ...walkOptions,
         input,
-        inputType: config.inputType,
-        exclude: [...config.exclude, ...(options.exclude ?? [])],
-        // walk-union: the config scope + one scope per rule include - capture measures the SAME
-        // population a run will classify
-        include: walkScopes(config.include, config.rules),
-        scopeBase: options.scopeBase,
-        secretDenylist: config.secretDenylist,
-        onNote: options.onNote,
         registry,
-        stats,
+        // a file no grammar claims has nothing to extract: it is reported as skipped, as it is
+        // inside a directory, and never fails the capture, because a run still measures it whole
+        requireGrammarFor: () => false,
       },
       queries,
       queryPath,
       onSkip,
+      options.walkWorkers,
+      rule === undefined ? undefined : { rule, configAdmits },
     );
-    // preview == run population (walk-union): unscoped rules follow the config scope, so the
-    // marker applies the SAME one predicate the run's rule selection applies - over the COMPOSED
-    // exclude (config + the --exclude extra), exactly what the walk below and run compose
-    const configAdmits = configScopeAdmits(config.include, [
-      ...config.exclude,
-      ...(options.exclude ?? []),
-    ]);
-    if (rule !== undefined) markPreviewPopulation(rule, captured, files, configAdmits);
     onStats?.(stats.summary());
-    return captured;
   };
+}
+
+export function captureFor(
+  config: ResolvedConfig,
+  options: CaptureForOptions = {},
+): ConfiguredCapture {
+  const stream = captureStreamFor(config, options);
+  return (...args) => collect(stream(...args));
 }

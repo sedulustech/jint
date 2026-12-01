@@ -15,9 +15,9 @@
  */
 
 import { existsSync } from "node:fs";
-import { readdir, open, stat } from "node:fs/promises";
+import { readdir, open, stat, type FileHandle } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { elementWireId } from "../rules/classify.ts";
+import { classifiedState } from "../rules/classify.ts";
 import { SetupError, type Unit } from "../types.ts";
 import { inputStats, SKIP_REASONS, type InputStats } from "./stats.ts";
 import type { Dirent } from "node:fs";
@@ -30,7 +30,7 @@ const DEFAULT_SKIP_DIRS = new Set(["node_modules", ".git"]);
  * deeper .gitignore/config negation re-admits). The leak audit is the reason none may reach the
  * classifier - gitignored or not.
  */
-export const SECRET_DENYLIST: readonly string[] = Object.freeze([
+export const SECRET_DENYLIST: readonly string[] = [
   ".env",
   ".env.*",
   "*.env",
@@ -43,7 +43,7 @@ export const SECRET_DENYLIST: readonly string[] = Object.freeze([
   "secrets*",
   ".netrc",
   ".pgpass",
-]);
+];
 
 /** First bytes of any PEM armor (a content backstop: overrides even a re-admitting negation). */
 const PEM_HEADER = "-----BEGIN ";
@@ -235,7 +235,6 @@ function flushDenyNotes(deny: DenyState): void {
   }
 }
 
-/** Walk one directory level: scope its gitignore rules, then classify and handle each entry. */
 async function* walkDirectory(
   absDir: string,
   relDir: string,
@@ -338,7 +337,6 @@ async function* descendIntoDirectory(
   );
 }
 
-/** One classified file unit, or null when a walker exclusion skips it. */
 async function readFileUnit(
   entry: Dirent,
   absolutePath: string,
@@ -351,19 +349,9 @@ async function readFileUnit(
   deny: DenyState,
   stats?: InputStats,
 ): Promise<Unit | null> {
-  // walker config, not classified code
   if (entry.name === GITIGNORE_FILENAME) return null;
-  // discovered: the walker opened this file's scopes - every drop below is accounted
   stats?.markDiscovered();
   const scopePath = pathPrefix === "" ? relativePath : `${pathPrefix}/${relativePath}`;
-  // WALK-UNION admission: a rule scope that matches the file CLAIMS JURISDICTION over it -
-  // even where the config exclude would drop it (the more specific scope wins; the denylist
-  // and gitignore scopes below are SAFETY scopes and never yield). Jurisdiction is independent of
-  // the config scope: a rule claims its file whether or not the config include also matches, so
-  // the claim test runs on the rule scopes alone. Attribution stays first-match (config first)
-  // EXCEPT where the claim SAVED the file from the exclude - then the saving scope owns it.
-  // the claim test is the rule-scope claim semantics inlined over the compiled scopes:
-  // include match AND the rule's own exclude does not subtract - one semantics, both consumers
   const claim = scopes.find((scope) => scope.claims(scopePath));
   const excludeMatch = firstExcludeMatch(excludeRules, scopePath, false);
   if (claim === undefined || excludeMatch === -1) {
@@ -378,7 +366,6 @@ async function readFileUnit(
     }
     stats?.tallyAdmit(admittingScope === null ? "config" : admittingScope.by);
   } else {
-    // the rule scope saved this file from the config exclude: it is the admitting scope
     stats?.tallyAdmit(claim.by);
   }
   if (isSecretShaped(relativePath, false, currentScopes, deny)) {
@@ -398,7 +385,6 @@ async function readFileUnit(
     stats?.tallySkip(SKIP_REASONS.binary);
     return null;
   }
-  // PEM content backstop: overrides even a re-admitting negation - the bytes are the secret
   if (sniff.startsWith(PEM_HEADER)) {
     stats?.tallySkip(SKIP_REASONS.denylist);
     deny.pem += 1;
@@ -408,11 +394,10 @@ async function readFileUnit(
   const content = await readTextFile(absolutePath);
   return {
     kind: "file",
-    state: {
+    state: classifiedState({
       path: pathPrefix === "" ? relativePath : `${pathPrefix}/${relativePath}`,
       content,
-      id: elementWireId({ start: { line: 1 }, end: { line: content.split("\n").length } }),
-    },
+    }),
   };
 }
 
@@ -448,7 +433,6 @@ async function ancestorGitignoreScopes(normalizedRoot: string): Promise<IgnoreSc
   }
   return scopes;
 }
-/** Push this directory's ignore rules (if any) as the deepest scope. */
 async function withGitignore(
   absDir: string,
   relDir: string,
@@ -459,7 +443,6 @@ async function withGitignore(
   try {
     text = await Bun.file(path).text();
   } catch {
-    // no .gitignore here — the catch-and-continue IS the not-present case
     return inheritedScopes;
   }
   const rules = parseGitignore(text);
@@ -564,9 +547,9 @@ export function denylistMatch(
 /**
  * THE one file/pattern matcher (walk-union collapse): dirOnly semantics live here, consumed by the
  * walker's scopes AND scope.ts's per-rule scoping - one semantics, two callers, no second
- * derivation to drift (review 396888e finding 2 was exactly that drift). A non-dirOnly pattern
- * tests the path itself; a dirOnly pattern (trailing slash - "tests/") names a directory, so it
- * matches a file when ANY ancestor directory of the path satisfies the pattern's regex.
+ * derivation to drift. A non-dirOnly pattern tests the path itself; a dirOnly pattern (trailing
+ * slash - "tests/") names a directory, so it matches a file when ANY ancestor directory of the path
+ * satisfies the pattern's regex.
  */
 export function patternMatchesFile(rule: IgnoreRule, path: string): boolean {
   if (!rule.dirOnly) return rule.re.test(path);
@@ -577,7 +560,6 @@ export function patternMatchesFile(rule: IgnoreRule, path: string): boolean {
   return false;
 }
 
-/** Index of the FIRST non-negated exclude rule matching (first-match attribution), -1 when none. */
 function firstExcludeMatch(
   rules: IgnoreRule[],
   relativePath: string,
@@ -588,7 +570,6 @@ function firstExcludeMatch(
   );
 }
 
-/** Compile one gitignore-flavored glob to an anchored RegExp over a relative path. */
 export function compilePattern(pattern: string): IgnoreRule {
   let glob = pattern.replace(/^\.\//, "");
   let dirOnly = false;
@@ -637,9 +618,8 @@ function fileExtension(name: string): string {
   return lastDotIndex === -1 ? "" : name.slice(lastDotIndex).toLowerCase();
 }
 
-/** The file's head text, or null when the head carries a null byte (binary). */
 async function sniffHead(absolutePath: string): Promise<string | null> {
-  const fileHandle = await open(absolutePath, "r");
+  const fileHandle = await openReadable(absolutePath);
   try {
     const sniffBuffer = Buffer.alloc(SNIFF_BYTES);
     const { bytesRead } = await fileHandle.read(sniffBuffer, 0, SNIFF_BYTES, 0);
@@ -659,9 +639,21 @@ async function readTextFile(absolutePath: string): Promise<string> {
   try {
     return await Bun.file(absolutePath).text();
   } catch (thrown) {
-    const detail = thrown instanceof Error ? thrown.message : String(thrown);
-    throw new SetupError("ENTRYPOINT_UNREADABLE", `cannot read file: ${absolutePath}: ${detail}`, {
-      cause: thrown,
-    });
+    throw unreadableFile(absolutePath, thrown);
   }
+}
+
+async function openReadable(absolutePath: string): Promise<FileHandle> {
+  try {
+    return await open(absolutePath, "r");
+  } catch (thrown) {
+    throw unreadableFile(absolutePath, thrown);
+  }
+}
+
+function unreadableFile(absolutePath: string, thrown: unknown): SetupError {
+  const detail = thrown instanceof Error ? thrown.message : String(thrown);
+  return new SetupError("ENTRYPOINT_UNREADABLE", `cannot read file: ${absolutePath}: ${detail}`, {
+    cause: thrown,
+  });
 }

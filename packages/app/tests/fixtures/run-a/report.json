@@ -1,7 +1,7 @@
 {
   "tool": "jint",
   "version": "0.1.0",
-  "measurements": [
+  "classifications": [
     {
       "rule": "is_name_purposeful",
       "input": "src/borderline.ts",
@@ -316,6 +316,27 @@
           "endByte": 96
         }
       }
+    },
+    {
+      "rule": "will_error_lose_cause",
+      "input": "src/refused.ts",
+      "refused": true,
+      "element": {
+        "kind": "file",
+        "label": "L1-L6",
+        "span": {
+          "start": {
+            "line": 1,
+            "column": 0
+          },
+          "end": {
+            "line": 6,
+            "column": 0
+          },
+          "startByte": 0,
+          "endByte": 96
+        }
+      }
     }
   ],
   "findings": [
@@ -364,6 +385,13 @@
       }
     }
   ],
-  "errors": [],
+  "errors": [
+    {
+      "input": "src/multi.tsx#E1",
+      "code": "PROVIDER_RESPONSE_INVALID",
+      "message": "answer for 'is_name_purposeful' is missing or not a finite number",
+      "rule": "is_name_purposeful"
+    }
+  ],
   "notes": ["fixture run"]
 }

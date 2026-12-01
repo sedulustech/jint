@@ -12,6 +12,22 @@
 ; - header-bounded class spans: elements carry their full node text now; the size backstop skips
 ;   what overflows.
 
+; --- test_case / test_suite: the unit tests the function patterns below would flatten ----------
+; A test_case is one test()/it() call carrying a title and a callback; a test_suite is a describe()
+; with a title and a callback, whatever it holds (a leaf describe would hide its tests). Each
+; claims the same call node the function pattern below would, and it is listed first, so the node
+; becomes the test element and every other function is untouched. test_case is a leaf: the
+; callbacks inside a test are its body, not units of their own.
+((call_expression
+  arguments: (arguments . (string) [(arrow_function) (function_expression)])) @test_suite
+  (#match? @test_suite "^describe(\\.[A-Za-z]+)*\\(")
+  (#set! "capture.test_suite.definition" "true"))
+((call_expression
+  arguments: (arguments . (string) [(arrow_function) (function_expression)])) @test_case
+  (#match? @test_case "^(test|it)(\\.[A-Za-z]+)*\\(")
+  (#set! "capture.test_case.definition" "true")
+  (#set! "capture.test_case.leaf" "true"))
+
 ; --- call composites: test constructs (jest/vitest) — ABSORB by callee AND shape ----------
 ; The whole call is the element: the span carries the title line (a describe('title', ...) span
 ; includes the describe line). Two conditions make a call honest as a function: the callee family
@@ -51,26 +67,26 @@
   arguments: (arguments [(arrow_function) (function_expression)])
   (#any-of? @name "describe" "it" "test")) @function
 ; --- declarations: functions -----------------------------------------------------------------
-(function_declaration name: (identifier) @name) @function
-(generator_function_declaration name: (identifier) @name) @function
+(function_declaration name: (identifier) @name body: (_)? @body) @function
+(generator_function_declaration name: (identifier) @name body: (_)? @body) @function
 ; methods: the member-function shape (class bodies are show-through @class interiors, so the
 ; method surfaces as its own element; object-literal methods are the same node - same capture)
-(method_definition name: (property_identifier) @name) @method
+(method_definition name: (property_identifier) @name body: (_)? @body) @method
 
 ; Callable initializers keep the function capture (old refineCallableInitializers); any other
 ; lexical/variable declaration is a binding. Earlier patterns win (see header).
-(lexical_declaration (variable_declarator name: (identifier) @name value: (arrow_function))) @function ; @priority
-(lexical_declaration (variable_declarator name: (identifier) @name value: (function_expression))) @function ; @priority
-(variable_declaration (variable_declarator name: (identifier) @name value: (arrow_function))) @function ; @priority
-(variable_declaration (variable_declarator name: (identifier) @name value: (function_expression))) @function ; @priority
-(lexical_declaration (variable_declarator name: (identifier) @name)) @binding ; @priority
+((lexical_declaration (variable_declarator name: (identifier) @name value: (arrow_function body: (_)? @body))) @function (#set! "capture.function.naming" "first")) ; @priority
+(lexical_declaration (variable_declarator name: (identifier) @name value: (function_expression body: (_)? @body))) @function ; @priority
+(variable_declaration (variable_declarator name: (identifier) @name value: (arrow_function body: (_)? @body))) @function ; @priority
+(variable_declaration (variable_declarator name: (identifier) @name value: (function_expression body: (_)? @body))) @function ; @priority
+((lexical_declaration (variable_declarator name: (identifier) @name)) @binding (#set! "capture.binding.naming" "first")) ; @priority
 (variable_declaration (variable_declarator name: (identifier) @name)) @binding ; @priority
 
 ; --- declarations: types ---------------------------------------------------------------------
 ; @class is the named-class capture: class-like units judged as classes. Interfaces, aliases and
 ; enums stay @type - every non-class, non-method type shape does.
-(class_declaration name: (type_identifier) @name) @class
-(abstract_class_declaration name: (type_identifier) @name) @class
+(class_declaration name: (type_identifier) @name body: (_)? @body) @class
+(abstract_class_declaration name: (type_identifier) @name body: (_)? @body) @class
 (interface_declaration name: (type_identifier) @name) @type
 (type_alias_declaration name: (type_identifier) @name) @type
 (enum_declaration name: (identifier) @name) @type
@@ -80,7 +96,6 @@
 ; since the scattered-merge fix; declared here because the per-file merge measured
 ; diverging (merged span slices included non-import source between scattered imports)
 ((import_statement) @import (#set! "capture.import.merge" "contiguous"))
-((import_require_clause) @import (#set! "capture.import.merge" "contiguous"))
 (import_alias) @import
 
 ; A RE-EXPORT is an import-lane item: `export * from './a'` / `export { b } from './b'` pulls
@@ -93,23 +108,30 @@
 (export_statement source: (_)) @import ; @priority
 
 ; --- comments ---------------------------------------------------------------------------------
-(comment) @comment
+; The file header: the comment run that opens the file documents the file, not the definition below.
+((program . (comment) @comment) (#set! "docstring.owner" "module")) ; @priority
+((comment) @comment (#set! "capture.comment.merge" "contiguous")) ; @priority
 
 ; --- export wrappers: ABSORB ------------------------------------------------------------------
 ; The wrapper is the element: the span carries the "export" prefix, the inner declaration's
 ; bare pattern match is suppressed by same-capture nesting (see query.ts). Absorb = capture
 ; the wrapper; no walker unwrap step exists.
-(export_statement declaration: (function_declaration name: (identifier) @name)) @function ; @priority
-(export_statement declaration: (generator_function_declaration name: (identifier) @name)) @function ; @priority
-(export_statement declaration: (class_declaration name: (type_identifier) @name)) @class ; @priority
-(export_statement declaration: (abstract_class_declaration name: (type_identifier) @name)) @class ; @priority
+(export_statement declaration: (function_declaration name: (identifier) @name body: (_)? @body)) @function ; @priority
+(export_statement declaration: (generator_function_declaration name: (identifier) @name body: (_)? @body)) @function ; @priority
+(export_statement declaration: (class_declaration name: (type_identifier) @name body: (_)? @body)) @class ; @priority
+; a default export may be anonymous: `export default function () {}`, `export default class {}` and
+; `export default () => {}` hold the unit as the export's value, with no name to bind
+(export_statement value: (function_expression body: (_)? @body)) @function ; @priority
+(export_statement value: (arrow_function body: (_)? @body)) @function ; @priority
+(export_statement value: (class body: (_)? @body)) @class ; @priority
+(export_statement declaration: (abstract_class_declaration name: (type_identifier) @name body: (_)? @body)) @class ; @priority
 (export_statement declaration: (interface_declaration name: (type_identifier) @name)) @type ; @priority
 (export_statement declaration: (type_alias_declaration name: (type_identifier) @name)) @type ; @priority
 (export_statement declaration: (enum_declaration name: (identifier) @name)) @type ; @priority
-(export_statement declaration: (lexical_declaration (variable_declarator name: (identifier) @name value: (arrow_function)))) @function ; @priority
-(export_statement declaration: (lexical_declaration (variable_declarator name: (identifier) @name value: (function_expression)))) @function ; @priority
-(export_statement declaration: (variable_declaration (variable_declarator name: (identifier) @name value: (arrow_function)))) @function ; @priority
-(export_statement declaration: (variable_declaration (variable_declarator name: (identifier) @name value: (function_expression)))) @function ; @priority
+(export_statement declaration: (lexical_declaration (variable_declarator name: (identifier) @name value: (arrow_function body: (_)? @body)))) @function ; @priority
+(export_statement declaration: (lexical_declaration (variable_declarator name: (identifier) @name value: (function_expression body: (_)? @body)))) @function ; @priority
+(export_statement declaration: (variable_declaration (variable_declarator name: (identifier) @name value: (arrow_function body: (_)? @body)))) @function ; @priority
+(export_statement declaration: (variable_declaration (variable_declarator name: (identifier) @name value: (function_expression body: (_)? @body)))) @function ; @priority
 (export_statement declaration: (lexical_declaration (variable_declarator name: (identifier) @name))) @binding ; @priority
 (export_statement declaration: (variable_declaration (variable_declarator name: (identifier) @name))) @binding ; @priority
 
@@ -117,7 +139,7 @@
 ; STATEMENT GROUP (this grammar's own capture): executable statements at program level that no
 ; definition owns - a script's setup calls, its main loop - one element per run of adjacent
 ; statements; only another element ends the run (merge "adjacent": blank lines and comments ride
-; inside). Opaque: a loop's bindings are its implementation, not elements of their own.
+; inside). Leaf: a loop's bindings are its implementation, not elements of their own.
 ; A test construct (describe(...), test.each(...)(...)) stays the @function above - its statement
 ; is a wrapper, so the text predicate keeps it out of the group.
 (program
@@ -125,11 +147,11 @@
   (#not-match? @statement_group "^(describe|it|test|beforeEach|afterEach|beforeAll|afterAll)\\b")
   (#set! "capture.statement_group.definition" "true")
   (#set! "capture.statement_group.merge" "adjacent")
-  (#set! "capture.statement_group.opaque" "true"))
+  (#set! "capture.statement_group.leaf" "true"))
 (program
   [(if_statement) (for_statement) (for_in_statement) (while_statement) (do_statement)
    (switch_statement) (try_statement) (throw_statement) (labeled_statement) (statement_block)]
   @statement_group
   (#set! "capture.statement_group.definition" "true")
   (#set! "capture.statement_group.merge" "adjacent")
-  (#set! "capture.statement_group.opaque" "true"))
+  (#set! "capture.statement_group.leaf" "true"))

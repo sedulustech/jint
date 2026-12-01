@@ -1,18 +1,19 @@
 /**
  * The raw-line reporter — the CLI's default stdout. Findings only, one line per finding (the
- * canonical report's raw projection; measurements stay json-side). Stream discipline (clig): stdout
- * is pure finding data, stderr carries the run's own errors, degradation notes, and the totals
- * line. Every stderr string here is UNPREFIXED — the tool prefix is the client's voice, added at
- * its write site; note lines carry the SDK's `note: ` marker for the client's note treatment. Line
- * shape (LINE_SCHEMA):
+ * canonical report's raw projection; classifications stay json-side). Stream discipline (clig):
+ * stdout is pure finding data, stderr carries the run's own errors, degradation notes, and the
+ * totals line. Every stderr string here is UNPREFIXED — the tool prefix is the client's voice,
+ * added at its write site; note lines carry the SDK's `note: ` marker for the client's note
+ * treatment. Line shape (LINE_SCHEMA):
  *
- * Path#id@L<line> rule level score
+ * Path#id@L<line> rule level score [(cached)]
  *
  * Path#id is the finding input (the run-scoped key the app pairs with; it does NOT print). The raw
  * line is the LOC form only:
  *
  * Path@L<start> or Path@L<start>-L<end> (collapsed to the single line when start == end) rule level
- * score - the range form pastes back into the element-scoped CLI noun.
+ * score - the range form pastes back into the element-scoped CLI noun. A trailing (cached) says the
+ * answer cache served the reading: nothing was asked for it in this run.
  *
  * The finding note stays json-side (author messages ride the finding.message continuation line when
  * present); the run id is named once per run in the stderr requests notice.
@@ -27,14 +28,6 @@ export interface LinesRender {
   /** Run errors, degradation notes, totals. Empty when the run was clean and unrecorded. */
   readonly stderr: string;
 }
-
-/**
- * The CONFIDENCE VISIBILITY FLOOR (human print only; --json always carries the number): a finding
- * whose answer was torn (confidence below the floor - in practice 0, bimodal between distant
- * levels) self-announces as `(confidence 0.00)` on its line. Clean findings stay clean; the floor
- * affects the human projection, never the data.
- */
-const CONFIDENCE_FLOOR = 0.25;
 
 export function renderLines(report: LintReport): LinesRender {
   const out: string[] = [];
@@ -55,10 +48,8 @@ export function renderLines(report: LintReport): LinesRender {
         tailCell(stem + anchor, PATH_WIDTH),
         headCell(f.rule, RULE_WIDTH),
         headCell(f.severity, SEVERITY_WIDTH),
-        f.value.toFixed(2) +
-          (f.confidence !== undefined && f.confidence < CONFIDENCE_FLOOR
-            ? `  (confidence ${f.confidence.toFixed(2)})`
-            : ""),
+        f.value.toFixed(2),
+        ...(f.cached === true ? ["(cached)"] : []),
       ),
     );
     // A callback decision's message is an instruction to the caller (how to remediate — severity
@@ -69,15 +60,27 @@ export function renderLines(report: LintReport): LinesRender {
 
   const err: string[] = [];
   // Run errors — a ClassifyError is a unit the linter could not classify, not a lint finding.
-  for (const e of report.errors) err.push(`error ${e.code} ${e.input}: ${e.message}`);
+  for (const e of report.errors)
+    err.push(`error ${e.code}${e.input === "" ? "" : ` ${e.input}`}: ${e.message}`);
   // Degradation notes (oversized skips, scope exclusions): in-band, never silent. The note marker
   // is the SDK's voice for the client's note treatment (jint: note: ...).
   for (const note of report.notes) err.push(`note: ${note}`);
+  // Refused readings are neither findings nor errors: one line counts them, per rule.
+  const refusedByRule = new Map<string, number>();
+  for (const m of report.classifications)
+    if (m.refused) refusedByRule.set(m.rule, (refusedByRule.get(m.rule) ?? 0) + 1);
+  if (refusedByRule.size > 0) {
+    const total = [...refusedByRule.values()].reduce((sum, n) => sum + n, 0);
+    const perRule = [...refusedByRule].sort(([a], [b]) => a.localeCompare(b));
+    err.push(`refused: ${total} (${perRule.map(([rule, n]) => `${rule} ${n}`).join(", ")})`);
+  }
   const errors = report.findings.filter((f) => f.severity === "error").length;
-  // Zero findings on zero measurements is NOT a pass - qualify it so a scoped run that measured
+  // Zero findings on zero classifications is NOT a pass - qualify it so a scoped run that measured
   // nothing never reads as clean (the exit code already says 4; the line must agree).
   const nothingMeasured =
-    report.measurements.length === 0 && report.errors.length === 0 ? " - nothing was measured" : "";
+    report.classifications.length === 0 && report.errors.length === 0
+      ? " - nothing was measured"
+      : "";
   err.push(
     `${report.findings.length} ${report.findings.length === 1 ? "problem" : "problems"} (${errors} ${errors === 1 ? "error" : "errors"}, ${report.findings.length - errors} ${report.findings.length - errors === 1 ? "warning" : "warnings"})${nothingMeasured}`,
   );

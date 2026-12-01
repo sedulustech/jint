@@ -65,15 +65,29 @@ describe("resolveCandidates", () => {
     const kept = resolveCandidates([candidate(0, "type", 0, 20), candidate(1, "type", 5, 20)], {
       shapes: new Map(),
       selfNestingCaptures: new Set(["type"]),
+      sharesSpanCaptures: new Set(),
+      firstNameCaptures: new Set(),
     });
     expect(kept).toHaveLength(2);
+  });
+
+  test("a capture that shares its span keeps the element inside it, after itself", () => {
+    const kept = resolveCandidates([candidate(0, "type", 0, 9), candidate(1, "class", 0, 9)], {
+      shapes: new Map(),
+      selfNestingCaptures: new Set(),
+      sharesSpanCaptures: new Set(["class"]),
+      firstNameCaptures: new Set(),
+    });
+    expect(kept.map(({ capture }) => capture)).toEqual(["class", "type"]);
   });
 
   test("absorb tolerance: a trailing ';' wrapper still collapses", () => {
     // type's SHARED DEFAULT shape (absorbTail 2, shared.ts) resolved as a grammar's facts would
     const kept = resolveCandidates([candidate(1, "type", 0, 10), candidate(0, "type", 0, 12)], {
-      shapes: new Map([["type", { absorbTail: 2, opaque: false }]]),
+      shapes: new Map([["type", { absorbTail: 2, leaf: false }]]),
       selfNestingCaptures: new Set(),
+      sharesSpanCaptures: new Set(),
+      firstNameCaptures: new Set(),
     });
     expect(kept).toHaveLength(1);
   });
@@ -187,7 +201,7 @@ describe("scm directive reading (the shared .scm discipline)", () => {
     // trailing comment: prose, not a directive
     expect(scmSelfNesting('(paragraph) @paragraph ; #set! "selfNesting"')).toBe(false);
     // predicate string: a mention, not a directive
-    expect(scmSelfNesting('(#match? @x "#set! \"selfNesting\"")')).toBe(false);
+    expect(scmSelfNesting('(#match? @x "#set! "selfNesting"")')).toBe(false);
   });
 
   test("malformed or unknown #set forms are loud, naming the line", () => {
@@ -196,7 +210,7 @@ describe("scm directive reading (the shared .scm discipline)", () => {
       /missing its quoted directive name/,
     );
     expect(() => assertScmDirectives('(a) @a (#set! "nesting")', "g")).toThrow(
-      /unknown directive \"nesting\"/,
+      /unknown directive "nesting"/,
     );
     // no throw: known directive, and unknown predicate forms stay tree-sitter's business
     expect(() =>
@@ -222,7 +236,7 @@ describe("scm directive reading (the shared .scm discipline)", () => {
     expect(() =>
       assertScmDirectives("(x) @chunk " + D("capture.chunk.absorbTail", "true"), "g"),
     ).toThrow(/wants a whole number/);
-    expect(() => assertScmDirectives("(x) @chunk " + D("capture.chunk.opaque", "2"), "g")).toThrow(
+    expect(() => assertScmDirectives("(x) @chunk " + D("capture.chunk.leaf", "2"), "g")).toThrow(
       /wants true or false/,
     );
     expect(() =>
@@ -236,7 +250,7 @@ describe("scm directive reading (the shared .scm discipline)", () => {
     // pattern): a silent retarget the emitted check alone cannot catch
     const scm = "(x) @lane " + D("capture.chunk.definition", "true") + " (y) @chunk";
     expect(() => assertScmDirectives(scm, "g")).toThrow(
-      /rides a pattern that does not bind @chunk - attach it to a pattern that does/,
+      /is on a pattern that does not bind @chunk - move it onto a pattern that does/,
     );
     // the same directive, riding ITS OWN pattern, passes
     const ok = "(x) @chunk " + D("capture.chunk.definition", "true") + " (y) @lane";
@@ -266,10 +280,10 @@ describe("scm directive reading (the shared .scm discipline)", () => {
     );
     expect(() => assertScmDirectives('(a) @a (#set! "docstring.owner" "next")', "g")).not.toThrow();
     expect(() => assertScmDirectives('(a) @a (#set! "docstring.owner" "sideways")', "g")).toThrow(
-      /docstring\.owner wants one of: next, enclosing \(got "sideways"\)/,
+      /docstring\.owner wants one of: next, enclosing, module \(got "sideways"\)/,
     );
     expect(() => assertScmDirectives('(a) @a (#set! "docstring.owner")', "g")).toThrow(
-      /docstring\.owner wants one of: next, enclosing \(got no value\)/,
+      /docstring\.owner wants one of: next, enclosing, module \(got no value\)/,
     );
     expect(() => assertScmDirectives('(a) @a (#set! "capture.a.merge" "file")', "g")).toThrow(
       /capture\.a\.merge" wants one of: contiguous, adjacent, none \(got "file"\)/,

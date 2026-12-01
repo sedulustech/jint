@@ -8,16 +8,16 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { ruleTargets } from "@jint/contract";
+import { CHOICE_RULE_SCHEMA, NOUL_RULE_SCHEMA, RULE_SCHEMA } from "@jint/contract/schema";
 import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import {} from "../core/grammars/grammars.ts";
 import {} from "../core/grammars/query.ts";
-import { checkRunKnobs } from "../core/jev/pacer.ts";
 import { closestName } from "../core/lint.ts";
-import { importConfigModule } from "../core/rules/custom/loader.ts";
+import { checkRunKnobs } from "../core/provider/pacer.ts";
+import { importConfigModule, noRulesAdvice } from "../core/rules/custom/loader.ts";
 import { validateCustomRule, type CustomRule } from "../core/rules/custom/schema.ts";
-import { HANDLER_SCHEMA, compileDataHandle } from "../core/rules/handle.ts";
+import { compileDataHandle } from "../core/rules/handle.ts";
 import { checkRuleScope, ruleMeasuresNothing } from "../core/scope.ts";
 import { SetupError, type Rule } from "../core/types.ts";
 
@@ -26,82 +26,13 @@ export const DEFAULT_CONFIG_PATH = "jint.config.json";
 /** Config files discovered in the working directory, in preference order. */
 const CONFIG_FILES = ["jint.config.ts", "jint.config.json"] as const;
 
-/** The first existing config file (TS preferred); null when the directory declares none. */
+/** The first config file that exists, in preference order; null when there is none. */
 export function findConfigFile(cwd = process.cwd()): string | null {
   for (const name of CONFIG_FILES) {
     if (existsSync(resolve(cwd, name))) return resolve(cwd, name);
   }
   return null;
 }
-
-const KIND_SCHEMA = Type.Union([Type.Literal("file"), Type.Literal("dir")]);
-
-// A QUALIFIED capture address: {grammar}:{capture} - grammar-scoped targeting for
-// grammar-autonomous vocabulary (markdown's markdown:section). Validated at lint
-// startup against the merged registry, never at config load.
-const CAPTURE_ADDRESS_SCHEMA = Type.String({
-  pattern: "^[a-z][a-z0-9_-]*:[a-z][a-z0-9_-]*$",
-  description:
-    "A qualified capture address {grammar}:{capture} (e.g. markdown:section): targets the named grammar's own capture. Unknown grammar or capture is a setup error.",
-});
-
-const TARGET_SCHEMA = Type.Union([
-  // derived from THE runtime face (contract ruleTargets) - a new target joins the schema by
-  // joining the union there; a literal copy here would be the drift this pass kills
-  ...ruleTargets.map((target) => Type.Literal(target)),
-  CAPTURE_ADDRESS_SCHEMA,
-  Type.Array(
-    Type.Union([...ruleTargets.map((target) => Type.Literal(target)), CAPTURE_ADDRESS_SCHEMA]),
-  ),
-]);
-
-// Per-rule scoping (issue 008): glob lists over the walk's paths; exclude always wins. Contents
-// validated eagerly so the error names the exact field.
-const SCOPE_SCHEMA = Type.Array(Type.String());
-
-// Discriminated on kind: noul rules carry {true,false}, score rules carry an ordered rubric
-// (>= two descriptions indexed by score 0..N). kind stays optional in the noul branch (noul IS
-// the default; the loader fills it). The question and the handle are both REQUIRED (policy:
-// probes ship real questions and real handles) - a rule without its question would classify
-// under an invented prompt and silently recalibrate every reading.
-const NOUL_RULE_SCHEMA = Type.Object({
-  name: Type.String({
-    description:
-      "The rule id: findings join back to it; config rules later in the array override same-named earlier ones.",
-  }),
-  kind: Type.Optional(Type.Literal("noul")),
-  instructions: Type.String({
-    description:
-      "The yes/no question the model answers, specific to the rule's claim. Required - a generic fallback question would silently recalibrate every reading.",
-  }),
-  criteria: Type.Object(
-    { true: Type.String(), false: Type.String() },
-    {
-      description:
-        "The two-sided contract: true names the exact observable condition for yes, false for no. The defect side decides the handle direction.",
-    },
-  ),
-  target: TARGET_SCHEMA,
-  handle: HANDLER_SCHEMA,
-  include: Type.Optional(SCOPE_SCHEMA),
-  exclude: Type.Optional(SCOPE_SCHEMA),
-});
-
-const CHOICE_RULE_SCHEMA = Type.Object({
-  name: Type.String({
-    description:
-      "The rule id: findings join back to it; config rules later in the array override same-named earlier ones.",
-  }),
-  kind: Type.Literal("score"),
-  criteria: Type.Array(Type.String(), { minItems: 2 }),
-  instructions: Type.String(),
-  target: TARGET_SCHEMA,
-  handle: HANDLER_SCHEMA,
-  include: Type.Optional(SCOPE_SCHEMA),
-  exclude: Type.Optional(SCOPE_SCHEMA),
-});
-
-const RULE_SCHEMA = Type.Union([NOUL_RULE_SCHEMA, CHOICE_RULE_SCHEMA]);
 
 /**
  * Schema of the config file's boundary — also emitted, verbatim, as the checked-in editor schema (a
@@ -110,34 +41,84 @@ const RULE_SCHEMA = Type.Union([NOUL_RULE_SCHEMA, CHOICE_RULE_SCHEMA]);
  */
 
 export const CONFIG_SCHEMA = Type.Object({
-  $schema: Type.Optional(Type.String()),
+  $schema: Type.Optional(
+    Type.String({ description: "The URL of this schema. Editors read it; jint ignores it." }),
+  ),
   // Optional: rules-only probe configs are valid when the CLI supplies a path positional;
   // the run-level backstop still rejects an empty input as a config error.
-  input: Type.Optional(Type.String()),
-  inputType: Type.Optional(KIND_SCHEMA),
-  rules: Type.Optional(Type.Array(Type.Union([Type.String(), RULE_SCHEMA]))),
-  // Config-level include: when set, ONLY matching paths are measured (the walk-wide file
-  // filter; per-rule include narrows further). Symmetrical with exclude, same glob semantics.
-  include: Type.Optional(Type.Array(Type.String())),
-  exclude: Type.Optional(Type.Array(Type.String())),
+  input: Type.Optional(
+    Type.String({
+      description: "The file or directory to measure. A path given to jint run overrides it.",
+      examples: ["src/"],
+    }),
+  ),
+  // The rules, and the scope they follow: include/exclude are the default scope of every rule and
+  // the walk's file filter - a rule with no include of its own follows them, and a rule include
+  // claims its files across them (docs/config.md). Same glob semantics as a rule's own scope.
+  rules: Type.Optional(
+    Type.Object(
+      {
+        include: Type.Optional(
+          Type.Array(Type.String(), {
+            description: "The files jint reads, and the default scope of every rule.",
+            examples: [["**/*.ts"]],
+          }),
+        ),
+        exclude: Type.Optional(
+          Type.Array(Type.String(), {
+            description: "The files jint skips. Exclude always wins over include.",
+            examples: [["**/*.test.ts"]],
+          }),
+        ),
+        use: Type.Optional(
+          Type.Array(Type.Union([Type.String(), RULE_SCHEMA]), {
+            description: "The rules to run: names from a rule domain, or full rule objects.",
+            examples: [["is_greppable", "is_function_srp"]],
+          }),
+        ),
+      },
+      { description: "The rules to run, and the files they read." },
+    ),
+  ),
   // Secret-shaped denylist override for the directory walk (gitignore-flavored patterns,
   // negations allowed; default = the built-in frozen denylist). For repos that
   // legitimately lint secret-shaped files (e.g. .env.example): list the exceptions.
-  secretDenylist: Type.Optional(Type.Array(Type.String())),
-  disable: Type.Optional(Type.Array(Type.String())),
-  apiKey: Type.Optional(Type.String()),
+  secretDenylist: Type.Optional(
+    Type.Array(Type.String(), {
+      description: "Replaces the built-in denylist of secret-shaped files (gitignore patterns).",
+      examples: [["!.env.example"]],
+    }),
+  ),
   // Run knobs: concurrency = in-flight ceiling. Floors are enforced with the other
   // cross-field checks so the error names the field.
   concurrency: Type.Optional(
     Type.Number({
-      description:
-        "Max in-flight classifier calls, run-wide (the wall-clock knob). Default 16 (measured: 53.9 rps at 16, zero 429s), max 64.",
+      description: "The most classifier calls in flight, run-wide, at most 64.",
+      default: 16,
+      examples: [16],
     }),
   ),
   timeout: Type.Optional(
     Type.Number({
       description:
-        "Per-call classifier timeout, seconds (liveness, not retry - the SDK owns retries). Default 30 (~80x the measured p95 of 380ms). A hung call becomes a per-element JEV_TIMEOUT failure.",
+        "The time one classifier call may take, retries included, in seconds. Each attempt gets a third of it.",
+      default: 30,
+      examples: [30],
+    }),
+  ),
+  maxInputTokens: Type.Optional(
+    Type.Number({
+      description:
+        "The most input tokens the model accepts in one call. A call over it is skipped with a note. Unset: elements over 30000 tokens are skipped.",
+      examples: [4096],
+    }),
+  ),
+  charsPerToken: Type.Optional(
+    Type.Number({
+      description:
+        "The characters of a request's JSON that count as one token, when sizing a call against maxInputTokens. Use a lower number for a model whose tokenizer splits code finely.",
+      default: 4,
+      examples: [2],
     }),
   ),
 });
@@ -145,7 +126,6 @@ export const CONFIG_SCHEMA = Type.Object({
 /** The normalized shape every config resolves to before lint runs. */
 export interface ResolvedConfig {
   readonly input?: string;
-  readonly inputType?: "file" | "dir";
   readonly rules: readonly Rule[];
   /** Inline callback rules from a TS config's rules array (validated); empty for the JSON tier. */
   readonly customRules?: readonly CustomRule[];
@@ -153,11 +133,14 @@ export interface ResolvedConfig {
   readonly exclude: readonly string[];
   /** The walk's secret-shaped denylist (config override; default = the built-in denylist). */
   readonly secretDenylist?: readonly string[];
-  readonly apiKey?: string;
   /** In-flight classifier-call ceiling (the wall-clock knob; default 16, max 64). */
   readonly concurrency?: number;
-  /** Per-call classifier timeout, seconds (default 30); a hung call becomes JEV_TIMEOUT. */
+  /** Per-call classifier timeout, seconds (default 30); a hung call becomes PROVIDER_TIMEOUT. */
   readonly timeout?: number;
+  /** The model's input window in tokens; unset = the fixed 30000-token element backstop. */
+  readonly maxInputTokens?: number;
+  /** Characters of request JSON per token when sizing against maxInputTokens (default 4). */
+  readonly charsPerToken?: number;
   /** Load-time scope warnings (a rule whose exclude cancels its include): surfaced as notes. */
   readonly warnings?: readonly string[];
 }
@@ -169,10 +152,12 @@ export interface ResolvedConfig {
  */
 export interface LoadOptions {
   /**
-   * The compiled defaults baseline: resolves string rule names and the rules-less config. The sdk
-   * knows no rules - the entry point supplies its own bundled set.
+   * The compiled rule catalog: resolves a rule named by a bare string (the JSON tier). The sdk
+   * knows no rules - the entry point supplies the catalog of every domain.
    */
-  baseline?: Record<string, Rule>;
+  catalog?: Record<string, Rule>;
+  /** True: a config with no rules is valid (the structure-only verbs never classify). */
+  rulesOptional?: boolean;
 }
 
 export function loadConfig(
@@ -208,18 +193,18 @@ export async function loadDeclarativeConfig(
       { cause: e },
     );
   }
-  return validateConfig(raw, path, options?.baseline);
+  return validateConfig(raw, path, options?.catalog, undefined, options?.rulesOptional);
 }
 
 /**
- * The imperative tier. The import gate allows only the virtual modules, the first-party defaults
- * package (install-time versioned), and relative/absolute files. Inline callback rules are
- * extracted BEFORE the boundary check because they are code, not data: they run through the custom
- * engine at lint time, while the declarative entries around them validate as JSON.
+ * The imperative tier. The import gate allows only the virtual modules, and relative/absolute
+ * files. Inline callback rules are extracted BEFORE the boundary check because they are code, not
+ * data: they run through the custom engine at lint time, while the declarative entries around them
+ * validate as JSON.
  */
 export async function loadTsConfig(path: string, options?: LoadOptions): Promise<ResolvedConfig> {
   const abs = resolve(path);
-  const raw = (await importConfigModule(abs)) as { rules?: unknown[] };
+  const raw = (await importConfigModule(abs)) as { rules?: { use?: unknown[] } };
   if (raw === undefined || typeof raw !== "object" || Array.isArray(raw)) {
     throw new SetupError(
       "CONFIG_INVALID",
@@ -228,14 +213,24 @@ export async function loadTsConfig(path: string, options?: LoadOptions): Promise
   }
   const customRules: CustomRule[] = [];
   const declarative = { ...(raw as Record<string, unknown>) };
-  if (Array.isArray(declarative.rules)) {
-    declarative.rules = declarative.rules.filter((entry) => {
-      if (!isCallbackRule(entry)) return true;
-      customRules.push(validateCustomRule(entry, path));
-      return false;
-    });
+  const rules = declarative.rules as { use?: unknown[] } | undefined;
+  if (rules !== undefined && Array.isArray(rules.use)) {
+    declarative.rules = {
+      ...rules,
+      use: rules.use.filter((entry) => {
+        if (!isCallbackRule(entry)) return true;
+        customRules.push(validateCustomRule(entry, path));
+        return false;
+      }),
+    };
   }
-  const resolved = validateConfig(declarative, path, options?.baseline, customRules);
+  const resolved = validateConfig(
+    declarative,
+    path,
+    options?.catalog,
+    customRules,
+    options?.rulesOptional,
+  );
   // names are global across the two rule forms: a callback rule shadowing a declarative one (or
   // vice versa) in the same array is a config contradiction, fatal and named
   const declarativeNames = new Set(resolved.rules.map((rule) => rule.name));
@@ -260,14 +255,21 @@ function isCallbackRule(entry: unknown): boolean {
   if (typeof entry !== "object" || entry === null) return false;
   const r = entry as {
     classify?: unknown;
+    state?: unknown;
     handle?: unknown;
     target?: unknown;
   };
   return (
     typeof r.classify === "function" ||
+    typeof r.state === "function" ||
     typeof r.handle === "function" ||
     typeof r.target === "function"
   );
+}
+
+function ruleEntries(raw: unknown): unknown[] | undefined {
+  const entries = (raw as { rules?: { use?: unknown } }).rules?.use;
+  return Array.isArray(entries) ? entries : undefined;
 }
 
 /**
@@ -277,19 +279,17 @@ function isCallbackRule(entry: unknown): boolean {
  * objects contribute nothing (the generic schema errors cover them).
  */
 function ruleFieldErrors(raw: unknown): string[] {
-  if (!Array.isArray((raw as { rules?: unknown }).rules)) return [];
-  return ((raw as { rules: unknown[] }).rules as unknown[])
+  return (ruleEntries(raw) ?? [])
     .map((entry, i) => {
       if (typeof entry !== "object" || entry === null) return [];
       const branchErrors = [NOUL_RULE_SCHEMA, CHOICE_RULE_SCHEMA].map(
         (branch): [string, string][] =>
           [...Value.Errors(branch, entry)].map(
-            (e) => [`/rules/${i}${e.path}`, e.message] as [string, string],
+            (e) => [`/rules/use/${i}${e.path}`, e.message] as [string, string],
           ),
       );
-      // The branch that failed on FEWER fields is the shape the author intended.
-      const best = branchErrors.sort((a, b) => a.length - b.length)[0] ?? [];
-      return best.map(([p, msg]) => `${p} ${msg}`);
+      const intendedBranch = branchErrors.sort((a, b) => a.length - b.length)[0] ?? [];
+      return intendedBranch.map(([p, msg]) => `${p} ${msg}`);
     })
     .flat();
 }
@@ -304,13 +304,13 @@ function throwConfigInvalid(raw: unknown, source: string): never {
     err.path === "" ? "/ " + err.message : `${err.path} ${err.message}`,
   );
   const ruleErrors = ruleFieldErrors(raw);
-  const rulePath = (ruleErrors[0] ?? "").match(/^\/rules\/(\d+)\/(\S+)/);
+  const rulePath = (ruleErrors[0] ?? "").match(/^\/rules\/use\/(\d+)\/(\S+)/);
   const field = rulePath?.[2];
   // present-vs-missing: a field the entry HAS but that failed validation is an INVALID field,
   // not a missing one - the CLI words the two differently (owner ruling: no more missing-target
   // for a target that is present and malformed)
   const ruleIndex = rulePath !== null ? Number(rulePath[1]) : -1;
-  const entry = ruleIndex >= 0 ? (raw as { rules: unknown[] }).rules[ruleIndex] : undefined;
+  const entry = ruleIndex >= 0 ? ruleEntries(raw)?.[ruleIndex] : undefined;
   const present =
     entry !== undefined &&
     field !== undefined &&
@@ -332,37 +332,64 @@ function throwConfigInvalid(raw: unknown, source: string): never {
   );
 }
 
+/** A declarative rule reads the element's source: a state it declares would be silently ignored. */
+function rejectComposedState(entry: { readonly name: string }, source: string): void {
+  const field = ["state", "classify"].find((key) => key in entry);
+  if (field === undefined) return;
+  throw new SetupError(
+    "CONFIG_INVALID",
+    `invalid config ${source}: rule '${entry.name}' ${field}: must be a function, and a JSON config cannot hold one - write the rule in jint.config.ts`,
+  );
+}
+
 /**
- * Entries to compiled rules, last wins per name: a bare name selects a compiled baseline default,
- * an object declares a full rule through the single compile seam. No entries means the baseline IS
- * the rule set. An unknown name is a config error that suggests the closest known one — names are
- * how a consumer selects defaults, so a near-miss deserves a pointer, not just a rejection.
+ * Entries to compiled rules. A bare name selects a compiled catalog rule, an object declares a full
+ * rule through the single compile seam. A repeated name is a config error naming both entries -
+ * nothing wins silently - unless the later entry sets override: true, which replaces the earlier
+ * one and is itself an error when there is nothing to replace. No entries is a config error that
+ * lists the domains. An unknown name suggests the closest known one - names are how a consumer
+ * selects rules, so a near-miss deserves a pointer, not just a rejection.
  */
 function resolveRules(
   entries: readonly (string | Static<typeof RULE_SCHEMA>)[] | undefined,
-  baseline: Record<string, Rule> | undefined,
+  catalog: Record<string, Rule> | undefined,
   source: string,
+  rulesOptional: boolean,
 ): Map<string, Rule> {
   const byName = new Map<string, Rule>();
+  const at = new Map<string, number>();
   if (entries === undefined) {
-    if (baseline === undefined) {
+    if (rulesOptional) return byName;
+    throw new SetupError(
+      "CONFIG_NO_RULES",
+      `invalid config ${source}: no rules to run - the config declares no rules; ${noRulesAdvice()}`,
+    );
+  }
+  entries.forEach((entry, index) => {
+    const name = typeof entry === "string" ? entry : entry.name;
+    const override = typeof entry !== "string" && entry.override === true;
+    const earlier = at.get(name);
+    if (earlier !== undefined && !override) {
       throw new SetupError(
-        "CONFIG_NO_RULES",
-        `invalid config ${source}: no rules to run - the config declares no rules and no defaults baseline was provided`,
+        "CONFIG_INVALID",
+        `invalid config ${source}: rule '${name}' is declared twice (rules.use[${earlier}] and rules.use[${index}]) - drop one, or set override: true on rules.use[${index}] to replace rules.use[${earlier}]`,
       );
     }
-    for (const rule of Object.values(baseline)) byName.set(rule.name, rule);
-    return byName;
-  }
-  for (const entry of entries) {
+    if (earlier === undefined && override) {
+      throw new SetupError(
+        "CONFIG_INVALID",
+        `invalid config ${source}: rules.use[${index}] sets override: true but no earlier rule is named '${name}' - drop override`,
+      );
+    }
+    at.set(name, index);
     if (typeof entry === "string") {
-      const rule = baseline?.[entry];
+      const rule = catalog?.[entry];
       if (rule === undefined) {
-        const valid = Object.keys(baseline ?? {});
+        const valid = Object.keys(catalog ?? {});
         const suggest = closestName(entry, new Set(valid));
         throw new SetupError(
           "CONFIG_INVALID",
-          `invalid config ${source}: unknown rule name '${entry}'${baseline === undefined ? " - no defaults baseline was provided" : ""}`,
+          `invalid config ${source}: unknown rule name '${entry}'${catalog === undefined ? " - no rule catalog was provided" : ""}`,
           {
             detail: {
               kind: "unknown-rule",
@@ -374,10 +401,40 @@ function resolveRules(
       }
       byName.set(entry, rule);
     } else {
-      byName.set(entry.name, compileRule(entry, source));
+      rejectComposedState(entry, source);
+      const { override: _override, ...spec } = entry;
+      byName.set(entry.name, compileRule(spec as typeof entry, source));
     }
-  }
+  });
   return byName;
+}
+
+/**
+ * Extra top-level keys are ignored by the schema, so a top-level include/exclude would silently
+ * measure files it meant to leave out, and a rules array would read as a schema error: say so and
+ * name where the key belongs.
+ */
+function rejectRetiredShapes(raw: unknown, source: string): void {
+  const config = raw as { rules?: unknown };
+  if (Array.isArray(config.rules)) {
+    throw new SetupError(
+      "CONFIG_INVALID",
+      `invalid config ${source}: rules is now an object - write rules: { use: [...] }; its include/exclude are the default scope of every rule`,
+    );
+  }
+  const endpoint = ["apiKey", "url"].filter((key) => key in (raw as object));
+  if (endpoint.length > 0) {
+    throw new SetupError(
+      "CONFIG_INVALID",
+      `invalid config ${source}: ${endpoint.join(" and ")}: not config keys, because a config is committed - export JINT_API_KEY and JINT_API_URL (or OPENAI_API_KEY) instead`,
+    );
+  }
+  const retired = ["include", "exclude"].filter((key) => key in (raw as object));
+  if (retired.length === 0) return;
+  throw new SetupError(
+    "CONFIG_INVALID",
+    `invalid config ${source}: top-level ${retired.join(" and ")} moved under rules - write rules: { ${retired.map((key) => `${key}: [...]`).join(", ")}, use: [...] }; they are the default scope of every rule, and a rule's own include/exclude still overrides them`,
+  );
 }
 
 /**
@@ -387,19 +444,20 @@ function resolveRules(
 export function validateConfig(
   raw: unknown,
   source: string,
-  baseline?: Record<string, Rule>,
+  catalog?: Record<string, Rule>,
   customRules: readonly CustomRule[] = [],
+  rulesOptional = false,
 ): ResolvedConfig {
+  rejectRetiredShapes(raw, source);
   if (!Value.Check(CONFIG_SCHEMA, raw)) throwConfigInvalid(raw, source);
   const parsed = raw as Static<typeof CONFIG_SCHEMA>;
-  const byName = resolveRules(parsed.rules, baseline, source);
-  for (const name of parsed.disable ?? []) byName.delete(name);
+  const byName = resolveRules(parsed.rules?.use, catalog, source, rulesOptional);
   // A run that would measure nothing is fatal and named: an empty report must never look like
   // success — the resolved set has to be non-empty across both rule forms.
-  if (byName.size === 0 && customRules.length === 0) {
+  if (byName.size === 0 && customRules.length === 0 && !rulesOptional) {
     throw new SetupError(
       "CONFIG_NO_RULES",
-      `invalid config ${source}: no rules to run - declare at least one rule, or drop the disable list`,
+      `invalid config ${source}: no rules to run - declare at least one rule`,
     );
   }
   // Per-rule scope validation; a scope that cancels a rule entirely is legal, warned, never an error.
@@ -421,38 +479,40 @@ export function validateConfig(
   }
   const resolved: {
     input: string;
-    inputType?: Static<typeof KIND_SCHEMA>;
     rules: Rule[];
     customRules: readonly CustomRule[];
     include: string[];
     exclude: string[];
     secretDenylist?: string[];
-    apiKey?: string;
     concurrency?: number;
     timeout?: number;
+    maxInputTokens?: number;
+    charsPerToken?: number;
     warnings?: string[];
   } = {
     input: parsed.input ?? "",
     rules: [...byName.values()],
     customRules,
-    include: parsed.include ?? [],
-    exclude: parsed.exclude ?? [],
+    include: parsed.rules?.include ?? [],
+    exclude: parsed.rules?.exclude ?? [],
   };
   if (parsed.secretDenylist !== undefined) resolved.secretDenylist = parsed.secretDenylist;
-  if (parsed.inputType !== undefined) resolved.inputType = parsed.inputType;
-  if (parsed.apiKey !== undefined) resolved.apiKey = parsed.apiKey;
   // Run knobs: schema floors are re-checked here so the message names the field, not a union branch.
   const knobProblem = checkRunKnobs({
     concurrency: parsed.concurrency,
     timeout: parsed.timeout,
+    maxInputTokens: parsed.maxInputTokens,
+    charsPerToken: parsed.charsPerToken,
   });
   if (knobProblem !== null) {
     throw new SetupError("CONFIG_INVALID", `invalid config ${source}: ${knobProblem}`);
   }
   if (parsed.concurrency !== undefined) resolved.concurrency = parsed.concurrency;
   if (parsed.timeout !== undefined) resolved.timeout = parsed.timeout;
+  if (parsed.maxInputTokens !== undefined) resolved.maxInputTokens = parsed.maxInputTokens;
+  if (parsed.charsPerToken !== undefined) resolved.charsPerToken = parsed.charsPerToken;
   if (warnings.length > 0) resolved.warnings = warnings;
-  return Object.freeze(resolved);
+  return resolved;
 }
 
 /**
@@ -462,40 +522,37 @@ export function validateConfig(
 export function compileRule(entry: Static<typeof RULE_SCHEMA>, source: string): Rule {
   // capture-address validation happens at LINT STARTUP against the merged registry - the user
   // grammar dir is not scanned at config load
-  const isScore = entry.kind === "score";
+  const kind = entry.kind ?? "noul";
   const handle = compileDataHandle(
     entry.handle,
     entry.name,
     source,
-    isScore,
-    isScore ? (entry.criteria as readonly string[]) : [],
+    kind,
+    entry.kind === "score"
+      ? entry.criteria
+      : entry.kind === "choice"
+        ? Object.keys(entry.criteria)
+        : [],
   );
   // Direct optional properties: scope consumers gate on !== undefined, so absent and
   // present-undefined behave identically, and the manifest snapshot drops undefined under JSON.
   const scope = {
     include: entry.include,
     exclude: entry.exclude,
+    includePath: entry.includePath,
   };
   const handleSnapshot = entry.handle;
-  if (entry.kind !== "score") {
-    return {
-      name: entry.name,
-      instructions: entry.instructions,
-      criteria: entry.criteria,
-      target: entry.target as Rule["target"],
-      handle,
-      handleData: handleSnapshot,
-      ...scope,
-    };
-  }
-  return {
+  const common = {
     name: entry.name,
-    kind: "score",
-    criteria: entry.criteria as [string, string, ...string[]],
-    instructions: (entry as { instructions: string }).instructions,
+    instructions: entry.instructions,
     target: entry.target as Rule["target"],
     handle,
     handleData: handleSnapshot,
     ...scope,
   };
+  if (entry.kind === "score") {
+    return { ...common, kind: "score", criteria: entry.criteria as [string, string, ...string[]] };
+  }
+  if (entry.kind === "choice") return { ...common, kind: "choice", criteria: entry.criteria };
+  return { ...common, criteria: entry.criteria };
 }

@@ -1,12 +1,11 @@
 /**
  * The jint machine report payload shapes, as plain interfaces for consumers (the engine's TypeBox
  * schemas remain the validation truth; a type-level identity check in the engine pins the two
- * together, so this file cannot drift from the wire format).
+ * together, so this file cannot drift from the report schema).
  */
 
 import type { Severity } from "./handlers.ts";
 
-/** Exact location of an element: line+col points and byte offsets into the source. */
 export interface Span {
   readonly start: { readonly line: number; readonly column: number };
   readonly end: { readonly line: number; readonly column: number };
@@ -14,12 +13,6 @@ export interface Span {
   readonly endByte: number;
 }
 
-/**
- * The construct a docstring documents; name is empty for the module. kind is the OWNER CAPTURE,
- * open: the six shared definition kinds are the common values, but an autonomous capture may own a
- * comment in its grammar (its capture name arrives here losslessly) - the wire never crashes a BYOG
- * grammar on a closed enum.
- */
 export interface DocstringOwner {
   readonly kind: string;
   readonly name: string;
@@ -41,9 +34,6 @@ export const elementKinds = [
   "import",
 ] as const;
 export type ElementKind = (typeof elementKinds)[number];
-// COMPILE-TIME PIN, one direction: every runtime kind names a valid element kind. The reverse
-// stays open by design - an autonomous capture's kind is its capture name (a string), so the
-// union cannot enumerate it; the .scm that declares the capture owns its wire face.
 type _KindsMatch = [ElementKind] extends [Element["kind"]] ? true : never;
 const _kindsPin: _KindsMatch = true;
 /** Shared projection shape of every element: where it is, its label, its parent. */
@@ -76,19 +66,16 @@ export interface TypeElement extends ElementBase {
   readonly name?: string;
 }
 
-/** A class-like unit (the @class capture): classes judged as classes. */
 export interface ClassElement extends ElementBase {
   readonly kind: "class";
   readonly name?: string;
 }
 
-/** A member function (the @method capture): a method of its class. */
 export interface MethodElement extends ElementBase {
   readonly kind: "method";
   readonly name?: string;
 }
 
-/** A name bound to a non-callable, non-type value. */
 export interface BindingElement extends ElementBase {
   readonly kind: "binding";
   readonly name?: string;
@@ -98,12 +85,6 @@ export interface ImportElement extends ElementBase {
   readonly kind: "import";
 }
 
-/**
- * A GRAMMAR-AUTONOMOUS element (the open capture namespace): any capture a grammar's own .scm
- * declares - its kind is its capture name, its name rides when a pattern binds @name (markdown's
- * section, paragraph, list, list_item ride this shape today). One generic member, never a
- * per-capture type: the .scm that declares the capture defines its wire face.
- */
 export interface AutonomousElement extends ElementBase {
   readonly kind: string & {};
   readonly name?: string;
@@ -116,9 +97,9 @@ export interface CommentElement extends ElementBase {
 }
 
 /**
- * The typed subject of a measurement (tmp/designs/element.md): a closed discriminated union — the
- * projection of the walked element (kind, span, label, parent, kind-specific name), never its full
- * content. A whole-unit judgment carries FileElement.
+ * The typed subject of a classification (tmp/designs/element.md): a closed discriminated union —
+ * the projection of the walked element (kind, span, label, parent, kind-specific name), never its
+ * full content. A whole-unit judgment carries FileElement.
  */
 export type Element =
   | FileElement
@@ -131,28 +112,20 @@ export type Element =
   | CommentElement
   | AutonomousElement;
 
-/**
- * The full typed answer a classifier returns for one question: the value always; the score
- * distribution (per-level probabilities, confidence) only when the question is score-kind — noul's
- * probability IS the whole answer (no separate confidence).
- */
 export interface ClassifiedAnswer {
   readonly value: number;
   readonly probabilities?: Record<string, number>;
   readonly confidence?: number;
+  readonly choice?: string;
+  readonly cached?: true;
 }
 
-/** One judged reading: a rule's value at one input (file or element). */
-export interface Measurement {
+/** The classification fields every classification carries, valued or refused. */
+interface ClassificationBase {
   readonly rule: string;
   readonly input: string;
-  readonly value: number;
-  /**
-   * The score distribution, score rules only: the per-level probabilities and confidence the value
-   * summarizes. Noul has no separate distribution — its probability IS the value.
-   */
-  readonly probabilities?: Record<string, number>;
-  readonly confidence?: number;
+  /** The answer cache served this reading: nothing was asked for it in this run. */
+  readonly cached?: true;
   /**
    * The measured subject: what was classified, fully typed. Absent only from the bare classifyUnit
    * generator, which sees no source and so cannot span a FileElement — every report path (lint,
@@ -161,8 +134,46 @@ export interface Measurement {
   readonly element?: Element;
 }
 
+export interface ValuedClassification extends ClassificationBase {
+  readonly value: number;
+  /**
+   * The distribution the value summarizes: per level for score rules, per option label for choice
+   * rules. Noul has no separate distribution — its probability IS the value.
+   */
+  readonly probabilities?: Record<string, number>;
+  /**
+   * The provider's own number, 0-1, on a score or choice answer. Never derived from the
+   * probabilities and never read by a handler; absent when the provider sent none.
+   */
+  readonly confidence?: number;
+  /**
+   * The selected option's label, choice rules only. The value is that option's probability and
+   * probabilities are keyed by option label.
+   */
+  readonly choice?: string;
+  readonly refused?: undefined;
+}
+
 /**
- * A reading that crossed its handle's threshold: the actionable output. The note is the rule
+ * A refused classification: the model was asked and gave no answer, so the question did not apply
+ * to the element. It has no value, so no handle reads it and no finding follows.
+ */
+export interface RefusedClassification extends ClassificationBase {
+  readonly refused: true;
+}
+
+/** One classification of a rule at one element; narrow on `refused` before reading `value`. */
+export type Classification = ValuedClassification | RefusedClassification;
+
+/** What a classifier returns for a question the model refused. */
+export interface Refusal {
+  readonly refused: true;
+  /** The answer cache served this reading: nothing was asked for it in this run. */
+  readonly cached?: true;
+}
+
+/**
+ * A classification that crossed its handle's threshold: the actionable output. The note is the rule
  * author's message attached at the fired handle tier (any handle form); absent = a bare finding -
  * classifier-adjacent rubric prose never reaches findings.
  */
@@ -171,14 +182,19 @@ export interface Finding {
   readonly input: string;
   readonly value: number;
   readonly severity: Severity;
-  /**
-   * The answer's certainty (jev's score answers; 1 = concentrated, 0 = torn between distant
-   * levels). Copied from the finding's measurement whenever the answer carried one; absent when the
-   * answer had none (noul answers, callback tiers).
-   */
-  readonly confidence?: number;
   /** The full distribution the value summarizes (one probability per criterion option). */
   readonly probabilities?: Record<string, number>;
+  /**
+   * The provider's own number, 0-1, on a score or choice answer. Never derived from the
+   * probabilities and never read by a handler; absent when the provider sent none.
+   */
+  readonly confidence?: number;
+  /** The selected option's label, choice rules only; value is that option's probability. */
+  readonly choice?: string;
+  /** The answer cache served this reading: nothing was asked for it in this run. */
+  readonly cached?: true;
+  /** The classification was too close to call and the rule's undecided tier fired. */
+  readonly undecided?: true;
   /**
    * The custom-tier callback's remediation instruction to the caller fixing the finding: severity
    * says whether, message says how. Absent for noul and score (threshold-derived) findings.
@@ -197,33 +213,39 @@ export interface Finding {
 }
 
 /**
- * The run's self-description of one rule that ran: its name, its criteria text, and the compiled
- * handle tiers (thresholds / score map, including any author message). NOT instructions - criteria
- * plus tiers suffice to read a finding; instructions stay provenance-of-the-config. handle is null
- * for a custom-tier callback rule (a code policy has no declarative tier form).
+ * The run's self-description of one rule that ran: its name, its instructions, its criteria text,
+ * and the compiled handle tiers (thresholds / score map, including any author message). handle is
+ * null for a custom-tier callback rule (a code policy has no declarative tier form).
  */
 export interface RuleDigest {
   readonly name: string;
+  readonly instructions?: string;
   /**
    * Null for a custom-tier callback rule: its policy is code, not text - the criteria live in the
    * config source, which is the provenance for these rules.
    */
-  readonly criteria: readonly string[] | { readonly true: string; readonly false: string } | null;
+  readonly criteria:
+    | readonly string[]
+    | { readonly true: string; readonly false: string }
+    | Readonly<Record<string, string>>
+    | null;
   readonly handle: import("./handlers.ts").HandlerData | null;
 }
 
-/** A reading that could not happen: acquisition or classification failed for one input. */
+/** A classification that could not happen: acquisition or classification failed for one input. */
 export interface ClassifyErrorInfo {
   readonly input: string;
   readonly code: string;
   readonly message: string;
+  /** The rule whose classification failed, when the error concerns one rule's answer. */
+  readonly rule?: string;
 }
 
 /** The jint machine report document. */
 export interface Report {
   readonly tool: "jint";
   readonly version: string;
-  readonly measurements: readonly Measurement[];
+  readonly classifications: readonly Classification[];
   readonly findings: readonly Finding[];
   readonly errors: readonly ClassifyErrorInfo[];
   readonly notes: readonly string[];

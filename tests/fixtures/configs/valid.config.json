@@ -1,6 +1,17 @@
 {
   "$schema": "../../../jint.schema.json",
   "input": "tests/fixtures/sample-dir",
-  "exclude": ["**/more.ts"],
-  "disable": ["will_comment_drift"]
+  "rules": {
+    "exclude": ["**/more.ts"],
+    "use": [
+      "is_comment_narration",
+      "is_comment_patching_readability",
+      "will_comment_drift",
+      "is_function_srp",
+      "is_cognitively_complex",
+      "will_error_lose_cause",
+      "is_greppable",
+      "has_filename_mismatch"
+    ]
+  }
 }

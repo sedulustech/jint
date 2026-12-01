@@ -1,23 +1,22 @@
 import { describe, test, jest, expect } from "bun:test";
-import { runCli } from "./helpers/cli.ts";
+import { runCli, NO_KEY_ENV } from "./helpers/cli.ts";
 import { rmScratchTree, scratchDir } from "./helpers/dir.ts";
 
 // every test here spawns CLI processes: the per-test timeout matches the spawn ceiling
 // (60s), so the framework clock cannot undercut a healthy run on a slow runner
 jest.setTimeout(60_000);
 
-// CONFIG_INVALID exits 2 through the real CLI (moved here from the sdk's load.test.ts when
-// @jint/sdk was split out: sdk unit tests must not spawn the cli).
+// CONFIG_INVALID exits 2 through the real CLI: sdk unit tests do not spawn the cli.
 describe("cli: config load errors exit 2", () => {
   test("loads jint.config.json from the current dir", async () => {
     const tmpDir = scratchDir("jint-config-test");
-    Bun.write(tmpDir + "/jint.config.json", JSON.stringify({ input: ".", exclude: [] }));
+    Bun.write(tmpDir + "/jint.config.json", JSON.stringify({ input: "." }));
 
     // Should exit 2 (CONFIG_INVALID) because key is empty: fail fast, nothing walked
     Bun.write(tmpDir + "/input.ts", "// content");
     const proc = await runCli(["run", "input.ts", "--json"], {
       cwd: tmpDir,
-      env: { TYPESAFE_API_KEY: "" },
+      env: NO_KEY_ENV,
     });
     expect(proc.code).toBe(2);
     rmScratchTree(tmpDir);
@@ -27,7 +26,7 @@ describe("cli: config load errors exit 2", () => {
     const tmpDir = scratchDir("jint-config-broken");
     Bun.write(tmpDir + "/jint.config.json", "{ broken: true }");
 
-    const proc = await runCli(["run", "--json"], { cwd: tmpDir, env: { TYPESAFE_API_KEY: "" } });
+    const proc = await runCli(["run", "--json"], { cwd: tmpDir, env: NO_KEY_ENV });
     expect(proc.code).toBe(2);
     rmScratchTree(tmpDir);
   });
@@ -38,15 +37,17 @@ describe("cli: --dry-run prints the rules that would run, without classifying", 
     const tmpDir = scratchDir("jint-dryrun");
     Bun.write(
       tmpDir + "/jint.config.json",
-      JSON.stringify({ rules: ["is_name_purposeful", "will_comment_drift"], exclude: [] }),
+      JSON.stringify({
+        rules: { exclude: [], use: ["is_function_srp", "will_comment_drift"] },
+      }),
     );
 
-    const proc = await runCli(["run", "--dry-run"], { cwd: tmpDir, env: { TYPESAFE_API_KEY: "" } });
+    const proc = await runCli(["run", "--dry-run"], { cwd: tmpDir, env: NO_KEY_ENV });
     expect(proc.code).toBe(0);
     expect(proc.stderr).toBe("");
     const err = proc.stdout;
     expect(err).toContain("jint: measuring with 2 rules");
-    expect(err).toContain("is_name_purposeful  [functions,classes,methods,types,bindings]");
+    expect(err).toContain("is_function_srp  [functions]");
     expect(err).toContain("will_comment_drift  [comments]");
     expect(err).toContain("asks: "); // full criteria prose, not just names
     expect(err).not.toContain("is_greppable"); // third rule never declared, never printed
@@ -62,18 +63,20 @@ describe("cli: --dry-run prints the rules that would run, without classifying", 
     const tmpDir = scratchDir("jint-dryrun-disable");
     Bun.write(
       tmpDir + "/jint.config.json",
-      JSON.stringify({ rules: ["is_name_purposeful", "will_comment_drift"], exclude: [] }),
+      JSON.stringify({
+        rules: { exclude: [], use: ["is_function_srp", "will_comment_drift"] },
+      }),
     );
 
-    const proc = await runCli(["run", "--dry-run", "--disable", "is_name_purposeful"], {
+    const proc = await runCli(["run", "--dry-run", "--disable", "is_function_srp"], {
       cwd: tmpDir,
-      env: { TYPESAFE_API_KEY: "" },
+      env: NO_KEY_ENV,
     });
     expect(proc.code).toBe(0);
     const err = proc.stdout;
     expect(err).toContain("jint: measuring with 1 rule");
     expect(err).toContain("will_comment_drift");
-    expect(err).not.toContain("is_name_purposeful");
+    expect(err).not.toContain("is_function_srp");
     rmScratchTree(tmpDir);
   });
 
@@ -81,17 +84,17 @@ describe("cli: --dry-run prints the rules that would run, without classifying", 
     const tmpDir = scratchDir("jint-dryrun-json");
     Bun.write(
       tmpDir + "/jint.config.json",
-      JSON.stringify({ rules: ["is_name_purposeful"], exclude: [] }),
+      JSON.stringify({ rules: { exclude: [], use: ["is_function_srp"] } }),
     );
 
     const proc = await runCli(["run", "--dry-run", "--json"], {
       cwd: tmpDir,
-      env: { TYPESAFE_API_KEY: "" },
+      env: NO_KEY_ENV,
     });
     expect(proc.code).toBe(0);
     // byte-clean stdout: exactly one JSON document (the declared rule set), banner on stderr
     const doc = JSON.parse(proc.stdout) as { rules: { name: string }[]; customRules: number };
-    expect(doc.rules.map((r) => r.name)).toEqual(["is_name_purposeful"]);
+    expect(doc.rules.map((r) => r.name)).toEqual(["is_function_srp"]);
     expect(proc.stderr).toContain("jint: measuring with 1 rule");
     expect(proc.stdout).not.toContain("jint:");
     rmScratchTree(tmpDir);
@@ -99,9 +102,9 @@ describe("cli: --dry-run prints the rules that would run, without classifying", 
 
   test("config resolving to zero rules: CONFIG_NO_RULES, exit 2", async () => {
     const tmpDir = scratchDir("jint-dryrun-empty");
-    Bun.write(tmpDir + "/jint.config.json", JSON.stringify({ rules: [], exclude: [] }));
+    Bun.write(tmpDir + "/jint.config.json", JSON.stringify({ rules: { exclude: [], use: [] } }));
 
-    const proc = await runCli(["run", "--dry-run"], { cwd: tmpDir, env: { TYPESAFE_API_KEY: "" } });
+    const proc = await runCli(["run", "--dry-run"], { cwd: tmpDir, env: NO_KEY_ENV });
     expect(proc.code).toBe(2);
     expect(proc.stderr).toContain("CONFIG_NO_RULES");
     rmScratchTree(tmpDir);

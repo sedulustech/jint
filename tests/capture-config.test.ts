@@ -8,6 +8,7 @@ import {
   loadConfig,
   type CapturedElement,
   type Classifier,
+  type CustomRule,
   type ResolvedConfig,
 } from "../packages/sdk/src/index.ts";
 import { runCli } from "./helpers/cli.ts";
@@ -40,7 +41,7 @@ function writeTree(dir: string): void {
 }
 
 // The probe rule: targets EVERY element lane jointly, so lint measures each element exactly once
-// and the preview's marks must equal the measurement set exactly.
+// and the preview's marks must equal the classification set exactly.
 const PROBE_RULE = {
   name: "probe_all",
   instructions: "probe",
@@ -50,7 +51,7 @@ const PROBE_RULE = {
 };
 
 const PROBE_CONFIG = JSON.stringify(
-  { input: "src", exclude: ["**/gen/**"], rules: [PROBE_RULE] },
+  { input: "src", rules: { exclude: ["**/gen/**"], use: [PROBE_RULE] } },
   null,
   2,
 );
@@ -71,7 +72,7 @@ const identity = (e: {
 
 /** The element identities a report measured (input carries the run-scoped uuid suffix). */
 const measuredIdentities = (report: Awaited<ReturnType<typeof collectReport>>) =>
-  report.measurements
+  report.classifications
     .filter((m) => m.element !== undefined)
     .map((m) =>
       identity({
@@ -119,13 +120,13 @@ describe("captureFor - the config scope, run parity (sdk surface)", () => {
       const elements = await captureFor(config)();
       // FILE-SET parity: capture walked exactly the files the run measured, under the config's
       // input and excludes (not the process cwd)
-      const measuredFiles = new Set(report.measurements.map((m) => m.input.split("#")[0]!));
+      const measuredFiles = new Set(report.classifications.map((m) => m.input.split("#")[0]!));
       expect(new Set(elements.map((e) => e.input))).toEqual(measuredFiles);
       expect(new Set(elements.map((e) => e.input))).toEqual(new Set(["a.ts", "b.py"]));
       // ELEMENT parity, subset direction: every element the run measured is in capture's output,
       // identity for identity (the reverse cannot be exact by design: a pair-frame comment - a
       // comment a definition owns - is measured THROUGH its definition, never as its own element,
-      // so capture lists one element the measurements fold into another)
+      // so capture lists one element the classifications fold into another)
       const identities = new Set(capturedIdentities(elements));
       for (const id of measuredIdentities(report)) expect(identities.has(id)).toBe(true);
       // the pair-frame case itself, pinned: a.ts's owned leading comment is captured, its
@@ -151,8 +152,8 @@ describe("captureFor - the config scope, run parity (sdk surface)", () => {
       const marked = await captureFor(config, { rule: "probe_all" })();
       const matched = marked.filter((e) => e.matches === true);
 
-      // count parity against the real run's measurements, then identity parity
-      expect(matched.length).toBe(report.measurements.length);
+      // count parity against the real run's classifications, then identity parity
+      expect(matched.length).toBe(report.classifications.length);
       expect(capturedIdentities(matched)).toEqual(measuredIdentities(report));
       // absent, never false: an unmarked element carries no matches key at all
       expect(marked.some((e) => e.matches === false)).toBe(false);
@@ -168,8 +169,8 @@ describe("captureFor - the config scope, run parity (sdk surface)", () => {
       join(dir, "jint.config.json"),
       JSON.stringify({
         input: "src",
-        exclude: ["**/gen/**"],
-        rules: [{ ...PROBE_RULE, include: ["**/*.ts"] }],
+
+        rules: { exclude: ["**/gen/**"], use: [{ ...PROBE_RULE, include: ["**/*.ts"] }] },
       }),
     );
     await withCwd(dir, async () => {
@@ -206,6 +207,21 @@ describe("captureFor - the config scope, run parity (sdk surface)", () => {
     });
   });
 
+  test("a capture parsed by workers gives the same elements, in the same order, as one parsed in-process", async () => {
+    const dir = join(ROOT_DIR, "workers");
+    rmScratchTree(dir);
+    writeTree(dir);
+    writeFileSync(join(dir, "jint.config.json"), PROBE_CONFIG);
+
+    await withCwd(dir, async () => {
+      const config = await loadConfig(join(dir, "jint.config.json"));
+      const inProcess = await captureFor(config, { walkWorkers: 1 })("src");
+      const pooled = await captureFor(config, { walkWorkers: 2 })("src");
+      expect(inProcess.length).toBeGreaterThan(0);
+      expect(pooled).toEqual(inProcess);
+    });
+  });
+
   test("unknown rule name is run's own --rule error, naming the valid set", async () => {
     const dir = join(ROOT_DIR, "unknown");
     rmScratchTree(dir);
@@ -224,8 +240,9 @@ describe("captureFor - the config scope, run parity (sdk surface)", () => {
       [
         "export default {",
         '  input: "src",',
-        '  exclude: ["**/gen/**"],',
-        "  rules: [{",
+        "  rules: {",
+        '    exclude: ["**/gen/**"],',
+        "    use: [{",
         '    name: "pick_functions",',
         '    target: "functions",',
         "    classify: (self) => ({",
@@ -234,7 +251,7 @@ describe("captureFor - the config scope, run parity (sdk surface)", () => {
         "      state: { src: self.source },",
         "    }),",
         "    handle: () => [],",
-        "  }],",
+        "  }] },",
         "};",
         "",
       ].join("\n"),
@@ -277,8 +294,8 @@ describe("jint capture - the config scope through the spawned binary", () => {
       join(dir, "jint.config.json"),
       JSON.stringify({
         input: "src",
-        exclude: ["**/gen/**"],
-        rules: [{ ...PROBE_RULE, include: ["**/*.ts"] }],
+
+        rules: { exclude: ["**/gen/**"], use: [{ ...PROBE_RULE, include: ["**/*.ts"] }] },
       }),
     );
     const lines = await runCli(["capture", "--rule", "probe_all"], { cwd: dir });
@@ -323,7 +340,7 @@ describe("jint capture - the config scope through the spawned binary", () => {
     writeFileSync(join(dir, "sub", "deep", "gone.ts"), "function gone() {}\n");
     writeFileSync(
       join(dir, "jint.config.json"),
-      JSON.stringify({ exclude: ["sub/deep/**"], rules: [PROBE_RULE] }),
+      JSON.stringify({ rules: { exclude: ["sub/deep/**"], use: [PROBE_RULE] } }),
     );
     const r = await runCli(["capture", "sub"], { cwd: dir });
     expect(r.code).toBe(0);
@@ -385,5 +402,44 @@ describe("jint capture - the config scope through the spawned binary", () => {
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("keep");
     expect(r.stdout).not.toContain("fx");
+  });
+
+  test("an explicit file no grammar claims is reported as skipped, not a failure (run measures it whole)", async () => {
+    const dir = join(ROOT_DIR, "cli-prose");
+    rmScratchTree(dir);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "notes.txt"), "Plain prose.\n");
+    const r = await runCli(["capture", "notes.txt"], { cwd: dir });
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain("not parsed (no grammar): .txt");
+    expect(r.stderr).not.toContain("MISSING_GRAMMAR 0");
+    const json = await runCli(["capture", "notes.txt", "--json"], { cwd: dir });
+    expect(JSON.parse(json.stdout).elements).toEqual([]);
+  });
+});
+
+describe("capture walks the population lint walks", () => {
+  test("a custom rule's include widens the capture population beyond the config include", async () => {
+    const dir = join(ROOT_DIR, "custom-include");
+    rmScratchTree(dir);
+    writeTree(dir);
+    const customRule: CustomRule = {
+      name: "docs_only",
+      target: ["definitions", "comments", "loose-comments", "imports"],
+      include: ["other/**"],
+      classify: () => ({ instructions: "x", criteria: { true: "t", false: "f" } }),
+      handle: { warn: { greater_than: 0.9 } },
+    } as unknown as CustomRule;
+    const config: ResolvedConfig = {
+      rules: [],
+      customRules: [customRule],
+      include: ["src/**"],
+      exclude: [],
+    };
+    const elements = await captureFor(config)(dir);
+    const inputs = new Set(elements.map((e) => e.input));
+    // other/doc.md is outside the config include; the custom rule's include claims it, as in a run
+    expect(inputs.has("other/doc.md")).toBe(true);
+    expect(inputs.has("src/a.ts")).toBe(true);
   });
 });

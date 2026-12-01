@@ -1,14 +1,14 @@
 import { describe, test, jest, expect, afterAll } from "bun:test";
-import { runCli } from "./helpers/cli.ts";
+import { runCli, mockDecisionsEnv } from "./helpers/cli.ts";
 import { expectContract } from "./helpers/contract.ts";
-import { startMockJev } from "./helpers/mock-jev.ts";
+import { startMockDecisions } from "./helpers/mock-provider.ts";
 
 // every test here spawns CLI processes: the per-test timeout matches the spawn ceiling
 // (60s), so the framework clock cannot undercut a healthy run on a slow runner
 jest.setTimeout(60_000);
 
 // Piped-stdin units: the kind is DECLARED by a noun — the str noun carries one str unit, the
-// paths noun a path list. The jev adapter is pointed at a local mock of POST /v1/systemone so the
+// paths noun a path list. The provider adapter is pointed at a local mock of POST /v1/decisions so the
 // runs classify for real.
 
 const SNIPPET = [
@@ -17,30 +17,27 @@ const SNIPPET = [
   "}",
 ].join("\n");
 
-/** The shared mock of the vendor wire; requests[] pins the exact request bytes per test. */
-const jev = startMockJev();
+/** The shared mock of the Decisions API; requests[] pins the exact request bytes per test. */
+const provider = startMockDecisions();
 
-const MOCK_ENV = {
-  TYPESAFE_API_KEY: "test-key",
-  TYPESAFE_BASE_URL: jev.baseUrl,
-};
+const MOCK_ENV = mockDecisionsEnv(provider.baseUrl);
 
 async function runWithStdin(
   stdin: string,
   args: string[],
   env: Record<string, string> = {},
 ): Promise<{ code: number; stdout: string; stderr: string }> {
-  // Async spawn: the mock jev server lives in THIS process — a synchronous wait would block
+  // Async spawn: the mock provider server lives in THIS process — a synchronous wait would block
   // its event loop and the child would hang waiting for answers.
   return runCli(args, { env: { ...MOCK_ENV, ...env }, stdin });
 }
 
-afterAll(() => jev.stop());
+afterAll(() => provider.stop());
 
 /** Rules-only-or-input probe config in a temp dir; returns the path. */
 async function writeProbeConfig(config: Record<string, unknown>): Promise<string> {
   const path = `/tmp/jint-probe-config-${Date.now()}-${Math.random().toString(36).slice(2)}.json`;
-  await Bun.write(path, JSON.stringify(config));
+  await Bun.write(path, JSON.stringify({ rules: { use: ["is_greppable"] }, ...config }));
   return path;
 }
 
@@ -64,14 +61,20 @@ describe("cli: the declared path-list read (jint paths -) fails loud, with named
   });
 
   test("an EMPTY list is LIST_EMPTY, exit 2 — distinguishable from an unreadable one", async () => {
-    const proc = await runCli(["run", "paths", "-"], { stdin: "" });
+    const proc = await runCli(["run", "paths", "-"], {
+      stdin: "",
+      env: mockDecisionsEnv("http://127.0.0.1:1"),
+    });
     expect(proc.code).toBe(2);
     expect(proc.stderr).toContain("LIST_EMPTY");
     expect(proc.stderr).toContain("empty list");
   });
 
   test("an entry that would need interpreting is LIST_ENTRY_INVALID, exit 2", async () => {
-    const proc = await runCli(["run", "paths", "-"], { stdin: "src/\n" });
+    const proc = await runCli(["run", "paths", "-"], {
+      stdin: "src/\n",
+      env: mockDecisionsEnv("http://127.0.0.1:1"),
+    });
     expect(proc.code).toBe(2);
     expect(proc.stderr).toContain("LIST_ENTRY_INVALID");
     expect(proc.stderr).toContain("a list names files");
@@ -79,16 +82,23 @@ describe("cli: the declared path-list read (jint paths -) fails loud, with named
 });
 
 describe("cli: piped stdin str unit", async () => {
-  test("snippet | jint --json: parses, measurements present", async () => {
-    const r = await runWithStdin(SNIPPET, ["run", "str", "-", "--json"]);
+  test("snippet | jint --json: parses, classifications present", async () => {
+    const r = await runWithStdin(SNIPPET, [
+      "run",
+      "str",
+      "-",
+      "--json",
+      "--rule",
+      "will_comment_drift",
+    ]);
     expect([0, 1]).toContain(r.code); // findings decide; the run itself classified
     const report = JSON.parse(r.stdout);
-    expect(report.measurements.length).toBeGreaterThan(0);
-    expect(report.measurements[0]!.input).toBe("str:stdin");
+    expect(report.classifications.length).toBeGreaterThan(0);
+    expect(report.classifications[0]!.input).toBe("str:stdin");
   });
 
   test("an element-target rule still judges the str unit whole: no grammar, no elements", async () => {
-    const before = jev.requests.length;
+    const before = provider.requests.length;
     const r = await runWithStdin(SNIPPET, [
       "run",
       "--json",
@@ -102,19 +112,23 @@ describe("cli: piped stdin str unit", async () => {
     expect(r.code).toBeLessThan(2);
     const report = JSON.parse(r.stdout);
     // the str unit is its own inventory: the rule's target cannot route it into parsing
-    expect(report.measurements.length).toBeGreaterThan(0);
+    expect(report.classifications.length).toBeGreaterThan(0);
     expect(
-      report.measurements.every((m: { element?: { kind?: string } }) => m.element?.kind === "file"),
+      report.classifications.every(
+        (m: { element?: { kind?: string } }) => m.element?.kind === "file",
+      ),
     ).toBe(true);
-    expect(report.measurements.every((m: { input: string }) => m.input === "str:stdin")).toBe(true);
-    // no grammar ever requested: every wire call carries the whole snippet as state.content,
+    expect(report.classifications.every((m: { input: string }) => m.input === "str:stdin")).toBe(
+      true,
+    );
+    // no grammar ever requested: every request body carries the whole snippet as state.content,
     // never an element state ({path, source})
-    const seen = jev.requests.slice(before);
+    const seen = provider.requests.slice(before);
     expect(seen.length).toBeGreaterThan(0);
-    for (const wire of seen) {
-      expect(wire.state.content).toBe(SNIPPET);
-      expect(wire.state.source).toBeUndefined();
-      expect(String(wire.state.path)).toBe("str:stdin");
+    for (const body of seen) {
+      expect(body.state.content).toBe(SNIPPET);
+      expect(body.state.source).toBeUndefined();
+      expect(body.state.path).toBeUndefined(); // no rule here includes the path
     }
   });
 
@@ -142,7 +156,7 @@ describe("cli: piped stdin str unit", async () => {
     ]);
     expect(r.code).toBeLessThan(2);
     const report = JSON.parse(r.stdout);
-    const inputs = report.measurements.map((m: { input: string }) => m.input);
+    const inputs = report.classifications.map((m: { input: string }) => m.input);
     expect(inputs.length).toBeGreaterThan(0);
     expect(inputs.every((i: string) => i.startsWith("tests/fixtures/sample-file.ts"))).toBe(true);
   });
@@ -160,7 +174,7 @@ describe("cli: piped stdin str unit", async () => {
     ]); // a positional path overrides config.input
     expect(r.code).toBeLessThan(2);
     const report = JSON.parse(r.stdout);
-    const inputs = report.measurements.map((m: { input: string }) => m.input);
+    const inputs = report.classifications.map((m: { input: string }) => m.input);
     expect(inputs.length).toBeGreaterThan(0);
     expect(inputs.every((i: string) => i.startsWith("tests/fixtures/sample-dir/good.ts"))).toBe(
       true,
@@ -181,7 +195,7 @@ describe("cli: piped stdin str unit", async () => {
     ]);
     expect(r.code).toBeLessThan(2); // classified whole; nothing failed to map
     const report = JSON.parse(r.stdout);
-    const inputs = report.measurements.map((m: { input: string }) => m.input);
+    const inputs = report.classifications.map((m: { input: string }) => m.input);
     expect(inputs).toEqual(["str:stdin"]); // the stdin str unit, not the config file
   });
 
@@ -193,11 +207,12 @@ describe("cli: piped stdin str unit", async () => {
       "--json",
       "--rule",
       "is_greppable",
+      "--unscoped",
     ]);
-    expect(r.code).toBe(0); // the mock jev classifies the listed file cleanly
+    expect(r.code).toBe(0); // the mock provider classifies the listed file cleanly
     const report = JSON.parse(r.stdout);
     const allInputs = [
-      ...report.measurements.map((m: { input: string }) => m.input),
+      ...report.classifications.map((m: { input: string }) => m.input),
       ...report.errors.map((e: { input: string }) => e.input),
     ];
     // the list selected the subject; stdin was NOT treated as a str snippet named str:stdin
@@ -236,8 +251,8 @@ describe("cli: piped stdin str unit", async () => {
     });
   });
 
-  test("the wire carries the real stdin content, path str:stdin, and the compiled question", async () => {
-    const before = jev.requests.length;
+  test("the request body carries the real stdin content and the question, and no path", async () => {
+    const before = provider.requests.length;
     const r = await runWithStdin(SNIPPET, [
       "run",
       "str",
@@ -249,71 +264,75 @@ describe("cli: piped stdin str unit", async () => {
       "typescript",
     ]);
     expect(r.code).toBeLessThan(2);
-    const seen = jev.requests.slice(before);
+    const seen = provider.requests.slice(before);
     expect(seen.length).toBeGreaterThan(0);
-    const wire = seen[seen.length - 1]!;
-    const state = wire.state;
+    const body = seen[seen.length - 1]!;
+    const state = body.state;
     expect(state.content).toBe(SNIPPET); // the state is the content, never the arg string
-    expect(state.path).toBe("str:stdin");
-    const questions = wire.questions;
-    const names = Object.keys(questions);
-    expect(names.some((n) => n.startsWith("is_greppable"))).toBe(true);
-    expect(questions[names[0]!]!.criteria).toBeDefined(); // compiled, not raw spec
+    expect(state.path).toBeUndefined(); // is_greppable does not include the path
+    expect(body.questions).toHaveLength(1);
+    expect(body.questions[0]).toMatchObject({ type: "predicate", name: "q0" });
   });
 
   test("no --language: the str unit classifies whole, zero errors, clean exit", async () => {
-    // is_greppable alone: one file-stage measurement, mock 0.8 is clean under its high-good
-    // handle (warn 0.75 / error 0.6); the old grammar race would add a WALK_FAILED and exit 4
+    // is_greppable alone: one file-stage classification, mock 0.8 is clean under its high-good
+    // handle (warn 0.75 / error 0.6); a WALK_FAILED would exit 3
     const r = await runWithStdin(SNIPPET, ["run", "str", "-", "--json", "--rule", "is_greppable"]);
     const report = JSON.parse(r.stdout);
-    expect(report.measurements.length).toBeGreaterThan(0); // it classified
+    expect(report.classifications.length).toBeGreaterThan(0); // it classified
     expect(
-      report.measurements.every((m: { element?: { kind?: string } }) => m.element?.kind === "file"),
+      report.classifications.every(
+        (m: { element?: { kind?: string } }) => m.element?.kind === "file",
+      ),
     ).toBe(true);
-    expect(report.measurements.every((m: { input: string }) => m.input === "str:stdin")).toBe(true);
+    expect(report.classifications.every((m: { input: string }) => m.input === "str:stdin")).toBe(
+      true,
+    );
     expect(report.errors).toEqual([]); // the WALK_FAILED + --language remedy never fires for str
     expect(r.stderr).not.toContain("WALK_FAILED");
     expect(r.code).toBe(0);
   });
 
   test("str - with a files-target config rule measures deterministically (20/20 spawns)", async () => {
-    // regression pin: a files-target config rule used to route the str unit through grammar
-    // mapping and WALK_FAILED it (exit 4) — the rule's target conflated with the input kind.
-    // The outcome also raced per run; 20 identical spawns must now all measure the piped text.
+    // a files-target config rule must not route the str unit through grammar mapping (that is
+    // WALK_FAILED, exit 3): the rule's target is not the input kind. 20 identical spawns must all
+    // measure the piped text.
     const configPath = await writeProbeConfig({
-      rules: [
-        {
-          name: "is_noul_documented",
-          instructions: "Does the unit document the noul value?",
-          criteria: { true: "documents a noul value", false: "it does not" },
-          target: "files",
-          handle: { warn: { greater_than: 0.5 }, error: { greater_than: 0.7 } },
-        },
-      ],
-      exclude: [],
+      rules: {
+        exclude: [],
+        use: [
+          {
+            name: "is_noul_documented",
+            instructions: "Does the unit document the noul value?",
+            criteria: { true: "documents a noul value", false: "it does not" },
+            target: "files",
+            handle: { warn: { greater_than: 0.5 }, error: { greater_than: 0.7 } },
+          },
+        ],
+      },
     });
-    const before = jev.requests.length;
+    const before = provider.requests.length;
     const MSG = "- **noul** - the number the model returns per question";
     const runs = await Promise.all(
       Array.from({ length: 20 }, () =>
         runWithStdin(MSG, ["run", "str", "-", "--config", configPath, "--json"]),
       ),
-    ); // concurrent: 20 identical spawns must ALL measure; order on the wire is irrelevant
+    ); // concurrent: 20 identical spawns must ALL measure; order of the requests is irrelevant
     for (const r of runs) {
       expect(r.code).toBeLessThan(2);
       const report = JSON.parse(r.stdout);
       expect(report.errors).toEqual([]);
-      expect(report.measurements).toHaveLength(1);
-      expect(report.measurements[0]!.input).toBe("str:stdin");
-      expect(report.measurements[0]!.rule).toBe("is_noul_documented");
+      expect(report.classifications).toHaveLength(1);
+      expect(report.classifications[0]!.input).toBe("str:stdin");
+      expect(report.classifications[0]!.rule).toBe("is_noul_documented");
     }
     // one whole-unit call per spawn, each carrying the exact piped text as the state
-    const seen = jev.requests.slice(before);
+    const seen = provider.requests.slice(before);
     expect(seen).toHaveLength(20);
-    for (const wire of seen) {
-      expect(wire.state.content).toBe("- **noul** - the number the model returns per question");
-      expect(wire.state.path).toBe("str:stdin");
-      expect(Object.keys(wire.questions)[0]).toContain("is_noul_documented");
+    for (const body of seen) {
+      expect(body.state.content).toBe("- **noul** - the number the model returns per question");
+      expect(body.state.path).toBeUndefined(); // the rule does not include the path
+      expect(String(body.questions[0]!.instructions)).toContain("document the noul value");
     }
   });
 
@@ -328,7 +347,7 @@ describe("cli: piped stdin str unit", async () => {
     ); // report/manifest.json are the run's own metadata, not captures
     expect(captures.length).toBeGreaterThan(0);
     const capture = JSON.parse(await Bun.file(`${dumpDir}/${captures[0]}`).text());
-    expect((capture.request.state as Record<string, unknown>).content).toBe(SNIPPET);
+    expect(capture.request.input[0].content[0].data.content).toBe(SNIPPET);
     expect(r.stderr).toContain("requests ->");
     expect(r.stderr).toContain(dumpDir);
   });

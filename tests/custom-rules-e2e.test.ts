@@ -1,12 +1,12 @@
 import { describe, test, expect, afterAll } from "bun:test";
 import { mkdirSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
-import { runCli } from "./helpers/cli.ts";
+import { runCli, mockDecisionsEnv } from "./helpers/cli.ts";
 import { expectContract } from "./helpers/contract.ts";
 import { rmScratchTree, scratchDir } from "./helpers/dir.ts";
-import { startMockJev } from "./helpers/mock-jev.ts";
+import { startMockDecisions } from "./helpers/mock-provider.ts";
 
 // custom-rule end-to-end: an INLINE callback rule in a TS config (jint.config.ts), loaded through
-// the jint:sdk virtual module, classified over the mock jev wire. Contract claims only (report shape, spans, dumps,
+// the jint:sdk virtual module, classified over the mock provider. Contract claims only (report shape, spans, dumps,
 // fatal-vs-streamed error boundaries) — see src/core/rules/custom/*.test.ts for the unit level.
 
 const DIR = scratchDir("jint-custom-e2e");
@@ -29,16 +29,16 @@ const GOOD_CONFIG = `
 import { defineConfig } from "jint:sdk";
 export default defineConfig({
   input: "fixture.ts",
-  rules: [{
+  rules: { use: [{
     name: "will_ts_rule_fire",
     target: "comments",
-    classify: (self, ctx) => ({
+    classify: (target) => ({
       instructions: "Judge the comment.",
       criteria: { true: "t", false: "f" },
-      state: { comment: self.source, targets: ctx.targets.length, composed: { free: true } },
+      state: { comment: target.source, file: target.file.path, composed: { free: true } },
     }),
     handle: { warn: { greater_than: 0.5 }, error: { greater_than: 0.9 } },
-  }],
+  }] },
 });
 `;
 
@@ -46,7 +46,7 @@ const POLICY_CONFIG = `
 import { defineConfig } from "jint:sdk";
 export default defineConfig({
   input: "fixture.ts",
-  rules: [{
+  rules: { use: [{
     name: "will_policy_decide",
     target: "comments",
     classify: (self) => ({
@@ -73,7 +73,7 @@ export default defineConfig({
             " target)",
         };
       }),
-  }],
+  }] },
 });
 `;
 
@@ -81,12 +81,12 @@ const BAD_SPEC_CONFIG = `
 import { defineConfig } from "jint:sdk";
 export default defineConfig({
   input: "fixture.ts",
-  rules: [{
+  rules: { use: [{
     name: "will_break_contract",
     target: "comments",
     classify: () => ({ instructions: "i", criteria: { true: "t" }, state: {} }),
     handle: { warn: { greater_than: 0.5 }, error: { greater_than: 0.9 } },
-  }],
+  }] },
 });
 `;
 
@@ -99,10 +99,10 @@ function setup(name: string, configSource: string): string {
   return dir;
 }
 
-const jev = startMockJev();
-const MOCK_ENV = { TYPESAFE_API_KEY: "test-key", TYPESAFE_BASE_URL: jev.baseUrl };
+const provider = startMockDecisions();
+const MOCK_ENV = mockDecisionsEnv(provider.baseUrl);
 afterAll(() => {
-  jev.stop();
+  provider.stop();
   rmScratchTree(DIR);
 });
 
@@ -118,11 +118,11 @@ describe("cli: custom rules end-to-end", () => {
     const dir = setup("happy", GOOD_CONFIG);
     const r = await runIn(dir);
     const report = expectContract(r, { exit: 0, stdout: "json" }); // 0.8 warns (warn_at 0.5), never errors
-    const measurement = report.measurements.find(
+    const classification = report.classifications.find(
       (m: Record<string, unknown>) => m.rule === "will_ts_rule_fire",
     );
-    expect(measurement).toBeDefined();
-    expect(measurement?.element?.kind).toBe("function");
+    expect(classification).toBeDefined();
+    expect(classification?.element?.kind).toBe("function");
     const finding = report.findings.find(
       (f: Record<string, unknown>) => f.rule === "will_ts_rule_fire",
     );
@@ -170,7 +170,7 @@ describe("cli: custom rules end-to-end", () => {
     );
   });
 
-  test("wire dumps cover TS-rule calls exactly like JSON-tier calls", async () => {
+  test("recorded requests cover TS-rule calls exactly like JSON-tier calls", async () => {
     const dir = setup("dumps", GOOD_CONFIG);
     const dumps = DIR + "/dump-captures";
     const r = await runIn(dir, { JINT_RUNS_DIR: dumps });
@@ -184,37 +184,37 @@ describe("cli: custom rules end-to-end", () => {
     // Exact contract: this fixture run makes exactly ONE classifier call - the comments pair
     // frame (alpha alone; the owned comment element never matches separately).
     expect(files).toHaveLength(1);
-    // The TS state is a free composition (no "source" key), so the tap kinds it "files-state".
-    for (const file of files) expect(file).toMatch(/-files-state\.json$/);
+    // The TS state is a free composition (no "source" key), so the record carries the judged
+    // element's address, not one read from the state.
+    for (const file of files) expect(file).toMatch(/-elements-fixture\.ts\.json$/);
     const captures = files.map((f) => JSON.parse(readFileSync(f, "utf8")));
-    // The composed state reached the wire verbatim (the frame sees the resolved count of 1).
+    const stateOf = (c: any) => c.request.input[0].content[0].data;
+    // The composed state reached the request body verbatim.
     for (const capture of captures) {
-      expect(capture.request.state.targets).toBe(1);
-      expect(capture.request.state.composed).toEqual({ free: true });
+      expect(stateOf(capture).file).toBe("fixture.ts");
+      expect(stateOf(capture).composed).toEqual({ free: true });
     }
-    const sources = captures.map((c) => c.request.state.comment).sort();
+    const sources = captures.map((c) => stateOf(c).comment).sort();
     expect(sources).toEqual(["export function alpha() {\n  return 1;\n}"]);
-    expect(captures[0]!.request.questions["will_ts_rule_fire"].instructions).toContain(
-      "Judge the comment.",
-    );
+    expect(captures[0]!.request.questions[0].instructions).toContain("Judge the comment.");
   });
 
   test("a TS config that fails at load is fatal: exit 2, the file is named", async () => {
     const dir = setup("loadfail", 'throw new Error("boom");');
-    const r = await runIn(dir);
+    const r = await runIn(dir, { MOCK_PROVIDER_URL: undefined });
     expectContract(r, { exit: 2, stderr: [/jint\.config\.ts/, "boom"] });
   });
 
   test("an import-gate rejection is fatal at e2e too: exit 2, the specifier is named", async () => {
     const dir = setup("gatefail", 'import kleur from "kleur";\nexport default {};');
-    const r = await runIn(dir);
+    const r = await runIn(dir, { MOCK_PROVIDER_URL: undefined });
     expectContract(r, { exit: 2, stderr: [/kleur/, /only "jint:\*"/] });
   });
 
   test("a mid-run contract violation streams as RULE_FAILED: per-unit, run continues", async () => {
     const dir = setup("badspec", BAD_SPEC_CONFIG);
     const r = await runIn(dir);
-    const report = expectContract(r, { exit: 4, stdout: "json" });
+    const report = expectContract(r, { exit: 3, stdout: "json" });
     // comments resolves the frame alone, and its failing call streams its own RULE_FAILED
     expect(report.errors).toHaveLength(1);
     expect(report.errors[0]?.code).toBe("RULE_FAILED");
@@ -226,23 +226,23 @@ describe("cli: custom rules end-to-end", () => {
     const dir = setup(
       "duptier",
       [
-        'import { is_name_purposeful } from "jint:defaults";',
+        'import { is_greppable } from "jint:rules/naming";',
         'import { defineConfig } from "jint:sdk";',
         "export default defineConfig({",
         '  input: "fixture.ts",',
-        "  rules: [",
-        "    is_name_purposeful,",
+        "  rules: { use: [",
+        "    is_greppable,",
         "    {",
-        '      name: "is_name_purposeful",',
+        '      name: "is_greppable",',
         '      target: "comments",',
         '      classify: () => ({ instructions: "i", criteria: { true: "t", false: "f" }, state: {} }),',
         "      handle: { warn: { greater_than: 0.5 } },",
         "    },",
-        "  ],",
+        "  ] },",
         "});",
       ].join("\n"),
     );
     const r = await runIn(dir);
-    expectContract(r, { exit: 2, stderr: [/is_name_purposeful/, /duplicate rule name/] });
+    expectContract(r, { exit: 2, stderr: [/is_greppable/, /duplicate rule name/] });
   });
 });

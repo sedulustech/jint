@@ -1,9 +1,10 @@
 import { describe, expect, jest, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { capture } from "../packages/sdk/src/index.ts";
 import { runCli, CLI_SRC as CLI } from "./helpers/cli.ts";
 import { scratchDir } from "./helpers/dir.ts";
+import { LATER_RUN_ID, SEED_RUN_ID } from "./helpers/ui-serve.ts";
 
 // The verb surface e2e: the spawned binary's capture and serve, and the flagship verb-resolution
 // contract (a missing or unknown first positional is a loud usage error naming the fix). capture is
@@ -28,7 +29,7 @@ describe("cli verbs e2e — resolution: the first positional IS the command", ()
     expect(r.code).toBe(2);
     expect(r.stderr).toContain("a verb is required");
     expect(r.stderr).toContain("jint run");
-    expect(r.stderr).toContain("jint serve");
+    expect(r.stderr).toContain("jint ui serve");
     expect(r.stderr).toContain("jint capture <path>");
   });
 
@@ -97,9 +98,9 @@ describe("cli verbs e2e — capture through the spawned binary", () => {
   test("capture over a dir holding an unclaimable file: exit 0, elements on stdout, one note on stderr", async () => {
     const dir = scratchDir("jint-capture-sweep");
     writeFileSync(join(dir, "one.ts"), "function one() {}\n");
-    writeFileSync(join(dir, "data.json"), '{"a":1}\n');
+    writeFileSync(join(dir, "data.ini"), "a = 1\n");
     // cwd INSIDE the scratch dir: capture loads the config scope now, and the repo root's own
-    // config (include: **/*.ts) would filter the .json out before the walk - the sweep note this
+    // config (defaults.include: **/*.ts) would filter the .ini out before the walk - the sweep note this
     // test pins only fires where no config scoping removes the stray first
     const r = await runCli(["capture", dir], { cwd: dir, timeout: 60_000 });
     // the strays never kill the run: the claimed file's elements are the payload (exit 0)
@@ -112,7 +113,7 @@ describe("cli verbs e2e — capture through the spawned binary", () => {
     // counted there): two notes, one per concern - coverage vocabulary, file accounting.
     expect(r.stderr).toBe(
       "jint: note: input: 1 of 2 files (skipped: MISSING_GRAMMAR 1)\n" +
-        "jint: note: not parsed (no grammar): .json\n",
+        "jint: note: not parsed (no grammar): .ini\n",
     );
   });
 
@@ -144,7 +145,7 @@ describe("cli verbs e2e — capture through the spawned binary", () => {
 describe("cli verbs e2e — serve: the store's UI, held", () => {
   // a seeded store (one request-bearing run dir) and a scratch UI dist: serve needs both
   const store = scratchDir("jint-serve-store");
-  const seeded = join(store, "1700000000001-seed");
+  const seeded = join(store, SEED_RUN_ID);
   mkdirSync(seeded, { recursive: true });
   writeFileSync(join(seeded, "1700000000001-files.json"), "{}");
   const dist = scratchDir("jint-serve-dist");
@@ -153,7 +154,7 @@ describe("cli verbs e2e — serve: the store's UI, held", () => {
 
   test("no runs in the store: loud exit 2 naming the store", async () => {
     const empty = scratchDir("jint-serve-empty");
-    const r = await runCli(["serve"], {
+    const r = await runCli(["ui", "serve"], {
       env: { ...SERVE_ENV, JINT_RUNS_DIR: empty },
       timeout: 60_000,
     });
@@ -163,14 +164,42 @@ describe("cli verbs e2e — serve: the store's UI, held", () => {
     expect(r.stdout).toBe("");
   });
 
+  test("show lists the newest runs first, as many as --last asks", async () => {
+    mkdirSync(join(store, LATER_RUN_ID), { recursive: true });
+    writeFileSync(join(store, LATER_RUN_ID, "1700000000002-files.json"), "{}");
+    const r = await runCli(["ui", "show", "--last", "1"], { env: SERVE_ENV, timeout: 60_000 });
+    expect(r.code).toBe(0);
+    expect(r.stdout.trim().split("\n")).toHaveLength(1);
+    expect(r.stdout).toStartWith(`${LATER_RUN_ID}  `);
+    // no server holds this store: the run still lists, and stderr says how to open it
+    expect(r.stderr).toContain("jint ui serve opens it");
+    const json = await runCli(["ui", "show", "--json"], { env: SERVE_ENV, timeout: 60_000 });
+    expect(json.code).toBe(0);
+    const runs = JSON.parse(json.stdout) as { id: string }[];
+    expect(runs.map((run) => run.id)).toEqual([LATER_RUN_ID, SEED_RUN_ID]);
+  });
+
+  test("show: an empty store or a --last below 1 is exit 2", async () => {
+    const empty = scratchDir("jint-show-empty");
+    const none = await runCli(["ui", "show"], {
+      env: { ...SERVE_ENV, JINT_RUNS_DIR: empty },
+      timeout: 60_000,
+    });
+    expect(none.code).toBe(2);
+    expect(none.stderr).toContain(`no runs in the store (${empty})`);
+    const zero = await runCli(["ui", "show", "--last", "0"], { env: SERVE_ENV, timeout: 60_000 });
+    expect(zero.code).toBe(2);
+    expect(zero.stderr).toContain("--last must be a whole number of 1 or more");
+  });
+
   test("any argument is a usage error: serve takes none", async () => {
-    const r = await runCli(["serve", "1700000000001"], { env: SERVE_ENV, timeout: 60_000 });
+    const r = await runCli(["ui", "serve", "1700000000001"], { env: SERVE_ENV, timeout: 60_000 });
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain("serve takes no arguments");
+    expect(r.stderr).toContain("jint ui takes: serve");
   });
 
   test("no-hold gate: the url line on stderr, exit 0, no deep link", async () => {
-    const r = await runCli(["serve"], {
+    const r = await runCli(["ui", "serve"], {
       env: { ...SERVE_ENV, JINT_UI_NO_HOLD: "1" },
       timeout: 60_000,
     });
@@ -184,7 +213,7 @@ describe("cli verbs e2e — serve: the store's UI, held", () => {
   // then SIGINT and require exit 0 (the hold is just the viewer leaving). Import-side spawn
   // because runCli drains both pipes to EOF, which never comes while the server holds.
   test("held serve: the printed url serves the store's runs; SIGINT exits 0", async () => {
-    const proc = Bun.spawn(["bun", CLI, "serve"], {
+    const proc = Bun.spawn(["bun", CLI, "ui", "serve"], {
       cwd: join(import.meta.dir, ".."),
       stdout: "ignore",
       stderr: "pipe",
@@ -213,11 +242,106 @@ describe("cli verbs e2e — serve: the store's UI, held", () => {
       const api = (await (await fetch(new URL("/api/runs", url))).json()) as {
         runs: { id: string }[];
       };
-      expect(api.runs.map((run) => run.id)).toContain("1700000000001-seed");
+      expect(api.runs.map((run) => run.id)).toContain(SEED_RUN_ID);
       proc.kill("SIGINT");
       expect(await proc.exited).toBe(0);
     } finally {
       proc.kill();
     }
+  });
+});
+
+describe("cli verbs e2e - skills export", () => {
+  test("writes every skill under the path and names each file on stdout", async () => {
+    const dir = scratchDir("skills-export");
+    try {
+      const r = await runCli(["skills", "export", dir]);
+      expect(r.code).toBe(0);
+      for (const file of [
+        "writing-rules/SKILL.md",
+        "following-rule-results/SKILL.md",
+        "propose-rules/SKILL.md",
+      ]) {
+        expect(existsSync(join(dir, file))).toBe(true);
+        expect(r.stdout).toContain(join(dir, file));
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a missing path or another action is a usage error naming the form", async () => {
+    for (const args of [["skills"], ["skills", "export"], ["skills", "import", "x"]]) {
+      const r = await runCli(args);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("jint skills takes: export <path>");
+    }
+  });
+});
+
+describe("cli verbs e2e - a grammar dir that extends the embedded queries", () => {
+  const dir = scratchDir("extends-grammars");
+  const source = join(dir, "main.py");
+  const run = (queries: string) => {
+    mkdirSync(join(dir, "python"), { recursive: true });
+    writeFileSync(join(dir, "python", "extensions.json"), '[".py"]');
+    writeFileSync(join(dir, "python", "queries.scm"), queries);
+    writeFileSync(
+      source,
+      "import sys\n\ndef helper(x):\n    return x\n\nfor line in sys.stdin:\n    helper(line)\n",
+    );
+    return runCli(["capture", source], { env: { JINT_GRAMMAR_DIR: dir } });
+  };
+
+  test("an extension adds a capture and keeps the grammar's own", async () => {
+    const r = await run(
+      '; extends\n(module (for_statement) @statement_group (#set! "capture.statement_group.definition" "true")) ; @priority\n',
+    );
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("python function");
+    expect(r.stdout).toContain("python import");
+    expect(r.stdout).toContain("python statement_group");
+  });
+
+  test("an extension overrides a capture of the grammar's own", async () => {
+    const r = await run(
+      "; extends\n(function_definition name: (identifier) @name) @binding ; @priority\n",
+    );
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("python binding");
+    expect(r.stdout).not.toContain("python function");
+  });
+
+  test("without the first line, the file replaces the grammar's own queries", async () => {
+    const r = await run(
+      '(module (for_statement) @statement_group (#set! "capture.statement_group.definition" "true"))\n',
+    );
+    expect(r.stdout).toContain("python statement_group");
+    expect(r.stdout).not.toContain("python function");
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("cli verbs e2e - docs", () => {
+  test("no name lists the docs with their descriptions", async () => {
+    const r = await runCli(["docs"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("config  ");
+    expect(r.stdout).toContain("reference/cli  ");
+  });
+
+  test("a name prints that doc without its front matter", async () => {
+    const r = await runCli(["docs", "reference/cli"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout.startsWith("# ")).toBe(true);
+    expect(r.stdout).not.toContain("sidebar:");
+  });
+
+  test("an unknown name, or two names, is a usage error", async () => {
+    const unknown = await runCli(["docs", "nope"]);
+    expect(unknown.code).toBe(2);
+    expect(unknown.stderr).toContain("no doc named nope");
+    const two = await runCli(["docs", "config", "targets"]);
+    expect(two.code).toBe(2);
   });
 });

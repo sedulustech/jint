@@ -4,26 +4,28 @@
  * - ScoreHandler (score questions, graded criteria levels): { map } — one level per criterion,
  *   direction expressed by the map itself (high-bad: ["pass","pass","warn","error"]; high-good:
  *   ["error","warn","pass","pass"]).
+ * - ChoiceHandler (choice questions, named options): { choices } — one tier per option label.
  * - NoulHandler (noul questions, the claim probability P(true)): { warn?, error?, silent_band? }, at
  *   least one tier declared. Each tier carries one comparison operator on the raw value (the
  *   operator IS the defect pole). With both tiers, error is strictly narrower than warn.
  *   silent_band absent = everything surfaces (explicit, no engine default).
  *
- * Handlers are data, never code; compileHandle() is the only place data becomes function; every
- * other consumer — schema, defaults, loader — stays in data.
+ * Handlers are data, never code.
  */
 
-import { checkNoulHandler, type HandlerData } from "@jint/contract";
-import { Type } from "@sinclair/typebox";
-import { InternalError, SetupError, type HandleOutcome } from "../types.ts";
+import { checkChoiceHandler, checkNoulHandler, type HandlerData } from "@jint/contract";
+import { InternalError, SetupError, type HandleOutcome, type RuleKind } from "../types.ts";
 // The taxonomy and the pure evaluation live in the contract package (one definition, shared with
-// the measurement UI); the engine owns only the compiled seams (handle data -> function).
+// the classification UI); the engine owns only the compiled seams (handle data -> function).
 export {
+  checkChoiceHandler,
   checkCondition,
   checkNoulHandler,
   conditionFires,
   handleSeverity,
+  isChoiceHandler,
   isScoreHandler,
+  type ChoiceHandlerData,
   type HandlerData,
   type HandlerLevel,
   type NoulHandlerData,
@@ -34,6 +36,7 @@ export {
 import {
   handleTier,
   resolveScoreTier,
+  type ChoiceHandlerData,
   type ClassifiedAnswer,
   type NoulHandlerData,
   type ScoreHandlerData,
@@ -46,118 +49,54 @@ export type Handle = (answer: ClassifiedAnswer) => HandleOutcome | null;
 /**
  * The single data -> function seam for noul rules. Direction is declared per threshold (the
  * operator IS the pole - greater_than / less_than on the raw value); comparisons are strict on the
- * firing side, so a reading exactly at a threshold stays silent. A silent_band hit suppresses
- * before any threshold is consulted. The contract evaluator owns these semantics.
+ * firing side, so a value exactly at a threshold stays silent. A silent_band hit suppresses before
+ * any threshold is consulted. The contract evaluator owns these semantics.
  */
-export function compileNoulHandler(data: NoulHandlerData): Handle {
-  // the contract evaluator owns the semantics (operators, band, strict comparisons)
-  return (answer) => handleTier(answer.value, data);
-}
-
-/**
- * The single data -> function seam for score rules: the map indexes the score axis (0..N). The
- * fired tier's message (if the author wrote one) rides the outcome as the finding's note.
- */
-export function compileScoreHandler(data: ScoreHandlerData): Handle {
-  return (answer) => {
-    // jev bounds score to the criteria count, so an out-of-scale or NaN score is an impossible
-    // state, not a silent null - fail loud (InternalError: the wire contract broke, not the
-    // invocation), per repo convention (the contract evaluator alone would degrade to silent).
-    const index = Math.round(answer.value);
-    if (!Number.isInteger(index) || index < 0 || index >= data.map.length) {
-      throw new InternalError(
-        `score ${answer.value} is outside the criteria scale 0..${data.map.length - 1} - the classifier returned an out-of-bounds score`,
-      );
-    }
-    // the resolver owns the read; DEFAULT (and only) read is round-to-nearest-level; the fired
-    // tier's author message (if any) rides the outcome as the finding's note
-    return resolveScoreTier(answer.value, answer.probabilities, answer.confidence, data);
+export function compileNoulHandler(noulHandler: NoulHandlerData): Handle {
+  return function handleNoulAnswer(classifiedAnswer: ClassifiedAnswer) {
+    return handleTier(classifiedAnswer.value, noulHandler);
   };
 }
 
-const LEVEL_SCHEMA = Type.Union([
-  Type.Literal("pass"),
-  Type.Literal("warn"),
-  Type.Literal("error"),
-]);
-
-const SCORE_TIER_SCHEMA = Type.Union([
-  LEVEL_SCHEMA,
-  Type.Object({
-    level: LEVEL_SCHEMA,
-    message: Type.Optional(
-      Type.String({
-        description: "The rule author's feedback; the finding's note when this tier fires.",
-      }),
-    ),
-  }),
-]);
-
-const SCORE_HANDLER_SCHEMA = Type.Object(
-  {
-    map: Type.Array(SCORE_TIER_SCHEMA, { minItems: 1 }),
-  },
-  {
-    description:
-      "Score handler (score rules only): one level per criteria entry, indexed by score 0..N. Direction is expressed by the map itself (high-bad: [pass, pass, warn, error]; high-good: [error, warn, pass, pass]). The length MUST equal the criteria count and at least one level must be non-pass. An optional per-tier message (author feedback) becomes the finding's note when the tier fires; absent = a bare finding.",
-  },
-);
-
-const CONDITION_SCHEMA = Type.Union(
-  [
-    Type.Object(
-      {
-        greater_than: Type.Number(),
-        message: Type.Optional(
-          Type.String({
-            description: "The rule author's feedback; the finding's note when this tier fires.",
-          }),
-        ),
-      },
-      { description: "Fires when the raw value is strictly greater." },
-    ),
-    Type.Object(
-      {
-        less_than: Type.Number(),
-        message: Type.Optional(
-          Type.String({
-            description: "The rule author's feedback; the finding's note when this tier fires.",
-          }),
-        ),
-      },
-      { description: "Fires when the raw value is strictly less." },
-    ),
-  ],
-  {
-    description:
-      "One threshold comparison: exactly one operator. The operator IS the defect direction - greater_than fires on high readings, less_than on low ones. Within (0, 1).",
-  },
-);
-
-const NOUL_HANDLER_SCHEMA = Type.Object(
-  {
-    warn: Type.Optional(CONDITION_SCHEMA),
-    error: Type.Optional(CONDITION_SCHEMA),
-    silent_band: Type.Optional(Type.Tuple([Type.Number(), Type.Number()])),
-  },
-  {
-    description:
-      "Noul handler (noul rules only): per-threshold comparison operators declare the direction. Declare at least one tier - warn, error, or both; a handle with neither is rejected. An error-only handle fires error past its threshold and passes otherwise. When both tiers are present, warn is the wider region and error the strictly narrower one (same direction, ordered toward the defect: greater warn < greater error, or less warn > less error). silent_band [lo, hi] keeps raw-p readings inside it silent (must be ordered, must not cover the whole scale, must not contain any declared threshold value); absent = everything surfaces.",
-  },
-);
-
-export const HANDLER_SCHEMA = Type.Union([SCORE_HANDLER_SCHEMA, NOUL_HANDLER_SCHEMA]);
+export function compileScoreHandler(scoreHandler: ScoreHandlerData): Handle {
+  return (answer) => {
+    const scoreIndex = Math.round(answer.value);
+    if (!Number.isInteger(scoreIndex) || scoreIndex < 0 || scoreIndex >= scoreHandler.map.length) {
+      throw new InternalError(
+        `score ${answer.value} is outside the criteria scale 0..${scoreHandler.map.length - 1} - the classifier returned an out-of-bounds score`,
+      );
+    }
+    return resolveScoreTier(answer.value, answer.probabilities, scoreHandler);
+  };
+}
 
 /**
- * The handler TYPE must match the question type (score map <-> score, operators <-> noul) and its
- * internal invariants hold. Every failure names the rule id and the exact field. A rule without a
- * handle does not compile: the schema rejects it (policy is not optional).
+ * The single data -> function seam for choice rules. A missing or unknown label is an impossible
+ * state (the request named every option) - fail loud, like an out-of-scale score.
+ */
+export function compileChoiceHandler(data: ChoiceHandlerData): Handle {
+  return (answer) => {
+    if (answer.choice === undefined || !(answer.choice in data.choices)) {
+      throw new InternalError(
+        `choice ${JSON.stringify(answer.choice)} is not one of the options ${Object.keys(data.choices).join(", ")} - the classifier returned an unknown option`,
+      );
+    }
+    return handleTier(answer.value, data, answer.choice, answer.probabilities);
+  };
+}
+
+/**
+ * The handler TYPE must match the question type (score map <-> score, choices <-> choice, operators
+ * <-> noul) and its internal invariants hold. Every failure names the rule id and the exact field.
+ * A rule without a handle does not compile: the schema rejects it (policy is not optional).
+ *
+ * Criteria: the score levels or the choice option labels; unused for noul.
  */
 export function compileDataHandle(
   handle: HandlerData,
   name: string,
   source: string,
-  isScore: boolean,
+  kind: RuleKind,
   criteria: readonly string[],
 ): Handle {
   const fail = (field: string, detail: string): never => {
@@ -167,11 +106,8 @@ export function compileDataHandle(
     );
   };
   if ("map" in handle) {
-    if (!isScore) {
-      fail(
-        "handle.map",
-        "a score handler on a noul rule (criteria {true, false}) — noul rules take a warn and/or error operator handler",
-      );
+    if (kind !== "score") {
+      fail("handle.map", `a score handler on a ${kind} rule — ${HANDLE_FOR[kind]}`);
     }
     if (handle.map.length !== criteria.length) {
       fail(
@@ -184,8 +120,18 @@ export function compileDataHandle(
     }
     return compileScoreHandler(handle);
   }
-  if (isScore) {
-    fail("handle", "a noul handler on a score rule — score rules take a score handler ({ map })");
+  if ("choices" in handle) {
+    if (kind !== "choice") {
+      fail("handle.choices", `a choice handler on a ${kind} rule — ${HANDLE_FOR[kind]}`);
+    }
+    const problem = checkChoiceHandler(handle, criteria);
+    if (problem !== null) {
+      throw new SetupError("CONFIG_INVALID", `invalid config ${source}: rule '${name}' ${problem}`);
+    }
+    return compileChoiceHandler(handle);
+  }
+  if (kind !== "noul") {
+    fail("handle", `a noul handler on a ${kind} rule — ${HANDLE_FOR[kind]}`);
   }
   const problem = checkNoulHandler(handle);
   if (problem !== null) {
@@ -193,3 +139,10 @@ export function compileDataHandle(
   }
   return compileNoulHandler(handle);
 }
+
+/** The handle each kind takes, named in a kind/handle mismatch error. */
+const HANDLE_FOR: Record<RuleKind, string> = {
+  noul: "noul rules take a warn and/or error operator handler",
+  score: "score rules take a score handler ({ map })",
+  choice: "choice rules take a choice handler ({ choices })",
+};

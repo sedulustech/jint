@@ -1,35 +1,40 @@
 /**
- * Classify — the one-shot, one-state measurement scope (SDK surface, design §2): call jint with ANY
- * str and ANY rules, get measurements. No files, no config.
+ * Classify — the one-shot, one-state classification scope (SDK surface, design §2): call jint with
+ * ANY str and ANY rules, get classifications. No files, no config.
  *
  * The state IS the thing judged: the whole source is one unit, and the REGRESSION BAN holds here
  * exactly as in classifyFile — the array/matrix state (many elements x many questions in one call)
- * is forbidden, because jev answers every question from the file's average, not the element. One
- * element per call, that element's rules batched inside the call.
+ * is forbidden, because the provider answers every question from the file's average, not the
+ * element. One element per call, that element's rules batched inside the call.
  *
- * This is the MEASUREMENT-ONLY lane: handles are never applied here. Interpretation — thresholds,
- * severities, findings — is lint's job (design §4.5); classify() returns raw readings and in-band
- * ClassifyErrors, and never throws for per-unit failures.
+ * This is the CLASSIFICATION-ONLY lane: handles are never applied here. Interpretation —
+ * thresholds, severities, findings — is lint's job (design §4.5); classify() returns raw readings
+ * and in-band ClassifyErrors, and never throws for per-unit failures.
  *
  * Shares classifyFile's single code path: question construction, inventory derivation via
  * decompose, and per-element fan-out are the same code lint runs — nothing duplicated here.
  */
 
 import { knownLanguages, languageOf, EMBEDDED } from "./grammars/walk.ts";
-import { createClassifier } from "./jev/client.ts";
+import { createClassifier } from "./provider/client.ts";
 import {
   checkRunKnobs,
   DEFAULT_CONCURRENCY,
   DEFAULT_TIMEOUT,
   withLimit,
   withTimeout,
-} from "./jev/pacer.ts";
-import { classifyFile, elementWireId, type OversizedElement } from "./rules/classify.ts";
+} from "./provider/pacer.ts";
+import {
+  classifiedState,
+  classifyFile,
+  type ClassifyFileOptionsDraft,
+  type OversizedElement,
+} from "./rules/classify.ts";
 import {
   SetupError,
   ClassifyError,
   type Classifier,
-  type Measurement,
+  type Classification,
   type Rule,
   type Unit,
 } from "./types.ts";
@@ -41,17 +46,21 @@ export interface ClassifyOptions {
   readonly path?: string;
   /** Explicit tree-sitter grammar (e.g. "typescript") for extensionless sources. */
   readonly language?: string;
-  /** Swappable classifier; defaults to the TypeSafe System One adapter. */
+  /** Swappable classifier; defaults to the configured provider's adapter. */
   readonly classifier?: Classifier;
   /** Cap on in-flight per-element classifier calls (default 16, the shared run-wide ceiling). */
   readonly concurrency?: number;
-  /** Per-call timeout in seconds (default 30): a hung call becomes JEV_TIMEOUT. */
+  /** Per-call timeout in seconds (default 30): a hung call becomes PROVIDER_TIMEOUT. */
   readonly timeout?: number;
+  /** The model's input window in tokens (config key of the same name); unset = fixed backstop. */
+  readonly maxInputTokens?: number;
+  /** Characters of request JSON per token for that sizing (default 4). */
+  readonly charsPerToken?: number;
 }
 
 /** The raw outcome of one classify() call: readings and per-unit errors, never handles. */
 export interface ClassifyOutcome {
-  readonly measurements: Measurement[];
+  readonly classifications: Classification[];
   readonly errors: ClassifyError[];
   /** The derived inventory, when the source parsed into elements; absent otherwise. */
   readonly inventory?: Inventory;
@@ -59,14 +68,6 @@ export interface ClassifyOutcome {
   readonly oversized: readonly OversizedElement[];
 }
 
-/**
- * Classify one str against rules: unit-scoped rules judge the whole str in one call;
- * inventory-scoped rules have the inventory derived internally, the same derivation the file
- * pipeline uses, and judge each element in its own one-element call.
- *
- * Decompose failure (no language resolvable, unparseable) is an in-band WALK_FAILED ClassifyError
- * in errors — never thrown — and inventory is omitted; unit-scoped rules still classify.
- */
 export async function classify(
   str: string,
   rules: readonly Rule[],
@@ -80,11 +81,7 @@ export async function classify(
   const knobProblem = checkRunKnobs({ concurrency, timeout });
   if (knobProblem !== null) throw new SetupError("CONFIG_INVALID", knobProblem);
   const path = options.path ?? "input";
-  // classify() has no config scope, so its registry is the embedded base alone - the grammar-dir
-  // scan belongs to the config-aware seams, never this one-shot call's
   const registry = EMBEDDED;
-  // an element-target rule needs a parsed inventory; when neither the path nor the language
-  // option resolves a grammar there is none - fail at setup, never as a silent empty run
   if (
     options.language === undefined &&
     languageOf(registry, path) === null &&
@@ -100,27 +97,29 @@ export async function classify(
   }
   const unit: Unit = {
     kind: "file",
-    state: {
-      path,
-      content: str,
-      id: elementWireId({ start: { line: 1 }, end: { line: str.split("\n").length } }),
-    },
+    state: classifiedState({ path, content: str }),
   };
+  const fileOptions: ClassifyFileOptionsDraft = { language: options.language, registry };
+  if (options.maxInputTokens !== undefined) fileOptions.maxInputTokens = options.maxInputTokens;
+  if (options.charsPerToken !== undefined) fileOptions.charsPerToken = options.charsPerToken;
   const result = await classifyFile(
     unit,
     rules,
-    withLimit(withTimeout(options.classifier ?? createClassifier(), timeout), concurrency),
+    withLimit(
+      withTimeout(options.classifier ?? createClassifier({ timeout }), timeout),
+      concurrency,
+    ),
     () => false,
-    { language: options.language, registry },
+    fileOptions,
   );
-  const measurements: Measurement[] = [];
+  const classifications: Classification[] = [];
   const errors: ClassifyError[] = [];
   for (const { event, element } of result.events) {
     if (event instanceof ClassifyError) errors.push(event);
-    else measurements.push({ ...event, element });
+    else classifications.push({ ...event, element });
   }
   return {
-    measurements,
+    classifications,
     errors,
     oversized: result.oversized,
     inventory: result.inventory,

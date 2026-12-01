@@ -23,17 +23,25 @@ export {
   type RunPointer,
 } from "./core/lint.ts";
 export { knownLanguages } from "./core/grammars/walk.ts";
+export { VERSION } from "./core/version.ts";
+export { abandonedWalkWorkers } from "./core/walk-pool.ts";
+export { ENV_VARS, type EnvVar } from "./core/env.ts";
 export {
   recordSummary,
   recordRunManifest,
   recordRunReport,
   type RequestRecordSummary,
-} from "./core/jev/debug.ts";
-export { checkRunKnobs } from "./core/jev/pacer.ts";
-export { runsBase } from "./core/jev/debug.ts";
+} from "./core/provider/debug.ts";
+export { checkRunKnobs } from "./core/provider/pacer.ts";
+export { runsBase } from "./core/provider/debug.ts";
+export { AddressError, readOriginal, reclassify, type OriginalRead } from "./ui/api.ts";
+export { parseEdit, type ClassificationEdit } from "./ui/classify.ts";
+export type { ClassificationRecord } from "./ui/classifications.ts";
 export {
   serveApiRequest,
   requestsRoot,
+  recentRuns,
+  type RecentRun,
   type ApiOptions,
   type ApiCell,
   type RequestFile,
@@ -53,20 +61,30 @@ export { REPORT_SCHEMA, LINE_SCHEMA } from "./core/output/report-schema.ts";
 export { describeRule, describeRules } from "./core/output/rules.ts";
 export { compileRule } from "./config/load.ts";
 export { registerCustomRuleLoader } from "./core/rules/custom/loader.ts";
-export { selectRules, validateRuleSelection, apiKeyAvailable } from "./core/lint.ts";
+export { noRulesAdvice } from "./core/rules/custom/loader.ts";
+export { selectRules, validateRuleSelection } from "./core/lint.ts";
+export {
+  assertEndpointKey,
+  resolveEndpoint,
+  DEFAULT_URL,
+  type EndpointChoice,
+  type Endpoint,
+} from "./core/provider/endpoint.ts";
 export { renderInputSummary, type InputSummary, type InputStats } from "./core/input/stats.ts";
 export { walkScopes, configScopeAdmits, type OwnedScope } from "./core/scope.ts";
 export { validateCustomRule } from "./core/rules/custom/schema.ts";
-export { createClassifier, type ClassifierConfig } from "./core/jev/client.ts";
+export { createClassifier, type ClassifierConfig } from "./core/provider/client.ts";
 export { classify, type ClassifyOptions, type ClassifyOutcome } from "./core/classify.ts";
 // capture (verb): extraction without the classifier - the BYOG iterate-on-a-known-language loop
 // captureFor: the config-aware scope over the same walk (run's resolution seams, still no classifier)
 export {
   capture,
   captureFor,
+  captureStreamFor,
   type CapturedElement,
   type CaptureForOptions,
   type ConfiguredCapture,
+  type ConfiguredCaptureStream,
 } from "./core/grammars/capture.ts";
 export type { Inventory, InventoryElement, Capture } from "./core/grammars/walk.ts";
 export type {
@@ -92,11 +110,15 @@ export {
   type NoulRule,
   type ScoreRule,
   type ScoreRubric,
+  type ChoiceRule,
+  type ChoiceOptions,
   type RuleKind,
   type RuleTarget,
   type HandleResult,
   type QuestionSchema,
-  type Measurement,
+  type Classification,
+  type RefusedClassification,
+  type ValuedClassification,
   type Finding,
   type Severity,
   type InputKind,
@@ -107,4 +129,10 @@ export {
   type LintEvent,
 } from "./core/types.ts";
 
-/** The default rule surface: select by name in jint.config.json, spread programmatically. */
+/** The rule surface: select by name in jint.config.json, spread programmatically. */
+
+/** The agent skills that ship with jint, and writing them to a directory. */
+export { SKILL_FILES, exportSkills } from "./skills.ts";
+
+/** The docs that ship with jint, listed and read by name. */
+export { DOC_FILES, listDocs, readDoc } from "./docs.ts";

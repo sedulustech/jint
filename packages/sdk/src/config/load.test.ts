@@ -1,15 +1,23 @@
 import { describe, test, expect } from "bun:test";
-import { defaultConfig, defaultRules } from "../../tests/test-baseline.ts";
+import { allRules } from "@jint/rules";
+import { catalogConfig, catalog } from "../../tests/test-baseline.ts";
 import { SetupError } from "../core/types.ts";
 import { loadConfig, validateConfig } from "./load.ts";
 
+const DECLARATIVE_RULE = {
+  name: "is_fine",
+  target: "functions",
+  instructions: "i",
+  criteria: { true: "t", false: "f" },
+  handle: { warn: { greater_than: 0.5 } },
+};
+
 describe("loadConfig", () => {
-  test("loads a valid JSON config: disable + exclude applied", async () => {
+  test("loads a valid JSON config: exclude applied", async () => {
     const config = await loadConfig("tests/fixtures/configs/valid.config.json", {
-      baseline: defaultRules,
+      catalog,
     });
     expect(config.input).toBe("tests/fixtures/sample-dir");
-    expect(config.rules.map((s) => s.name)).not.toContain("will_comment_drift");
     expect(config.exclude).toEqual(["**/more.ts"]);
   });
 
@@ -47,7 +55,7 @@ describe("loadConfig", () => {
       expect.unreachable();
     } catch (e) {
       expect((e as SetupError).code).toBe("CONFIG_INVALID");
-      expect((e as SetupError).message).toContain("/rules/0");
+      expect((e as SetupError).message).toContain("/rules/use/0");
       expect((e as SetupError).detail).toEqual({
         kind: "invalid-rule",
         ruleIndex: 0,
@@ -57,24 +65,32 @@ describe("loadConfig", () => {
     }
   });
 
-  test("unknown rule name -> CONFIG_INVALID (and it names the missing baseline)", () => {
-    expect(() =>
-      validateConfig({ input: "x", rules: ["no_such_rule"] }, "inline", defaultRules),
-    ).toThrow(/unknown rule name/);
-    expect(() => validateConfig({ input: "x", rules: ["no_such_rule"] }, "inline")).toThrow(
-      /no defaults baseline was provided/,
+  test("a composed state in a declarative rule is an error that names the TypeScript config", () => {
+    const rule = { ...DECLARATIVE_RULE, state: { title: "a" } };
+    expect(() => validateConfig({ rules: { use: [rule] } }, "jint.config.json")).toThrow(
+      /rule 'is_fine' state: .*jint\.config\.ts/,
     );
+    expect(() => validateConfig({ rules: { use: [DECLARATIVE_RULE] } }, "a.json")).not.toThrow();
   });
 
-  test("unknown rule name detail: the baseline vocabulary + closest match as data", () => {
+  test("unknown rule name -> CONFIG_INVALID (and it names the missing catalog)", () => {
+    expect(() =>
+      validateConfig({ input: "x", rules: { use: ["no_such_rule"] } }, "inline", catalog),
+    ).toThrow(/unknown rule name/);
+    expect(() =>
+      validateConfig({ input: "x", rules: { use: ["no_such_rule"] } }, "inline"),
+    ).toThrow(/no rule catalog was provided/);
+  });
+
+  test("unknown rule name detail: the catalog vocabulary + closest match as data", () => {
     try {
-      validateConfig({ input: "x", rules: ["is_greppble"] }, "inline", defaultRules);
+      validateConfig({ input: "x", rules: { use: ["is_greppble"] } }, "inline", catalog);
       expect.unreachable();
     } catch (e) {
       const detail = (e as SetupError).detail;
       expect(detail?.kind).toBe("unknown-rule");
       if (detail?.kind === "unknown-rule") {
-        expect(detail.valid.length).toBe(defaultRules ? Object.keys(defaultRules).length : 0);
+        expect(detail.valid.length).toBe(catalog ? Object.keys(catalog).length : 0);
         expect(detail.suggest).toBe("is_greppable");
       }
     }
@@ -90,41 +106,42 @@ describe("loadConfig", () => {
     }
   });
 
-  test("a rules-less config without a baseline is a named setup error", () => {
-    expect(() => validateConfig({ input: "x" }, "inline")).toThrow(/no defaults baseline/);
+  test("a rules-less config is a named setup error", () => {
+    expect(() => validateConfig({ input: "x" }, "inline")).toThrow(/declares no rules/);
   });
 });
 
-describe("validateConfig / defaultConfig", () => {
-  test("the baseline carries every default rule and no input", () => {
-    const config = defaultConfig();
+describe("validateConfig / catalogConfig", () => {
+  test("the catalog carries every domain rule and no input", () => {
+    const config = catalogConfig();
     expect(config.input).toBe("");
-    expect(config.rules).toHaveLength(11);
+    expect(config.rules).toHaveLength(allRules.length);
   });
 
-  test("no rules key = all defaults; strings select defaults; objects override by name (last wins)", () => {
-    const all = validateConfig({ input: "x" }, "inline", defaultRules);
-    expect(all.rules).toHaveLength(11);
+  test("no rules key is an error that lists the domains; strings select catalog rules; objects declare their own", () => {
+    expect(() => validateConfig({ input: "x" }, "inline", catalog)).toThrow(/no rules to run/);
 
     const selected = validateConfig(
-      { input: "x", rules: ["is_greppable"] },
+      { input: "x", rules: { use: ["is_greppable"] } },
       "inline",
-      defaultRules,
+      catalog,
     );
     expect(selected.rules.map((r) => r.name)).toEqual(["is_greppable"]);
 
     const overridden = validateConfig(
       {
         input: "x",
-        rules: [
-          {
-            name: "is_greppable",
-            instructions: "q",
-            criteria: { true: "t", false: "f" },
-            target: "files",
-            handle: { warn: { less_than: 0.75 }, error: { less_than: 0.6 } },
-          },
-        ],
+        rules: {
+          use: [
+            {
+              name: "is_greppable",
+              instructions: "q",
+              criteria: { true: "t", false: "f" },
+              target: "files",
+              handle: { warn: { less_than: 0.75 }, error: { less_than: 0.6 } },
+            },
+          ],
+        },
       },
       "inline",
     );
@@ -132,19 +149,21 @@ describe("validateConfig / defaultConfig", () => {
   });
 
   test("noul handlers compile to the function form; thresholds sit on the declared defect pole", () => {
-    // greater_than: the reading itself is the defect probability
+    // greater_than: the value itself is the defect probability
     const firesTrue = validateConfig(
       {
         input: "x",
-        rules: [
-          {
-            name: "r",
-            instructions: "q",
-            criteria: { true: "t", false: "f" },
-            target: "files",
-            handle: { warn: { greater_than: 0.3 }, error: { greater_than: 0.45 } },
-          },
-        ],
+        rules: {
+          use: [
+            {
+              name: "r",
+              instructions: "q",
+              criteria: { true: "t", false: "f" },
+              target: "files",
+              handle: { warn: { greater_than: 0.3 }, error: { greater_than: 0.45 } },
+            },
+          ],
+        },
       },
       "inline",
     );
@@ -157,15 +176,17 @@ describe("validateConfig / defaultConfig", () => {
     const firesFalse = validateConfig(
       {
         input: "x",
-        rules: [
-          {
-            name: "r",
-            instructions: "q",
-            criteria: { true: "t", false: "f" },
-            target: "files",
-            handle: { warn: { less_than: 0.6 }, error: { less_than: 0.5 } },
-          },
-        ],
+        rules: {
+          use: [
+            {
+              name: "r",
+              instructions: "q",
+              criteria: { true: "t", false: "f" },
+              target: "files",
+              handle: { warn: { less_than: 0.6 }, error: { less_than: 0.5 } },
+            },
+          ],
+        },
       },
       "inline",
     );
@@ -174,19 +195,21 @@ describe("validateConfig / defaultConfig", () => {
     expect(f({ value: 0.55 })).toEqual({ severity: "warn" });
     expect(f({ value: 0.4 })).toEqual({ severity: "error" });
 
-    // silent_band: defect-pole readings inside [lo, hi] stay silent
+    // silent_band: defect-pole values inside [lo, hi] stay silent
     const banded = validateConfig(
       {
         input: "x",
-        rules: [
-          {
-            name: "r",
-            instructions: "q",
-            criteria: { true: "t", false: "f" },
-            target: "files",
-            handle: { warn: { greater_than: 0.3 }, silent_band: [0.4, 0.6] },
-          },
-        ],
+        rules: {
+          use: [
+            {
+              name: "r",
+              instructions: "q",
+              criteria: { true: "t", false: "f" },
+              target: "files",
+              handle: { warn: { greater_than: 0.3 }, silent_band: [0.4, 0.6] },
+            },
+          ],
+        },
       },
       "inline",
     );
@@ -199,15 +222,17 @@ describe("validateConfig / defaultConfig", () => {
   test("handler validation names the rule and the exact field", () => {
     const rule = (handle: unknown) => ({
       input: "x",
-      rules: [
-        {
-          name: "r",
-          instructions: "q",
-          criteria: { true: "t", false: "f" },
-          target: "files",
-          handle,
-        },
-      ],
+      rules: {
+        use: [
+          {
+            name: "r",
+            instructions: "q",
+            criteria: { true: "t", false: "f" },
+            target: "files",
+            handle,
+          },
+        ],
+      },
     });
     expect(() => validateConfig(rule({ warn: { greater_than: 1.5 } }), "inline")).toThrow(
       /rule 'r' handle\.warn: threshold must be within \(0, 1\)/,
@@ -249,16 +274,18 @@ describe("validateConfig / defaultConfig", () => {
       validateConfig(
         {
           input: "x",
-          rules: [
-            {
-              name: "r",
-              kind: "score",
-              instructions: "score it",
-              criteria: ["clear", "opaque"],
-              target: "definitions",
-              handle: { warn: { greater_than: 0.3 } },
-            },
-          ],
+          rules: {
+            use: [
+              {
+                name: "r",
+                kind: "score",
+                instructions: "score it",
+                criteria: ["clear", "opaque"],
+                target: "definitions",
+                handle: { warn: { greater_than: 0.3 } },
+              },
+            ],
+          },
         },
         "inline",
       ),
@@ -270,9 +297,11 @@ describe("validateConfig / defaultConfig", () => {
       validateConfig(
         {
           input: "x",
-          rules: [
-            { name: "r", criteria: { true: "t", false: "f" }, target: "files", handle: null },
-          ],
+          rules: {
+            use: [
+              { name: "r", criteria: { true: "t", false: "f" }, target: "files", handle: null },
+            ],
+          },
         },
         "inline",
       ),
@@ -281,14 +310,16 @@ describe("validateConfig / defaultConfig", () => {
       validateConfig(
         {
           input: "x",
-          rules: [
-            {
-              name: "r",
-              instructions: "q",
-              criteria: { true: "t", false: "f" },
-              target: "files",
-            },
-          ],
+          rules: {
+            use: [
+              {
+                name: "r",
+                instructions: "q",
+                criteria: { true: "t", false: "f" },
+                target: "files",
+              },
+            ],
+          },
         },
         "inline",
       ),
@@ -297,35 +328,94 @@ describe("validateConfig / defaultConfig", () => {
 
   test("$schema and unknown top-level keys are accepted and ignored", () => {
     const config = validateConfig(
-      { $schema: "./jint.schema.json", note: "mine", input: "x" },
+      {
+        $schema: "./jint.schema.json",
+        note: "mine",
+        input: "x",
+        rules: { use: ["is_greppable"] },
+      },
       "inline",
-      defaultRules,
+      catalog,
     );
     expect(config.input).toBe("x");
+  });
+
+  test("choice rules load: named options, a tier per label", () => {
+    const config = validateConfig(
+      {
+        input: "x",
+        rules: {
+          use: [
+            {
+              name: "r",
+              kind: "choice",
+              instructions: "which option?",
+              criteria: { justified: "fine", wrong: "contradicted" },
+              target: "comments",
+              handle: {
+                choices: { justified: "pass", wrong: { level: "error", message: "Fix it." } },
+              },
+            },
+          ],
+        },
+      },
+      "inline",
+    );
+    const rule = config.rules[0]!;
+    expect(rule.kind).toBe("choice");
+    expect(rule.handle({ value: 0.8, choice: "wrong" })).toEqual({
+      severity: "error",
+      message: "Fix it.",
+    });
+  });
+
+  test("a choice rule needs at least two options", () => {
+    expect(() =>
+      validateConfig(
+        {
+          input: "x",
+          rules: {
+            use: [
+              {
+                name: "r",
+                kind: "choice",
+                instructions: "which option?",
+                criteria: { only: "the one option" },
+                target: "comments",
+                handle: { choices: { only: "error" } },
+              },
+            ],
+          },
+        },
+        "inline",
+      ),
+    ).toThrow(/criteria Expected object to have at least 2 properties/);
   });
 
   test("score rules validate against the discriminated union", () => {
     const config = validateConfig(
       {
         input: "x",
-        rules: [
-          {
-            name: "r",
-            kind: "score",
-            instructions: "score it",
-            criteria: ["clear", "opaque"],
-            target: "definitions",
-            handle: { map: ["pass", "warn"] },
-          },
-        ],
+        rules: {
+          use: [
+            {
+              name: "r",
+              kind: "score",
+              instructions: "score it",
+              criteria: ["clear", "opaque"],
+              target: "definitions",
+              handle: { map: ["pass", "warn"] },
+            },
+          ],
+        },
       },
       "inline",
     );
     const handle = config.rules[0]!.handle;
     expect(handle({ value: 1 })).toEqual({ severity: "warn" });
     expect(handle({ value: 0 })).toBeNull();
-    // Off-rubric scores are impossible states (jev bounds the score to the criteria count);
-    // they fail loud rather than silently dropping the reading.
+    // Off-rubric scores are impossible states (the provider bounds the score to the criteria count);
+    // they fail loud rather than silently dropping the value.
     expect(() => handle({ value: 7 })).toThrow(/outside the criteria scale/);
     expect(() => handle({ value: Number.NaN })).toThrow(/outside the criteria scale/);
   });
@@ -333,16 +423,18 @@ describe("validateConfig / defaultConfig", () => {
   test("score map length must equal the criteria count; at least one non-ok", () => {
     const rule = (map: string[]) => ({
       input: "x",
-      rules: [
-        {
-          name: "r",
-          kind: "score",
-          instructions: "score it",
-          criteria: ["clear", "opaque"],
-          target: "definitions",
-          handle: { map },
-        },
-      ],
+      rules: {
+        use: [
+          {
+            name: "r",
+            kind: "score",
+            instructions: "score it",
+            criteria: ["clear", "opaque"],
+            target: "definitions",
+            handle: { map },
+          },
+        ],
+      },
     });
     expect(() => validateConfig(rule(["pass", "warn", "error"]), "inline")).toThrow(
       /rule 'r' handle\.map: map has 3 level\(s\) but the criteria has 2/,
@@ -354,25 +446,42 @@ describe("validateConfig / defaultConfig", () => {
 
   test("run knobs validate with the field named; flags/config precedence lives above", () => {
     const config = (overrides: Record<string, unknown>) =>
-      validateConfig({ input: "x", ...overrides }, "inline", defaultRules);
+      validateConfig(
+        { input: "x", rules: { use: ["is_greppable"] }, ...overrides },
+        "inline",
+        catalog,
+      );
     expect(config({ concurrency: 8 }).concurrency).toBe(8);
     expect(() => config({ concurrency: 0 })).toThrow(/concurrency: must be an integer >= 1/);
     expect(() => config({ concurrency: 65 })).toThrow(/concurrency: must be <= 64/);
   });
 
+  test("a config that sets apiKey or url is rejected, naming the variables to export instead", () => {
+    const config = (overrides: Record<string, unknown>) =>
+      validateConfig(
+        { input: "x", rules: { use: ["is_greppable"] }, ...overrides },
+        "inline",
+        catalog,
+      );
+    expect(() => config({ apiKey: "k" })).toThrow(/apiKey: not config keys.*JINT_API_KEY/);
+    expect(() => config({ url: "http://x/v1/decisions" })).toThrow(/url: not config keys/);
+  });
+
   test("per-rule scoping: validation names rule+field; full cancellation warns, never errors", () => {
     const rule = (scope: Record<string, unknown>) => ({
       input: "x",
-      rules: [
-        {
-          name: "r",
-          instructions: "q",
-          criteria: { true: "t", false: "f" },
-          target: "files",
-          handle: { warn: { greater_than: 0.3 }, error: { greater_than: 0.7 } },
-          ...scope,
-        },
-      ],
+      rules: {
+        use: [
+          {
+            name: "r",
+            instructions: "q",
+            criteria: { true: "t", false: "f" },
+            target: "files",
+            handle: { warn: { greater_than: 0.3 }, error: { greater_than: 0.7 } },
+            ...scope,
+          },
+        ],
+      },
     });
     expect(() => validateConfig(rule({ include: [] }), "inline")).toThrow(
       /rule 'r' include: must be a non-empty array/,
@@ -394,14 +503,39 @@ describe("validateConfig / defaultConfig", () => {
     );
     expect(overlapping.warnings).toBeUndefined();
   });
+});
 
-  test("disable removes by name after assembly", () => {
-    const config = validateConfig(
-      { input: "x", disable: ["is_greppable"] },
-      "inline",
-      defaultRules,
+describe("retired top-level scope keys", () => {
+  test("top-level include/exclude are a hard error naming the move (extra keys are otherwise ignored)", () => {
+    expect(() =>
+      validateConfig({ rules: { use: [] }, exclude: ["**/*.md"] }, "inline", {}, [], true),
+    ).toThrow(/top-level exclude moved under rules/);
+    expect(() =>
+      validateConfig(
+        { rules: { use: [] }, include: ["src/**"], exclude: [] },
+        "inline",
+        {},
+        [],
+        true,
+      ),
+    ).toThrow(/top-level include and exclude moved under rules/);
+  });
+
+  test("a rules array is a hard error naming the new shape", () => {
+    expect(() => validateConfig({ rules: ["is_greppable"] }, "inline", {}, [], true)).toThrow(
+      /rules is now an object - write rules: \{ use: \[\.\.\.\] \}/,
     );
-    expect(config.rules.map((r) => r.name)).not.toContain("is_greppable");
-    expect(config.rules).toHaveLength(10);
+  });
+
+  test("rules.include/exclude resolve to the config scope", () => {
+    const config = validateConfig(
+      { rules: { include: ["src/**"], exclude: ["**/gen/**"], use: [] } },
+      "inline",
+      {},
+      [],
+      true,
+    );
+    expect(config.include).toEqual(["src/**"]);
+    expect(config.exclude).toEqual(["**/gen/**"]);
   });
 });

@@ -3,12 +3,10 @@
  * class), both output pipes drained concurrently (no pipe-buffer deadlock), and opt-in stdin as a
  * string, raw bytes, or a file path. Kill ceiling defaults to 60s: every run boots a whole bun
  * process and on a loaded CI runner a spawn alone can burn seconds before the CLI's own work
- * starts
- *
- * - The runner also runs the vendored retry chain on purpose in the NO_SERVICE tests (~2s per
- *   request), so a tight ceiling kills healthy runs.
+ * starts.
  */
 import { join } from "node:path";
+import { resolveEndpoint } from "../../packages/sdk/src/core/provider/endpoint.ts";
 
 export const CLI_SRC = "packages/cli/src/cli.ts";
 
@@ -19,7 +17,14 @@ const ROOT = join(import.meta.dir, "..", "..");
  * point at. Pid-scoped so parallel workers never share one store (run dirs are unix timestamps; two
  * writers would collide).
  */
-export const RUNS_DIR = join(ROOT, "tmp", `jev-test-runs-${process.pid}`);
+export const RUNS_DIR = join(ROOT, "tmp", `provider-test-runs-${process.pid}`);
+
+/**
+ * The scratch answer-cache root for this test process, pid-scoped like the runs store. Each spawned
+ * run gets its own dir under it, so a mock's canned answers are never served to another test; the
+ * preload points in-process tests at CACHE_DIR/in-process.
+ */
+export const CACHE_DIR = join(ROOT, "tmp", `provider-test-cache-${process.pid}`);
 
 export interface RunCliResult {
   code: number;
@@ -49,10 +54,35 @@ function stdinValue(payload: StdinPayload | undefined) {
 }
 
 function childEnv(extra?: Record<string, string | undefined>): Record<string, string | undefined> {
-  return { ...process.env, JINT_RUNS_DIR: RUNS_DIR, ...extra };
+  // a fresh answer cache per spawn: a mock's canned answers must never be served to another test
+  const cache = join(CACHE_DIR, crypto.randomUUID());
+  return { ...process.env, JINT_RUNS_DIR: RUNS_DIR, JINT_CACHE_DIR: cache, ...extra };
 }
 
+/**
+ * The env for a run answered by a Decisions mock at `baseUrl` (startMockDecisions, or a dead
+ * address): its url and a throwaway key, through the same env overrides a user has.
+ */
+export const mockDecisionsEnv = (baseUrl: string): Record<string, string> => ({
+  JINT_API_URL: `${baseUrl}/v1/decisions`,
+  JINT_API_KEY: "test",
+});
+
+/** Whether the environment holds a key that opens the endpoint a live run asks. */
+export const hasLiveKey = (): boolean => resolveEndpoint({}, process.env).apiKey !== undefined;
+
+/** The env for a run with no key. */
+export const NO_KEY_ENV = {
+  JINT_API_KEY: "",
+  OPENAI_API_KEY: "",
+  GEMINI_API_KEY: "",
+};
+
 export async function runCli(args: string[], opts: RunCliOptions = {}): Promise<RunCliResult> {
+  return spawnCli(args, opts);
+}
+
+async function spawnCli(args: string[], opts: RunCliOptions): Promise<RunCliResult> {
   const proc = Bun.spawn(["bun", join(ROOT, opts.bin ?? CLI_SRC), ...args], {
     cwd: opts.cwd ?? ROOT,
     stdout: "pipe",

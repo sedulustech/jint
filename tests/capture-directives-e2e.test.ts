@@ -1,9 +1,9 @@
 import { describe, test, expect, afterAll } from "bun:test";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { runCli } from "./helpers/cli.ts";
+import { runCli, mockDecisionsEnv } from "./helpers/cli.ts";
 import { rmScratchTree, scratchDir } from "./helpers/dir.ts";
-import { startMockJev } from "./helpers/mock-jev.ts";
+import { startMockDecisions } from "./helpers/mock-provider.ts";
 
 /**
  * THE OPEN PATH, PROVEN (owner steering item 3): a BYOG-shaped grammar declares a NEW autonomous
@@ -23,16 +23,18 @@ const DIR = scratchDir("jint-capture-directives-e2e");
 
 const CONFIG = JSON.stringify({
   input: "doc.md",
-  rules: [
-    {
-      name: "probe_block",
-      kind: "noul",
-      target: "markdown:block",
-      instructions: "Is this block titled?",
-      criteria: { true: "Titled.", false: "Not titled." },
-      handle: { warn: { greater_than: 0.99, message: "titled block" } },
-    },
-  ],
+  rules: {
+    use: [
+      {
+        name: "probe_block",
+        kind: "noul",
+        target: "markdown:block",
+        instructions: "Is this block titled?",
+        criteria: { true: "Titled.", false: "Not titled." },
+        handle: { warn: { greater_than: 0.99, message: "titled block" } },
+      },
+    ],
+  },
 });
 
 const GRAMMARS = join(DIR, "grammars", "markdown");
@@ -70,11 +72,11 @@ writeFileSync(
 );
 writeFileSync(join(DIR, "jint.config.json"), CONFIG);
 
-const jev = startMockJev();
-const WIRE = { TYPESAFE_API_KEY: "test-key", TYPESAFE_BASE_URL: jev.baseUrl };
+const provider = startMockDecisions();
+const MOCK_ENV = mockDecisionsEnv(provider.baseUrl);
 
 afterAll(() => {
-  jev.stop();
+  provider.stop();
   rmScratchTree(DIR);
 });
 
@@ -82,17 +84,17 @@ describe("the open path: a new autonomous capture declared entirely in a .scm", 
   test("a BYOG grammar mints @block and a rule measures it - zero engine edits", async () => {
     const proc = await runCli(["run", "--config", "jint.config.json", "--json"], {
       cwd: DIR,
-      env: { ...WIRE, JINT_GRAMMAR_DIR: join(DIR, "grammars") },
+      env: { ...MOCK_ENV, JINT_GRAMMAR_DIR: join(DIR, "grammars") },
     });
     expect(proc.code, proc.stderr).toBe(0);
     const report = JSON.parse(proc.stdout);
-    const rules = [...new Set(report.measurements.map((m: any) => m.rule))];
+    const rules = [...new Set(report.classifications.map((m: any) => m.rule))];
     expect(rules).toEqual(["probe_block"]);
-    const kinds = report.measurements.map((m: any) => m.element.kind);
+    const kinds = report.classifications.map((m: any) => m.element.kind);
     // selfNesting declared: the nested and sibling sections surface as their OWN @block elements
     // beside the root that contains them - three blocks, not one collapsed whole
     expect(kinds).toEqual(["block", "block", "block"]);
-    const spans = report.measurements.map(
+    const spans = report.classifications.map(
       (m: any) => `L${m.element.span.start.line}-L${m.element.span.end.line}`,
     );
     expect(spans).toEqual(["L1-L7", "L3-L7", "L7-L8"]);

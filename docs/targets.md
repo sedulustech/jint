@@ -1,28 +1,40 @@
 ---
 title: Targets
-description: The rule-side target table, generated from the live resolution and the grammars' patterns.
+description: The targets a rule can name, and what each one resolves to.
+sidebar:
+  label: Targets
 ---
 
-# Rule targets
+# Targets
 
-GENERATED — do not edit. Regenerate with `bun run schema` (scripts/generate-schema.ts). The rows
-come from the target vocabulary (`@jint/contract`), the resolution predicate
-(`packages/sdk/src/core/rules/classify.ts`), and each grammar's own `queries.scm` census — a
-rule resolves what this table says or the generator fails.
+Rules need to specify what types of text they should target. We ship a few by default, but jint is
+extensible, so you can bring your own [grammar](grammars.md) and [capture](captures.md) your own
+elements.
 
-The two rule-target namespaces are FILE / CAPTURE (`docs/designs/grammar-loading.md`).
-The table below covers the CAPTURE namespace's fixed targets; a grammar's own capture is
-addressed through the qualified `{grammar}:{capture}` form - markdown's four: `markdown:section`, `markdown:paragraph`, `markdown:list_item`, `markdown:list`; typescript's and tsx's top-level code: `typescript:statement_group`, `tsx:statement_group`.
+## Cross-language targets
 
-| target           | namespace | singular                    | resolves to                                                                                                                                                                                                                                                                                                       | grammars emitting it                          | frame carried                                                       | scope-coupled |
-| ---------------- | --------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------- | ------------- |
-| `files`          | FILE      | file                        | the whole unit as source text (no walk)                                                                                                                                                                                                                                                                           | every format (no grammar needed)              | the unit's raw content under its path                               | yes           |
-| `functions`      | CAPTURE   | function                    | elements captured as functions                                                                                                                                                                                                                                                                                    | typescript, tsx, python, php, go, cpp, c      | attached run + inline comments + code (the pair frame)              | yes           |
-| `classes`        | CAPTURE   | class                       | elements captured as classes (the @class capture: class-like units)                                                                                                                                                                                                                                               | typescript, tsx, python, php, cpp             | attached run + inline comments + code (the pair frame)              | yes           |
-| `methods`        | CAPTURE   | method                      | elements captured as methods (the @method capture: member functions)                                                                                                                                                                                                                                              | typescript, tsx, python, php, go, cpp         | attached run + inline comments + code (the pair frame)              | yes           |
-| `types`          | CAPTURE   | type                        | elements captured as types (interfaces, structs, enums, aliases)                                                                                                                                                                                                                                                  | typescript, tsx, php, go, cpp, c              | attached run + inline comments + code (the pair frame)              | yes           |
-| `bindings`       | CAPTURE   | binding                     | elements captured as bindings (a name bound to a value)                                                                                                                                                                                                                                                           | typescript, tsx, php, go, cpp, c              | attached run + inline comments + code (the pair frame)              | yes           |
-| `definitions`    | CAPTURE   | definition (umbrella)       | SHORTHAND for every definition capture at once (functions, classes, methods, types, bindings) - the same measured set; prefer the specific targets in new rules                                                                                                                                                   | typescript, tsx, python, php, go, cpp, c      | attached run + inline comments + code (the pair frame)              | yes           |
-| `comments`       | CAPTURE   | definition (the pair frame) | the DOCUMENTATION pair frame: a definition judged together with the comments it owns (attached run, internal notes, docstrings); a module docstring, which has no definition frame, is its own match. An owned comment element never matches separately, so a narration rule fires once per documented definition | typescript, tsx, python, php, go, cpp, c, css | attached run + inline comments + docstrings + code (the pair frame) | yes           |
-| `loose-comments` | CAPTURE   | comment (element)           | comment elements NO definition owns: standalone runs and inline comments outside any definition (the complement of comments)                                                                                                                                                                                      | typescript, tsx, python, php, go, cpp, c, css | the comment's own text under its path                               | yes           |
-| `imports`        | CAPTURE   | import (element)            | the one merged import-group element per file                                                                                                                                                                                                                                                                      | typescript, tsx, python, php, go, cpp, c      | the merged import statements                                        | yes           |
+<!-- generated:targets — do not edit. Regenerate with `bun run schema:generate`. -->
+
+| target           | resolves to                                                                                                                                                |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `files`          | the whole unit as source text (no walk)                                                                                                                    |
+| `functions`      | elements captured as functions                                                                                                                             |
+| `classes`        | elements captured as classes (the @class capture: class-like units)                                                                                        |
+| `methods`        | elements captured as methods (the @method capture: member functions)                                                                                       |
+| `types`          | elements captured as types (interfaces, structs, enums, aliases)                                                                                           |
+| `bindings`       | elements captured as bindings (a name bound to a value)                                                                                                    |
+| `definitions`    | elements captured as functions, classes, methods, types or bindings (a shorthand: prefer the specific targets in new rules)                                |
+| `comments`       | elements captured as comments, plus the definition each one belongs to (the comments above it, inside it, and its docstring)                               |
+| `loose-comments` | elements captured as standalone comments, with no definition they belong to: the file header, runs of comments, and inline comments outside any definition |
+| `imports`        | elements captured as imports: one merged import group per file                                                                                             |
+
+<!-- /generated:targets -->
+
+## Language-specific targets
+
+A custom capture that belongs to one grammar can be a target of its own, written `{grammar}:{capture}`. The embedded grammars ship a few, such as `markdown:table` and `bash:statement_group`.
+
+- A new capture in a grammar's `queries.scm` becomes the target `{grammar}:{capture}`. The `; extends` example in [captures](captures.md#add-a-capture) adds `python:statement_group` this way.
+- A capture named for a shared word, such as `@function`, joins the default target `functions` for that grammar. No `{grammar}:` target exists for it.
+- A grammar you bring ([BYOG](byog.md)) gets default targets for the shared words it captures and `{grammar}:` targets for the rest.
+- Run `jint capture --rule <name>` to see which elements a rule's target resolves to.

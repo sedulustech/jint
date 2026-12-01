@@ -2,62 +2,90 @@ import { readFileSync } from "node:fs";
 import { SetupError } from "../../types.ts";
 import { defineConfig } from "./schema.ts";
 
-let registered = false;
-let defaultsProvider: readonly unknown[] | undefined;
+let sdkRegistered = false;
+const registeredDomains = new Map<string, string[]>();
 
-/**
- * Registers the virtual modules exactly once per process: "jint:sdk" (the rule-author API) and
- * "jint:defaults" (the DECLARATIVE default specs — never compiled Rule objects; design
- * config-composition/03). build.module intercepts both before any disk lookup, so they resolve
- * inside compiled binaries too, and external users need no install. The scheme specifier is the
- * PORTABLE config-facing spelling; bare @jint/* stays a workspace package form and is NOT
- * intercepted — the design doc on default-rule specifiers records the deliberation.
- */
-export function registerCustomRuleLoader(virtuals: { defaults?: readonly unknown[] } = {}): void {
-  if (virtuals.defaults !== undefined) defaultsProvider = virtuals.defaults;
-  if (registered) return;
-  registered = true;
+export function registerCustomRuleLoader(
+  virtuals: {
+    domains?: Readonly<Record<string, readonly unknown[]>>;
+    /** Importable beside a domain's rules, and not among them: a config completes each. */
+    incompleteRules?: Readonly<Record<string, readonly { readonly name: string }[]>>;
+  } = {},
+): void {
+  const fresh = Object.entries(virtuals.domains ?? {}).filter(
+    ([key]) => !registeredDomains.has(key),
+  );
+  if (sdkRegistered && fresh.length === 0) return;
+  for (const [key, specs] of fresh) {
+    registeredDomains.set(
+      key,
+      specs.map((spec) => (spec as { name: string }).name),
+    );
+  }
+  const registerSdk = !sdkRegistered;
+  sdkRegistered = true;
   Bun.plugin({
-    name: "jint-sdk",
+    name: "jint-rules",
     setup(build) {
-      build.module("jint:sdk", () => ({
-        exports: { defineConfig },
-        loader: "object",
-      }));
-      // The provider is read at import time, not captured here: an entry point may register bare
-      // first and supply the defaults later (any time before the first import resolves). The
-      // surface mirrors @jint/defaults: defaultRules (the whole array) plus each rule under its
-      // own name for pick-and-override.
-      build.module("jint:defaults", () => {
-        if (defaultsProvider === undefined) {
-          throw new SetupError(
-            "RULE_INVALID",
-            "jint:defaults is not provided - the entry point must register the defaults provider (registerCustomRuleLoader({ defaults: defaultRules }))",
-          );
-        }
-        const byName = Object.fromEntries(
-          defaultsProvider.map((spec) => [(spec as { name: string }).name, spec]),
-        );
-        return {
-          exports: { ...byName, defaultRules: defaultsProvider },
+      if (registerSdk) {
+        build.module("jint:sdk", () => ({
+          exports: { defineConfig },
           loader: "object",
-        };
-      });
+        }));
+      }
+      for (const [key, specs] of fresh) {
+        build.module("jint:rules/" + key, () => ({
+          exports: {
+            ...Object.fromEntries(
+              (virtuals.incompleteRules?.[key] ?? []).map((rule) => [rule.name, rule]),
+            ),
+            ...Object.fromEntries(specs.map((spec) => [(spec as { name: string }).name, spec])),
+            rules: specs,
+          },
+          loader: "object",
+        }));
+      }
     },
   });
 }
 
+/** The domains registered so far: the import path under jint:rules/ -> the rule names it holds. */
+export function registeredRuleDomains(): Record<string, string[]> {
+  return Object.fromEntries(
+    [...registeredDomains.entries()].sort(([a], [b]) => a.localeCompare(b)),
+  );
+}
+
 /**
- * True when a scanned import may pass the gate: a jint:* virtual module, the first-party defaults
- * package, or a relative/absolute file. Bare npm specifiers and node:* builtins stay rejected — the
- * sandbox line is unchanged. @jint/defaults is allowed deliberately: it is install-time versioned,
- * where the jint:defaults virtual module's version IS the CLI baseline (design
- * config-composition/03, versioned-defaults/01).
+ * What a config with no rules is told: the domains a config can import from and the rules each
+ * holds, with the smallest working config. Written for the agent that reads the error and writes
+ * the config - every name it needs is in the message.
+ */
+export function noRulesAdvice(): string {
+  const domains = registeredRuleDomains();
+  const listing = Object.entries(domains)
+    .filter(([, names]) => names.length > 0)
+    .map(([key, names]) => `  jint:rules/${key}: ${names.join(", ")}`)
+    .join("\n");
+  const first = Object.entries(domains)[0];
+  const example =
+    first === undefined
+      ? ""
+      : `\nexample jint.config.ts:\n  import { ${first[1][0]} } from "jint:rules/${first[0]}";\n  import { defineConfig } from "jint:sdk";\n  export default defineConfig({ rules: { use: [${first[1][0]}] } });\nA jint.config.json names a rule as a string: { "rules": { "use": ["${first[1][0]}"] } }.`;
+  return (
+    "pick the rules to run from the domains below" +
+    (listing === "" ? "" : "\n" + listing) +
+    example
+  );
+}
+
+/**
+ * True when a scanned import may pass the gate: a jint:* virtual module, or a relative/absolute
+ * file. Bare npm specifiers and node:* builtins stay rejected - the sandbox line is unchanged.
  */
 function allowedImport(specifier: string): boolean {
   return (
     specifier.startsWith("jint:") ||
-    specifier === "@jint/defaults" ||
     specifier.startsWith("./") ||
     specifier.startsWith("../") ||
     specifier.startsWith("/")
@@ -100,8 +128,15 @@ export async function importConfigModule(abs: string): Promise<unknown> {
   } catch (thrown) {
     if (thrown instanceof SetupError) throw thrown;
     const detail = thrown instanceof Error ? thrown.message : String(thrown);
-    throw new SetupError("CONFIG_INVALID", "config module failed to load: " + abs + ": " + detail, {
-      cause: thrown,
-    });
+    // an import of a domain that does not exist resolves to nothing: name the ones that do
+    const unknownDomain = detail.match(/Cannot find package '(jint:rules[^']*)'/);
+    const hint = unknownDomain !== null ? ` - unknown rule domain; ${noRulesAdvice()}` : "";
+    throw new SetupError(
+      "CONFIG_INVALID",
+      "config module failed to load: " + abs + ": " + detail + hint,
+      {
+        cause: thrown,
+      },
+    );
   }
 }

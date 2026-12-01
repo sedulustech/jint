@@ -8,7 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { decompose, type Capture, type WireCapture } from "./walk.ts";
+import { decompose, type Capture, type ElementCapture } from "./walk.ts";
 
 const PARITY_DIR = join(
   import.meta.dir,
@@ -28,18 +28,26 @@ const PINNED: Readonly<
     string,
     {
       ext: string;
-      definitions: Partial<Record<WireCapture, number>>;
-      comments: Partial<Record<WireCapture, number>>;
-      imports: Partial<Record<WireCapture, number>>;
+      definitions: Partial<Record<ElementCapture, number>>;
+      comments: Partial<Record<ElementCapture, number>>;
+      imports: Partial<Record<ElementCapture, number>>;
     }
   >
 > = {
   typescript: {
     ext: "ts",
-    // function=6, class=1, method=2: the class split moved the class and its two methods out of
-    // type/function (was type=2 function=8) - see the parity README CALL COMPOSITES delta.
+    // function=2, test_suite=2, test_case=2, class=1, method=2: a class and its methods are @class
+    // and @method, not type or function, and a test call is a test_suite or a test_case.
     // comments=3: the three-dimension model keeps EVERY comment text in the bucket.
-    definitions: { type: 1, class: 1, method: 2, function: 6, binding: 2 },
+    definitions: {
+      type: 1,
+      class: 1,
+      method: 2,
+      function: 2,
+      test_suite: 2,
+      test_case: 2,
+      binding: 2,
+    },
     comments: { comment: 3 },
     imports: { import: 1 },
   },
@@ -64,7 +72,17 @@ const PINNED: Readonly<
   css: { ext: "css", definitions: {}, comments: { comment: 2 }, imports: {} },
   markdown: {
     ext: "md",
-    definitions: { section: 2, paragraph: 4, list_item: 2, list: 1 },
+    definitions: {
+      h1: 1,
+      h2: 1,
+      "h1.section": 1,
+      "h2.section": 1,
+      paragraph: 6,
+      code_block: 1,
+      code: 1,
+      list_item: 2,
+      list: 1,
+    },
     comments: {},
     imports: {},
   },

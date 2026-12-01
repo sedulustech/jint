@@ -1,18 +1,19 @@
 import { describe, test, expect } from "bun:test";
-import { ruleTargets, type RuleTarget } from "@jint/contract";
+import { RULE_TARGETS, type RuleTarget } from "@jint/contract";
 import { validateConfig } from "../../config/load.ts";
 import {
   ClassifyError,
   type ClassifiedAnswer,
   type Classifier,
-  type Measurement,
+  type Classification,
+  type Refusal,
   type Rule,
   type Unit,
   type UnitState,
 } from "../types.ts";
-import { matchesTarget, selectElement, selectElements } from "./classify.ts";
+import { classifiedState, matchesTarget, selectElement, selectElements } from "./classify.ts";
 import {
-  elementWireId,
+  spanLabel,
   compileRuleQuestions,
   compileElementQuestions,
   classifyUnit,
@@ -63,12 +64,12 @@ const fileUnit: Unit = {
   state: {
     path: "src/a.ts",
     content: "export const x = 1;\n",
-    id: elementWireId({ start: { line: 1 }, end: { line: 2 } }),
+    id: spanLabel({ start: { line: 1 }, end: { line: 2 } }),
   },
 };
 const sensors: readonly Rule[] = [noulFile, scoreFn];
 
-const FILE_ID = elementWireId({ start: { line: 1 }, end: { line: 2 } });
+const FILE_ID = spanLabel({ start: { line: 1 }, end: { line: 2 } });
 
 function classifierWith(values: Record<string, number>, calls: Unit[] = []): Classifier {
   return async (state, questions) => {
@@ -85,8 +86,8 @@ function classifierWith(values: Record<string, number>, calls: Unit[] = []): Cla
   };
 }
 
-function isMeasurement(event: Measurement | ClassifyError): event is Measurement {
-  return "rule" in event;
+function isClassification(event: Classification | ClassifyError): event is Classification {
+  return !(event instanceof ClassifyError);
 }
 
 describe("compileRuleQuestions", () => {
@@ -117,55 +118,71 @@ describe("compileRuleQuestions", () => {
     });
   });
 
-  test("elementWireId: LOC interval from the span", () => {
-    expect(elementWireId({ start: { line: 1 }, end: { line: 2 } })).toBe("L1-L2");
-    expect(elementWireId({ start: { line: 1 }, end: { line: 3 } })).toBe("L1-L3");
-    expect(elementWireId({ start: { line: 7 }, end: { line: 7 } })).toBe("L7");
+  test("spanLabel: LOC interval from the span", () => {
+    expect(spanLabel({ start: { line: 1 }, end: { line: 2 } })).toBe("L1-L2");
+    expect(spanLabel({ start: { line: 1 }, end: { line: 3 } })).toBe("L1-L3");
+    expect(spanLabel({ start: { line: 7 }, end: { line: 7 } })).toBe("L7");
   });
 });
 
 describe("classifyUnit", () => {
-  test("ONE batched classifier call per unit; one measurement per rule", async () => {
+  test("ONE batched classifier call per unit; one classification per rule", async () => {
     const calls: Unit[] = [];
     const classifier = classifierWith({ probe_noul: 0.7, probe_score: 2 }, calls);
-    const events: (Measurement | ClassifyError)[] = [];
+    const events: (Classification | ClassifyError)[] = [];
     for await (const event of classifyUnit(fileUnit, sensors, classifier)) events.push(event);
     expect(events).toHaveLength(2);
-    expect(events.every(isMeasurement)).toBe(true);
-    expect((events as Measurement[]).map((m) => m.rule)).toEqual(["probe_noul", "probe_score"]);
+    expect(events.every(isClassification)).toBe(true);
+    expect((events as Classification[]).map((m) => m.rule)).toEqual(["probe_noul", "probe_score"]);
     expect(calls).toHaveLength(1); // one batched call, not one per rule
+  });
+
+  test("the path reaches only the rules that include it: one call per group", async () => {
+    const calls: Unit[] = [];
+    const classifier = classifierWith({ probe_noul: 0.7, probe_score: 2 }, calls);
+    const rules: Rule[] = [{ ...noulFile, includePath: true }, scoreFn];
+    const events: (Classification | ClassifyError)[] = [];
+    for await (const event of classifyUnit(fileUnit, rules, classifier)) events.push(event);
+    expect((events as Classification[]).map((m) => m.rule).sort()).toEqual([
+      "probe_noul",
+      "probe_score",
+    ]);
+    expect(calls.map((c) => (c.state as { includePath?: boolean }).includePath)).toEqual([
+      false,
+      true,
+    ]);
   });
 
   test("values pass through untouched", async () => {
     const classifier = classifierWith({ probe_noul: 0.5347219 });
     for await (const event of classifyUnit(fileUnit, [noulFile], classifier)) {
-      expect(isMeasurement(event) && event.value).toBe(0.5347219);
+      expect(isClassification(event) && !event.refused && event.value).toBe(0.5347219);
     }
   });
 
-  test("missing or non-finite answer -> JEV_RESPONSE_INVALID error, siblings continue", async () => {
+  test("missing or non-finite answer -> PROVIDER_RESPONSE_INVALID error, siblings continue", async () => {
     const classifier = classifierWith({ probe_noul: 0.7, probe_score: Number.NaN });
-    const events: (Measurement | ClassifyError)[] = [];
+    const events: (Classification | ClassifyError)[] = [];
     for await (const event of classifyUnit(fileUnit, [noulFile, scoreFn, noulDefs], classifier)) {
       events.push(event);
     }
-    const errors = events.filter((e): e is ClassifyError => !isMeasurement(e));
-    const measurements = events.filter(isMeasurement);
-    expect(measurements.map((m) => m.rule)).toEqual(["probe_noul"]);
+    const errors = events.filter((e): e is ClassifyError => !isClassification(e));
+    const classifications = events.filter(isClassification);
+    expect(classifications.map((m) => m.rule)).toEqual(["probe_noul"]);
     expect(errors).toHaveLength(2); // NaN for probe_score, missing probe_defs
-    expect(errors[0]!.code).toBe("JEV_RESPONSE_INVALID");
+    expect(errors[0]!.code).toBe("PROVIDER_RESPONSE_INVALID");
     expect(errors[0]!.message).toContain("probe_score");
     expect(errors[1]!.message).toContain("probe_defs");
   });
 
   test("classifier throwing ClassifyError -> streamed error with the same code", async () => {
     const classifier: Classifier = async () => {
-      throw new ClassifyError("JEV_UNAVAILABLE", "src/a.ts", "jev unreachable: boom");
+      throw new ClassifyError("PROVIDER_UNAVAILABLE", "src/a.ts", "provider unreachable: boom");
     };
-    const events: (Measurement | ClassifyError)[] = [];
+    const events: (Classification | ClassifyError)[] = [];
     for await (const event of classifyUnit(fileUnit, sensors, classifier)) events.push(event);
     expect(events).toHaveLength(1);
-    expect((events[0] as ClassifyError).code).toBe("JEV_UNAVAILABLE");
+    expect((events[0] as ClassifyError).code).toBe("PROVIDER_UNAVAILABLE");
     expect((events[0] as ClassifyError).message).toContain("boom");
     expect((events[0] as ClassifyError).input).toBe("src/a.ts");
   });
@@ -174,7 +191,7 @@ describe("classifyUnit", () => {
     const classifier: Classifier = async () => {
       throw new Error("surprise");
     };
-    const events: (Measurement | ClassifyError)[] = [];
+    const events: (Classification | ClassifyError)[] = [];
     for await (const event of classifyUnit(fileUnit, sensors, classifier)) events.push(event);
     expect((events[0] as ClassifyError).code).toBe("INTERNAL");
   });
@@ -185,7 +202,7 @@ describe("classifyUnit", () => {
       called = true;
       return {};
     };
-    const events: (Measurement | ClassifyError)[] = [];
+    const events: (Classification | ClassifyError)[] = [];
     for await (const event of classifyUnit(fileUnit, [], classifier)) {
       events.push(event);
     }
@@ -211,9 +228,9 @@ describe("toClassifyError", () => {
   });
 
   test("a thrown ClassifyError keeps its code; input is refined", () => {
-    const thrown = new ClassifyError("JEV_AUTH", "other.ts", "rejected");
+    const thrown = new ClassifyError("PROVIDER_AUTH", "other.ts", "rejected");
     const error = toClassifyError("src/a.ts", thrown);
-    expect(error.code).toBe("JEV_AUTH");
+    expect(error.code).toBe("PROVIDER_AUTH");
     expect(error.input).toBe("src/a.ts");
   });
 });
@@ -249,18 +266,20 @@ describe("compileElementQuestions", () => {
       validateConfig(
         {
           input: "x",
-          rules: [
-            {
-              name: "bare_rule",
-              criteria: { true: "yes", false: "no" },
-              target: "files",
-              handle: { warn: { less_than: 0.4 } },
-            },
-          ],
+          rules: {
+            use: [
+              {
+                name: "bare_rule",
+                criteria: { true: "yes", false: "no" },
+                target: "files",
+                handle: { warn: { less_than: 0.4 } },
+              },
+            ],
+          },
         },
         "inline",
       ),
-    ).toThrow(/\/rules\/0\/instructions/);
+    ).toThrow(/\/rules\/use\/0\/instructions/);
   });
 });
 
@@ -286,22 +305,47 @@ describe("classifyFile — element fan-out", () => {
       expect("elements" in state).toBe(false);
       return Object.fromEntries(Object.keys(questions).map((k) => [k, { value: 0.5 }]));
     };
-    const { measurements, errors } = await classify(content, [scoreDefs], {
+    const { classifications, errors } = await classify(content, [scoreDefs], {
       path: "src/gen.ts", // extension names the grammar; "input" (default) would WALK_FAILED
       classifier,
       concurrency: 4,
     });
-    expect(measurements).toHaveLength(12);
+    expect(classifications).toHaveLength(12);
     expect(errors).toHaveLength(0);
     expect(maxInFlight).toBeLessThanOrEqual(4);
     expect(maxInFlight).toBeGreaterThan(1); // concurrent, not sequential
   });
 });
 
+describe("classifyFile - maxInputTokens", () => {
+  test("a window smaller than the questions skips every element with a note, and calls nothing", async () => {
+    const { classifyFile } = await import("./classify.ts");
+    let calls = 0;
+    const classifier: Classifier = async () => {
+      calls++;
+      return {};
+    };
+    const result = await classifyFile(
+      {
+        kind: "file",
+        state: { path: "src/a.ts", content: "function a() {\n  return 1;\n}\n", id: "L1" },
+      },
+      [scoreFn],
+      classifier,
+      () => false,
+      { maxInputTokens: 10 },
+    );
+    expect(calls).toBe(0);
+    expect(result.events).toHaveLength(0);
+    expect(result.oversized).toHaveLength(1);
+    expect(result.oversized[0]!.limit).toBe(10);
+  });
+});
+
 describe("classifyFile — role routing", () => {
   const fnRule = scoreFn; // functions-target: judges callables only
 
-  test("a binding const gets a definitions-target measurement and zero functions-target ones", async () => {
+  test("a binding const gets a definitions-target classification and zero functions-target ones", async () => {
     const { classifyFile } = await import("./classify.ts");
     const defRule = noulDefs; // definitions-target: judges const names too
     const classifier: Classifier = async (_state, questions) =>
@@ -316,10 +360,60 @@ describe("classifyFile — role routing", () => {
     );
     const classified = events.filter((e) => !(e.event instanceof ClassifyError));
     expect(classified).toHaveLength(1); // definitions-target only
-    expect((classified[0]!.event as Measurement).rule).toBe("probe_defs");
+    expect((classified[0]!.event as Classification).rule).toBe("probe_defs");
   });
 
-  test("an arrow-function const still gets the functions-target measurement", async () => {
+  test("an element question the model never answered is an error, not a dropped reading", async () => {
+    const { classifyFile } = await import("./classify.ts");
+    const answered: Rule = { ...scoreFn, name: "probe_answered" };
+    // the model answers one of the element's two questions and declines the other
+    const classifier: Classifier = async () => ({ probe_answered: { value: 1 } });
+    const { events } = await classifyFile(
+      {
+        kind: "file",
+        state: { path: "src/sum.ts", content: "function sum(a, b) { return a + b; }\n", id: "L1" },
+      },
+      [fnRule, answered],
+      classifier,
+    );
+    const errors = events.filter((e) => e.event instanceof ClassifyError);
+    expect(events.filter((e) => !(e.event instanceof ClassifyError))).toHaveLength(1);
+    expect(errors).toHaveLength(1);
+    expect((errors[0]!.event as ClassifyError).message).toContain("probe_score");
+    // the error names its rule, so the run view can open that question at that element
+    expect((errors[0]!.event as ClassifyError).rule).toBe("probe_score");
+  });
+
+  test("a refusal is a refused classification: no error, siblings kept, malformed still errors", async () => {
+    const { classifyFile } = await import("./classify.ts");
+    const kept: Rule = { ...scoreFn, name: "probe_kept" };
+    const broken: Rule = { ...scoreFn, name: "probe_broken" };
+    const classifier: Classifier = async () =>
+      ({
+        probe_score: { refused: true },
+        probe_kept: { value: 1 },
+        probe_broken: { value: Number.NaN },
+      }) as Record<string, ClassifiedAnswer | Refusal>;
+    const { events } = await classifyFile(
+      {
+        kind: "file",
+        state: { path: "src/sum.ts", content: "function sum(a, b) { return a + b; }\n", id: "L1" },
+      },
+      [fnRule, kept, broken],
+      classifier,
+    );
+    const classifications = events.map((e) => e.event).filter(isClassification);
+    const refused = classifications.find((m) => m.rule === "probe_score")!;
+    expect(refused.refused).toBe(true);
+    expect("value" in refused).toBe(false);
+    expect(refused.input).toMatch(/^src\/sum\.ts#/);
+    expect(refused.rule).toBe("probe_score");
+    expect(classifications.find((m) => m.rule === "probe_kept")?.refused).toBeUndefined();
+    const errors = events.map((e) => e.event).filter((e) => e instanceof ClassifyError);
+    expect(errors.map((e) => e.rule)).toEqual(["probe_broken"]);
+  });
+
+  test("an arrow-function const still gets the functions-target classification", async () => {
     const { classifyFile } = await import("./classify.ts");
     const classifier: Classifier = async (_state, questions) =>
       Object.fromEntries(Object.keys(questions).map((k) => [k, { value: 0.5 }]));
@@ -337,7 +431,7 @@ describe("classifyFile — role routing", () => {
     );
     const classified = events.filter((e) => !(e.event instanceof ClassifyError));
     expect(classified).toHaveLength(1);
-    expect((classified[0]!.event as Measurement).rule).toBe("probe_score");
+    expect((classified[0]!.event as Classification).rule).toBe("probe_score");
   });
 });
 
@@ -373,7 +467,7 @@ describe("classifyFile — imports routing", () => {
     expect(classified.length).toBeGreaterThanOrEqual(1);
   });
 
-  test("the import measurement's input and span identify the import", async () => {
+  test("the import classification's input and span identify the import", async () => {
     const { classifyFile } = await import("./classify.ts");
     const { events } = await classifyFile(
       { kind: "file", state: { path: "src/app.ts", content: withImports, id: "L1-L4" } },
@@ -383,8 +477,8 @@ describe("classifyFile — imports routing", () => {
     const classified = events.filter((e) => !(e.event instanceof ClassifyError));
     expect(classified.length).toBeGreaterThanOrEqual(1);
     const first = classified[0]!;
-    // the element's identity is a classify-time uuid, not the positional wire id
-    expect((first.event as Measurement).input).toMatch(/^src\/app\.ts#[0-9a-f-]{36}$/);
+    // the element's identity is a classify-time uuid, not the positional span label
+    expect((first.event as Classification).input).toMatch(/^src\/app\.ts#[0-9a-f-]{36}$/);
     expect(first.element?.span.start.line).toBe(1);
     expect(first.element?.span.end.line).toBe(2);
   });
@@ -398,7 +492,7 @@ describe("classifyFile — imports routing", () => {
     );
     const classified = events.filter((e) => !(e.event instanceof ClassifyError));
     expect(classified).toHaveLength(1);
-    expect((classified[0]!.event as Measurement).rule).toBe("probe_score");
+    expect((classified[0]!.event as Classification).rule).toBe("probe_score");
   });
 
   test("an imports-target rule over code with no imports classifies nothing, no error", async () => {
@@ -541,7 +635,7 @@ describe("classifyFile — the file-unit token backstop", () => {
     );
     const classified = events.filter((e) => !(e.event instanceof ClassifyError));
     expect(classified.length).toBeGreaterThan(0); // element rules still measured
-    expect((classified[0]!.event as Measurement).rule).toBe("probe_defs");
+    expect((classified[0]!.event as Classification).rule).toBe("probe_defs");
   });
 
   test("a file over the cap with NO file-scope rules measures normally, no note", async () => {
@@ -574,7 +668,7 @@ describe("THE TARGET CHAIN (single source, exhaustively pinned)", () => {
     imports: "import",
   };
   test("every ruleTarget resolves true on its element shape (files is whole-unit, skipped)", () => {
-    for (const target of ruleTargets) {
+    for (const target of RULE_TARGETS) {
       if (target === "files") continue; // whole-unit: never element-addressable, by design
       if (target in singular) {
         expect(matchesTarget(target, { capture: singular[target]!, grammar: "typescript" })).toBe(
@@ -600,5 +694,25 @@ describe("THE TARGET CHAIN (single source, exhaustively pinned)", () => {
     expect(() => matchesTarget("funtions", { capture: "function", grammar: "typescript" })).toThrow(
       /unvalidated rule target/,
     );
+  });
+});
+
+describe("classifiedState", () => {
+  test("a file carries its line interval as its id, with the path first", () => {
+    const state = classifiedState({ path: "a.ts", content: "one\ntwo\nthree" });
+    expect(Object.keys(state)).toEqual(["path", "content", "id"]);
+    expect(state.id).toBe("L1-L3");
+  });
+
+  test("an element keeps the id it brings, in the same key order", () => {
+    const state = classifiedState({ path: "a.ts", source: "f()", id: "e1" });
+    expect(Object.keys(state)).toEqual(["path", "source", "id"]);
+    expect(state.id).toBe("e1");
+  });
+
+  test("includePath is set only when the caller decides it", () => {
+    expect("includePath" in classifiedState({ path: "a.ts", content: "x" })).toBe(false);
+    expect(classifiedState({ path: "a.ts", content: "x" }, false).includePath).toBe(false);
+    expect(classifiedState({ path: "a.ts", source: "x", id: "e" }, true).includePath).toBe(true);
   });
 });

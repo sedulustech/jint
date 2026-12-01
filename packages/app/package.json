@@ -4,17 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "bunx --bun vite",
+    "build": "bunx --bun vite build",
     "serve": "bun server.ts",
-    "test:component": "vitest run",
-    "check:jint": "bun ../../packages/cli/dist/cli.js --config jint.config.json src",
-    "fixtures:build": "bun tests/helpers/build-fixture.ts",
-    "fixtures:gen": "bun scripts/build-fixture.ts"
+    "test:component": "bunx --bun vitest run",
+    "check:jint": "bun ../../packages/cli/dist/cli.js --config jint.config.json src"
   },
   "dependencies": {
     "@jint/contract": "workspace:*",
-    "@jint/defaults": "workspace:*",
     "@tanstack/react-query": "^5.59.0",
     "@tanstack/react-router": "^1.170.41",
     "class-variance-authority": "^0.7.1",
@@ -26,7 +23,10 @@
     "radix-ui": "^1.6.7",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-markdown": "^10.1.0",
     "react-resizable-panels": "^3",
+    "rehype-highlight": "^7.0.2",
+    "remark-gfm": "^4.0.1",
     "shadcn": "^4.21.0",
     "tw-animate-css": "^1.4.0"
   },

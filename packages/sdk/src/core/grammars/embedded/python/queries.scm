@@ -11,26 +11,40 @@
 ; WAITING (recorded, not stretched): assignments are NOT bindings in v1 (the old table mapped
 ; none either); a python binding capture needs the same callable-refinement evidence ts got.
 
+; --- test_case: a python test is a `def test_*` function or method (pytest and unittest) --------
+; Claims the node before the method and function patterns below, so a test is a test_case wherever
+; it sits (module level or a class body) and every other function is untouched. A decorated test
+; (parametrize, fixture-marked) is claimed through its wrapper so the decorators travel with it.
+; Leaf: helper functions nested inside a test are its body.
+((function_definition name: (identifier) @name) @test_case
+  (#match? @name "^test(_|[A-Z])")
+  (#set! "capture.test_case.definition" "true")
+  (#set! "capture.test_case.leaf" "true"))
+((decorated_definition (function_definition name: (identifier) @name)) @test_case
+  (#match? @name "^test(_|[A-Z])")
+  (#set! "capture.test_case.definition" "true")
+  (#set! "capture.test_case.leaf" "true"))
+
 ; --- declarations ----------------------------------------------------------------------------
 ; methods: the FIRST STRUCTURAL-CONTEXT capture - @method is captured positionally (a
 ; function_definition sitting in a class body), not nominally (the node type alone is shared with
 ; free functions). Pattern order makes the context capture win over the bare @function pattern
-; for the same node; a function nested INSIDE a method is suppressed by the method's opaque
+; for the same node; a function nested INSIDE a method is suppressed by the method's leaf
 ; interior (same-capture collapse), so only class-body methods surface. Undecorated methods are
 ; anchored as DIRECT children of the class body; decorated ones are captured through their
 ; decorated_definition wrapper (earlier than the bare @function wrapper pattern - priority), so
 ; the method's own decorators travel with it.
-(class_definition name: (identifier) @name) @class ; @priority
-(class_definition body: (block (function_definition name: (identifier) @name) @method)) ; @priority
+(class_definition name: (identifier) @name body: (_)? @body) @class ; @priority
+(class_definition body: (block (function_definition name: (identifier) @name body: (_)? @body) @method)) ; @priority
 (class_definition
-  body: (block (decorated_definition (function_definition name: (identifier) @name)) @method)) ; @priority
-(function_definition name: (identifier) @name) @function ; @priority
+  body: (block (decorated_definition (function_definition name: (identifier) @name body: (_)? @body)) @method)) ; @priority
+(function_definition name: (identifier) @name body: (_)? @body) @function ; @priority
 
 ; ABSORB: decorated definitions (decorator prefixes travel with the element)
 ; @priority: a decorated_definition is a function, a method, OR a class - the earlier context
 ; pattern takes decorated methods; the remaining two never share a node
-(decorated_definition (function_definition name: (identifier) @name)) @function ; @priority
-(decorated_definition (class_definition name: (identifier) @name)) @class ; @priority
+(decorated_definition (function_definition name: (identifier) @name body: (_)? @body)) @function ; @priority
+(decorated_definition (class_definition name: (identifier) @name body: (_)? @body)) @class ; @priority
 
 ; --- imports ----------------------------------------------------------------------------------
 ; capture.import.merge contiguous: adjacent imports merge per CONTIGUOUS RUN - the engine default
@@ -41,7 +55,9 @@
 ((future_import_statement) @import (#set! "capture.import.merge" "contiguous"))
 
 ; --- comments and docstrings -------------------------------------------------------------------
-(comment) @comment
+; The file header: the comment run that opens the file documents the file, not the definition below.
+((module . (comment) @comment) (#set! "docstring.owner" "module")) ; @priority
+((comment) @comment (#set! "capture.comment.merge" "contiguous")) ; @priority
 
 ; The docstring of a definition: the FIRST statement of its body wrapping a string.
 ; @priority: the docstring capture coexists with the definition capture (different nodes)
@@ -49,4 +65,4 @@
 (class_definition body: (block . (expression_statement (string) @docstring))) ; @priority
 
 ; The module docstring: the file's first statement wrapping a string.
-(module . (expression_statement (string) @docstring)) ; @priority
+(module . (comment)* . (expression_statement (string) @docstring)) ; @priority

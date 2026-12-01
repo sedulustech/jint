@@ -11,10 +11,15 @@ import { decompose } from "./walk.ts";
 // asserted explicitly rather than skipped.
 
 const SOURCES: Record<string, string> = {
+  bash: '# bash doc\nadd() {\n  # inline note\n  echo "$1"\n}\n\n# bash loose\n',
   c: "// c doc\nint add(int a, int b) {\n  // inline note\n  return a + b;\n}\n\n// c loose\n",
   cpp: "// cpp doc\nint add(int a, int b) {\n  // inline note\n  return a + b;\n}\n\n// cpp loose\n",
   css: "/* css doc, no definitions in css */\nbody { color: red; }\n\n/* css loose */\n",
   go: "package p\n\n// go doc\nfunc Add(a int) int {\n  // inline note\n  return a\n}\n\n// go loose\n",
+  json: '// json doc\n{ "a": 1 }\n\n// json loose\n',
+  query: "; query doc\n(add (a) @a) @add\n\n; query loose\n",
+  toml: "# toml doc\na = 1\n\n# toml loose\n",
+  yaml: "# yaml doc\na: 1\n\n# yaml loose\n",
   markdown: "# Title\n\nSome prose. Markdown has no comment capture (WAITING ledger).\n",
   php: "<?php\n// php doc\nfunction add($a) {\n  // inline note\n  return $a;\n}\n\n// php loose\n",
   python:
@@ -24,7 +29,7 @@ const SOURCES: Record<string, string> = {
     "// ts doc\nexport function add(a: number): number {\n  // inline note\n  return a;\n}\n\n// ts loose\n",
 };
 
-describe("comment-target pair split across all nine grammars", () => {
+describe("comment-target pair split across every grammar", () => {
   test("every grammar is registered with a probe source", () => {
     expect(Object.keys(SOURCES).sort()).toEqual([...knownLanguages()].sort());
   });
@@ -69,7 +74,14 @@ describe("comment-target pair split across all nine grammars", () => {
     test(
       language + ": a documented definition draws the pair frame ONCE (no double fire)",
       async () => {
-        if (language === "css" || language === "markdown") return; // no definitions / no comments
+        if (
+          language === "css" ||
+          language === "json" ||
+          language === "toml" ||
+          language === "yaml" ||
+          language === "markdown"
+        )
+          return; // no definitions / no comments
         const inv = await decompose(SOURCES[language]!, language);
         const elements = [...inv.definitions, ...inv.comments, ...inv.imports];
         // the leading doc comment text appears in exactly one comments-target frame

@@ -17,9 +17,27 @@ function opText(c: { greater_than?: number; less_than?: number }): string {
 /** The single-line threshold summary for one rule's handle data. */
 function handleLine(rule: Rule): string {
   const h = rule.handleData;
-  if (h === undefined) return "no handle (measurement only)";
+  if (h === undefined) return "no handle (classification only)";
   if ("map" in h) {
     return "level map: " + h.map.join(" / ");
+  }
+  if ("choices" in h) {
+    // one tier per option label: the levels inline, the messages after them
+    const entries = Object.entries(h.choices);
+    const undecided =
+      h.undecided !== undefined
+        ? " / undecided margin < " + h.undecided.margin + " " + h.undecided.level
+        : "";
+    const line =
+      "choice map: " +
+      entries.map(([label, t]) => label + " " + (typeof t === "string" ? t : t.level)).join(" / ") +
+      undecided;
+    const messages = [...entries.map(([, t]) => t), ...(h.undecided ? [h.undecided] : [])].flatMap(
+      (t) => (typeof t !== "string" && t.message !== undefined ? [t.message] : []),
+    );
+    return messages.length > 0
+      ? line + " · " + messages.map((m) => '"' + m + '"').join(" · ")
+      : line;
   }
   const parts: string[] = [];
   if (h.warn !== undefined) parts.push("warn " + opText(h.warn));
@@ -34,11 +52,6 @@ function handleLine(rule: Rule): string {
   return messages.length > 0 ? line + " · " + messages.map((m) => '"' + m + '"').join(" · ") : line;
 }
 
-/**
- * Describe one rule in full prose. Every field that defines what the rule measures is present:
- * target (what it judges), instructions (the question), criteria (the boundary), handle (when it
- * fires).
- */
 export function describeRule(rule: Rule): string {
   const lines: string[] = [];
   lines.push(
@@ -55,8 +68,9 @@ export function describeRule(rule: Rule): string {
       lines.push("  1  " + c.true);
       lines.push("  0  " + c.false);
     } else if (Array.isArray(c)) {
-      // score rubric: one line per level
       c.forEach((level, i) => lines.push("  " + i + "  " + level));
+    } else {
+      for (const [label, meaning] of Object.entries(c)) lines.push("  " + label + "  " + meaning);
     }
   }
   return lines.join("\n");

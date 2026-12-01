@@ -1,0 +1,366 @@
+---
+import Layout from "./Layout.astro";
+import { docGroups, labelOf, type Doc } from "../lib/docs";
+import HeaderLogo from "../components/HeaderLogo.astro";
+import HeaderTools from "../components/HeaderTools.astro";
+import CompanyFooter from "../components/CompanyFooter.astro";
+import PrimaryButton from "../components/PrimaryButton.astro";
+import CopyCode from "../components/CopyCode.astro";
+import FigureZoom from "../components/FigureZoom.astro";
+import MenuToggle from "../components/MenuToggle.astro";
+
+/**
+ * A doc page, or another page in the docs' frame (the download page): that one brings its own title
+ * and description and gets the sidebar with no page marked, and no pager.
+ */
+type Props = { doc: Doc } | { doc?: undefined; title: string; description: string; noindex?: boolean };
+
+const props = Astro.props;
+const doc = props.doc;
+const current = doc?.id;
+const groups = await docGroups();
+// The sidebar's order as one ring: the last page's next is the first, the first page's previous the last.
+const ring = groups.flatMap((group) => group.docs);
+const at = ring.findIndex((entry) => entry.id === current);
+const previous =
+  doc !== undefined && ring.length > 1 ? ring[(at - 1 + ring.length) % ring.length] : undefined;
+const next = doc !== undefined && ring.length > 1 ? ring[(at + 1) % ring.length] : undefined;
+const site = Astro.site ?? new URL("https://jint.sh");
+const title = doc === undefined ? props.title : `${doc.data.title} - jint docs`;
+const description = doc === undefined ? props.description : doc.data.description;
+const noindex = doc === undefined && props.noindex === true;
+const jsonLd = doc === undefined ? [] : docJsonLd(doc, site);
+
+function docJsonLd(doc: Doc, site: URL): object[] {
+  const name = doc.data.title;
+  const pageUrl = new URL(`/docs/${doc.id}/`, site).href;
+  return [
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    headline: name,
+    description,
+    url: pageUrl,
+    inLanguage: "en",
+    isPartOf: { "@type": "WebSite", name: "jint", url: site.href },
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "jint", item: site.href },
+      { "@type": "ListItem", position: 2, name: "docs", item: new URL("/docs/what-is-jint/", site).href },
+      { "@type": "ListItem", position: 3, name: name, item: pageUrl },
+    ],
+  },
+  ];
+}
+---
+
+<Layout
+  {title}
+  {description}
+  {jsonLd}
+  {noindex}
+  type={doc === undefined ? "website" : "article"}
+  markdown={doc === undefined ? undefined : `/docs/${doc.id}.md`}
+>
+  <div class="page">
+    <header>
+      <HeaderLogo />
+      <div class="header-end">
+        <HeaderTools />
+        <MenuToggle />
+      </div>
+    </header>
+    <div class="body">
+      <nav id="docs-nav" aria-label="docs">
+        {
+          groups.map((group) => (
+            <section>
+              <h2>{group.label}</h2>
+              <ul>
+                {group.docs.map((entry) => (
+                  <li>
+                    <a
+                      href={`/docs/${entry.id}/`}
+                      aria-current={entry.id === current ? "page" : undefined}
+                    >
+                      {labelOf(entry)}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))
+        }
+      </nav>
+      <main>
+        <slot />
+        {
+          previous && next && (
+            <footer class="pager" aria-label="pages">
+              <PrimaryButton href={`/docs/${previous.id}/`} rel="prev">
+                <span class="page-link">
+                  <span>Previous</span>
+                  {labelOf(previous)}
+                </span>
+              </PrimaryButton>
+              <PrimaryButton href={`/docs/${next.id}/`} rel="next">
+                <span class="page-link next">
+                  <span>Next</span>
+                  {labelOf(next)}
+                </span>
+              </PrimaryButton>
+            </footer>
+          )
+        }
+      </main>
+      <CopyCode />
+      <FigureZoom />
+    </div>
+    <CompanyFooter placement="page-end" />
+  </div>
+</Layout>
+
+<style>
+  .page {
+    max-width: 72rem;
+    margin-inline: auto;
+    padding-block: var(--s3) var(--s6);
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: var(--s3);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .header-end {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+  }
+
+  /* The sidebar is part of the page, not pinned: it scrolls away with the document. */
+  .body {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 1fr);
+    gap: var(--s6);
+    padding-top: var(--s4);
+  }
+
+  nav {
+    display: grid;
+    gap: var(--s4);
+    align-content: start;
+  }
+
+  nav h2 {
+    margin: 0 0 var(--s2);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  nav ul {
+    display: grid;
+    gap: var(--s1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.85rem;
+  }
+
+  nav a {
+    display: block;
+    text-decoration: none;
+    color: var(--muted);
+  }
+
+  nav a:hover,
+  nav a:focus-visible {
+    color: var(--fg);
+    outline: none;
+  }
+
+  nav a[aria-current="page"] {
+    color: var(--fg);
+    font-weight: 600;
+  }
+
+  main {
+    min-width: 0;
+    max-width: 48rem;
+    font-size: 0.9rem;
+    line-height: 1.7;
+  }
+
+  .pager {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--s2);
+    margin-top: var(--s6);
+    padding-top: var(--s3);
+    border-top: 1px solid var(--rule);
+  }
+
+  .page-link {
+    display: grid;
+    gap: 0.25rem;
+    justify-self: start;
+    padding-block: var(--s1);
+    color: var(--fg);
+  }
+
+  .page-link.next {
+    justify-self: end;
+    text-align: right;
+  }
+
+  .page-link span {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  @media (max-width: 48rem) {
+    .body {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--s4);
+    }
+
+    /* the header stays pinned flush to the top, so nothing scrolls above it and the menu button is always reachable */
+    .page {
+      padding-top: 0;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      padding-block: var(--s2);
+      background: var(--bg);
+    }
+
+    /* with scripts on, the menu button opens the sidebar as a panel over the page; without them it stays a plain list */
+    nav[data-collapsible]:not([data-open]) {
+      display: none;
+    }
+
+    nav[data-open] {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      overflow-y: auto;
+      padding: 6rem var(--s2) var(--s4);
+      background: var(--bg);
+    }
+  }
+</style>
+
+<style is:global>
+  main :is(h1, h2, h3) {
+    line-height: 1.3;
+    margin-block: var(--s4) var(--s2);
+  }
+
+  main :is(h1, h2, h3)::first-letter {
+    text-transform: uppercase;
+  }
+
+  main h1 {
+    margin-top: 0;
+    font-size: 1.5rem;
+  }
+
+  main h2 {
+    font-size: 1.15rem;
+  }
+
+  main h3 {
+    font-size: 1rem;
+  }
+
+  main p,
+  main ul,
+  main ol {
+    margin-block: 0 var(--s2);
+  }
+
+  /* a docs/figures/ SVG: no padding of its own, so its spacing is set here */
+  main figure {
+    margin: var(--s4);
+  }
+
+  main figure > svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  /* on a phone every pixel of width is legibility: the figure takes the full column */
+  @media (max-width: 48rem) {
+    main figure {
+      margin-inline: 0;
+    }
+  }
+
+  main pre {
+    /* long lines wrap at the block: a line that scrolls off the page is unreadable */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin-block: 0 var(--s2);
+    padding: var(--s2);
+    border: 1px solid var(--rule);
+    background: var(--code-bg);
+    font-size: var(--code-size);
+    line-height: 1.6;
+  }
+
+  main code {
+    font-size: 0.85em;
+  }
+
+  /* a block's or a table's own code is the block's size, not a smaller one inside it */
+  main pre code,
+  main table code {
+    font-size: inherit;
+  }
+
+  /* inline code takes the code block's background; a block's own <code> stays flat */
+  main :not(pre) > code {
+    padding: 0.1em 0.35em;
+    background: var(--code-bg);
+  }
+
+  main table {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    overflow-x: auto;
+    margin-block: 0 var(--s2);
+    border-collapse: collapse;
+    background: var(--code-bg);
+    font-size: var(--code-size);
+  }
+
+  main th,
+  main td {
+    border: 1px solid var(--rule);
+    padding: var(--s1) var(--s2);
+    text-align: left;
+  }
+
+  /* Dual-theme highlighting: each token carries both colors, the color scheme picks one. */
+  .astro-code,
+  .astro-code span {
+    color: light-dark(var(--shiki-light), var(--shiki-dark));
+  }
+</style>

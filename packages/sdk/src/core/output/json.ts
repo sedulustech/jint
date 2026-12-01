@@ -4,16 +4,22 @@
  * operational messages are the raw-line renderer's stderr concern, never embedded here.
  */
 
-import pkg from "../../../package.json";
+import { VERSION } from "../version.ts";
+import { reportStatus } from "./status.ts";
 import type { LintReport } from "../lint.ts";
-import type { Finding } from "@jint/contract";
+import type { Finding, Classification } from "@jint/contract";
 
 export function renderJson(report: LintReport): string {
+  const verdict = reportStatus(report);
   return (
     JSON.stringify(
       {
         tool: "jint",
-        version: pkg.version,
+        version: VERSION,
+        // The verdict: pass, warn or fail, for the run and for each input file. It follows the exit
+        // code, so a script reads one answer from either.
+        status: verdict.status,
+        inputs: verdict.inputs,
         // The run pointer: the same recordSummary the stderr notice names. Absent only when no
         // classifier call started a run (a report without captures). Direct optional properties:
         // this object feeds JSON.stringify only, which drops undefined - absent and
@@ -29,29 +35,43 @@ export function renderJson(report: LintReport): string {
           span: { start: s.spanStart, end: s.spanEnd },
           content: s.content,
         })),
-        measurements: report.measurements.map((m) => ({
-          rule: m.rule,
-          input: m.input,
-          value: m.value,
-          // score rules only: the distribution the value summarizes
-          probabilities: m.probabilities,
-          confidence: m.confidence,
-          element: m.element,
-        })),
+        classifications: report.classifications.map(
+          (m): Classification =>
+            m.refused
+              ? {
+                  rule: m.rule,
+                  input: m.input,
+                  refused: true,
+                  cached: m.cached,
+                  element: m.element,
+                }
+              : {
+                  rule: m.rule,
+                  input: m.input,
+                  value: m.value,
+                  // score and choice rules only: the distribution the value summarizes
+                  probabilities: m.probabilities,
+                  confidence: m.confidence,
+                  choice: m.choice,
+                  cached: m.cached,
+                  element: m.element,
+                },
+        ),
         // Literal ternary branches, NOT conditional spreads: the annotation makes this a typed
-        // return position, so excess-property checking fires — a field the wire shape does not
+        // return position, so excess-property checking fires — a field the report schema does not
         // declare is a COMPILE error here, not a silently dropped key. (undefined properties
-        // drop under JSON.stringify, so the bytes match the old spreads.)
+        // drop under JSON.stringify, so the bytes match those of a conditional spread.)
         findings: report.findings.map(
           (s): Finding => ({
             rule: s.rule,
             input: s.input,
             value: s.value,
             severity: s.severity,
-            // the measurement's certainty rides the finding: an agent reading findings alone sees
-            // a coin-flip without fetching the measurement (undefined drops, the key omits)
-            confidence: s.confidence !== undefined ? s.confidence : undefined,
             probabilities: s.probabilities !== undefined ? s.probabilities : undefined,
+            confidence: s.confidence !== undefined ? s.confidence : undefined,
+            choice: s.choice !== undefined ? s.choice : undefined,
+            cached: s.cached !== undefined ? s.cached : undefined,
+            undecided: s.undecided !== undefined ? s.undecided : undefined,
             message: s.message !== undefined ? s.message : undefined,
             location:
               s.location !== undefined
@@ -64,14 +84,15 @@ export function renderJson(report: LintReport): string {
           input: e.input,
           code: e.code,
           message: e.message,
+          rule: e.rule,
         })),
         // In-band degradation (oversized skips, scope exclusions): the same array the raw-line
-        // renderer prints on stderr — a machine consumer gets the identical signal, never less
-        // (review 396888e finding 1: visibility that stops at the human renderer is not
-        // visibility). Deterministic order is established by collectReport.
+        // renderer prints on stderr — a machine consumer gets the identical signal, never less:
+        // visibility that stops at the human renderer is not visibility. Deterministic order is
+        // established by collectReport.
         notes: report.notes,
         // The self-description of every rule that ran: a report reads without the config (the
-        // criteria text and the compiled tiers ride along; instructions stay config provenance).
+        // instructions, criteria text and the compiled tiers ride along).
         rules: report.rules,
       },
       null,

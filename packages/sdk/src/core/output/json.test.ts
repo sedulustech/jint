@@ -8,9 +8,9 @@ import type { LintReport } from "../lint.ts";
 const report: LintReport = {
   notes: [],
   rules: [],
-  measurements: [
+  classifications: [
     { rule: "is_name_purposeful", input: "src/a.ts", value: 0.5347219 },
-    { rule: "is_vocabulary_consistent", input: "src/a.ts", value: 0.9 },
+    { rule: "has_filename_mismatch", input: "src/a.ts", value: 0.9 },
   ],
   findings: [
     {
@@ -18,7 +18,6 @@ const report: LintReport = {
       input: "src/a.ts",
       value: 0.5347219,
       severity: "warn",
-      confidence: 0,
       probabilities: { "0": 0.5, "1": 0, "2": 0.5 },
     },
     {
@@ -38,7 +37,10 @@ const report: LintReport = {
       },
     },
   ],
-  errors: [new ClassifyError("JEV_UNAVAILABLE", "src/b.ts", "jev unreachable")],
+  errors: [
+    new ClassifyError("PROVIDER_UNAVAILABLE", "src/b.ts", "provider unreachable"),
+    new ClassifyError("PROVIDER_RESPONSE_INVALID", "src/c.ts#L4", "no answer", { rule: "r" }),
+  ],
 };
 
 describe("renderJson", () => {
@@ -48,12 +50,11 @@ describe("renderJson", () => {
     expect(Value.Check(REPORT_SCHEMA, parsed)).toBe(true);
     expect(parsed.tool).toBe("jint");
     expect(parsed.errors).toEqual([
-      { input: "src/b.ts", code: "JEV_UNAVAILABLE", message: "jev unreachable" },
+      { input: "src/b.ts", code: "PROVIDER_UNAVAILABLE", message: "provider unreachable" },
+      { input: "src/c.ts#L4", code: "PROVIDER_RESPONSE_INVALID", message: "no answer", rule: "r" },
     ]);
   });
 
-  // v1.3 self-containment: note (legend text) and location serialize; a renderer never reaches
-  // into criteria or recorded requests for display data.
   test("score findings carry note + location; the report is self-contained", () => {
     const parsed = JSON.parse(renderJson(report));
     expect(parsed.findings[0]).not.toHaveProperty("note");
@@ -63,21 +64,32 @@ describe("renderJson", () => {
 
   test("values pass through untouched (no rounding)", () => {
     const parsed = JSON.parse(renderJson(report));
-    expect(parsed.measurements[0]!.value).toBe(0.5347219);
+    expect(parsed.classifications[0]!.value).toBe(0.5347219);
+  });
+
+  test("a refused classification serializes without a value and validates", () => {
+    const refused: LintReport = {
+      ...report,
+      classifications: [{ rule: "is_function_srp", input: "src/a.ts#u", refused: true }],
+      findings: [],
+    };
+    const parsed = JSON.parse(renderJson(refused));
+    expect(parsed.classifications).toEqual([
+      { rule: "is_function_srp", input: "src/a.ts#u", refused: true },
+    ]);
+    expect(Value.Check(REPORT_SCHEMA, parsed)).toBe(true);
   });
 
   test("empty report renders with empty arrays", () => {
     const parsed = JSON.parse(
-      renderJson({ measurements: [], findings: [], errors: [], notes: [], rules: [] }),
+      renderJson({ classifications: [], findings: [], errors: [], notes: [], rules: [] }),
     );
-    expect(parsed.measurements).toEqual([]);
+    expect(parsed.classifications).toEqual([]);
     expect(parsed.findings).toEqual([]);
     expect(parsed.errors).toEqual([]);
     expect(parsed.notes).toEqual([]);
   });
 
-  // Review 396888e finding 1: notes (scope exclusions, oversized skips) are in-band SIGNAL —
-  // the machine shape carries them too, after errors, or --json runs report scoping as silence.
   test("notes serialize after errors", () => {
     const noted: LintReport = {
       ...report,
@@ -92,21 +104,38 @@ describe("renderJson", () => {
     expect(keys.indexOf("notes")).toBeGreaterThan(keys.indexOf("errors"));
   });
 
-  // The finding's certainty rides the wire: copied from the measurement when present, omitted
-  // (key absent, not null) when the answer had none - an agent reads findings alone.
-  test("findings carry confidence + probabilities when the answer had them; keys omit otherwise", () => {
+  test("findings carry probabilities when the answer had them; the key omits otherwise", () => {
     const parsed = JSON.parse(renderJson(report));
-    expect(parsed.findings[0]!.confidence).toBe(0);
     expect(parsed.findings[0]!.probabilities).toEqual({ "0": 0.5, "1": 0, "2": 0.5 });
-    expect(parsed.findings[1]).not.toHaveProperty("confidence");
     expect(parsed.findings[1]).not.toHaveProperty("probabilities");
+  });
+
+  test("classifications and findings carry the provider's confidence; the key omits otherwise", () => {
+    const withConfidence: LintReport = {
+      ...report,
+      classifications: [
+        { rule: "r", input: "src/a.ts", value: 1.2, probabilities: { "1": 1 }, confidence: 0.36 },
+        { rule: "q", input: "src/a.ts", value: 0.5 },
+        { rule: "z", input: "src/a.ts", refused: true },
+      ],
+      findings: [
+        { rule: "r", input: "src/a.ts", value: 1.2, severity: "warn", confidence: 0.36 },
+        { rule: "q", input: "src/a.ts", value: 0.5, severity: "warn" },
+      ],
+    };
+    const parsed = JSON.parse(renderJson(withConfidence));
+    expect(Value.Check(REPORT_SCHEMA, parsed)).toBe(true);
+    expect(parsed.classifications[0].confidence).toBe(0.36);
+    expect(parsed.classifications[1]).not.toHaveProperty("confidence");
+    expect(parsed.classifications[2]).not.toHaveProperty("confidence");
+    expect(parsed.findings[0].confidence).toBe(0.36);
+    expect(parsed.findings[1]).not.toHaveProperty("confidence");
   });
 
   test("output contains no ANSI escape codes", () => {
     expect(renderJson(report)).not.toContain("\x1b");
   });
 
-  // The run pointer: top-level run {id, dir}, present only on reports from recorded runs.
   test("run pointer serializes when set; capture-less reports omit it", () => {
     const withRun = { ...report, run: { id: "1791916340873", dir: "/tmp/x/runs/1791916340873" } };
     const parsed = JSON.parse(renderJson(withRun));

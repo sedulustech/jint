@@ -26,14 +26,14 @@ describe("logger", () => {
   test("debug level passes debug entries as one JSON object per line", () => {
     capture();
     setLogLevel("debug");
-    log("debug", "unit failed", { file: "a.ts", errorCode: "JEV_UNAVAILABLE" });
+    log("debug", "unit failed", { file: "a.ts", errorCode: "PROVIDER_UNAVAILABLE" });
     expect(captured).toHaveLength(1);
     const entry = JSON.parse(captured[0]![0] as string);
     expect(entry).toEqual({
       level: "debug",
       msg: "unit failed",
       file: "a.ts",
-      errorCode: "JEV_UNAVAILABLE",
+      errorCode: "PROVIDER_UNAVAILABLE",
     });
   });
 
@@ -56,10 +56,10 @@ describe("logger", () => {
   test("fields-first structure, message last", () => {
     capture();
     setLogLevel("info");
-    log("info", "run complete", { measurements: 5, findings: 0 });
+    log("info", "run complete", { classifications: 5, findings: 0 });
     const entry = JSON.parse(captured[0]![0] as string);
     expect(entry.level).toBe("info");
     expect(entry.msg).toBe("run complete");
-    expect(entry.measurements).toBe(5);
+    expect(entry.classifications).toBe(5);
   });
 });

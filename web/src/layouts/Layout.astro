@@ -1,0 +1,207 @@
+---
+interface Props {
+  /** every page names itself: the layout has no default title or description */
+  title: string;
+  description: string;
+  /** social-card image path; defaults to the sitewide card */
+  image?: string;
+  /** what the social image shows, including any text printed on it */
+  imageAlt?: string;
+  /** og:type: "website" for pages, "article" for docs */
+  type?: "website" | "article";
+  /** keep the page out of search indexes (the 404 page) */
+  noindex?: boolean;
+  /** schema.org objects, rendered as one JSON-LD script */
+  jsonLd?: object[];
+  /** the raw-markdown twin of this page, advertised to agents */
+  markdown?: string;
+}
+
+const {
+  title,
+  description,
+  image = "/og.png",
+  imageAlt = "The jint logo: nested white square brackets around a white rectangle, on black.",
+  type = "website",
+  noindex = false,
+  jsonLd = [],
+  markdown,
+} = Astro.props;
+
+const site = Astro.site ?? new URL("https://jint.sh");
+const canonical = new URL(Astro.url.pathname, site).href;
+const imageUrl = new URL(image, site).href;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="description" content={description} />
+    <meta name="generator" content={Astro.generator} />
+    <meta name="theme-color" content="#f1f0ea" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000" media="(prefers-color-scheme: dark)" />
+    <meta name="robots" content={noindex ? "noindex" : "index, follow"} />
+    <link rel="canonical" href={canonical} />
+    {markdown && <link rel="alternate" type="text/markdown" href={new URL(markdown, site).href} />}
+    <link rel="sitemap" href="/sitemap.xml" />
+    <meta property="og:site_name" content="jint" />
+    <meta property="og:type" content={type} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={imageUrl} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={imageAlt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={imageUrl} />
+    <meta name="twitter:image:alt" content={imageAlt} />
+    {jsonLd.length > 0 && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
+    <title>{title}</title>
+    <script is:inline>
+      // Resolve the theme before first paint. localStorage 'theme' is 'light' | 'dark' | absent (system).
+      (() => {
+        try {
+          const t = localStorage.getItem("theme");
+          if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+        } catch {
+          // blocked storage: follow the system
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
+
+<style is:global>
+
+  @font-face {
+    font-family: "IBM Plex Mono";
+    src: url("/fonts/ibm-plex-mono/IBMPlexMono-Regular.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "IBM Plex Mono";
+    src: url("/fonts/ibm-plex-mono/IBMPlexMono-Medium.woff2") format("woff2");
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
+  }
+
+  @font-face {
+    font-family: "IBM Plex Mono";
+    src: url("/fonts/ibm-plex-mono/IBMPlexMono-SemiBold.woff2") format("woff2");
+    font-weight: 600;
+    font-style: normal;
+    font-display: swap;
+  }
+
+  /*
+   * The palette: seven tokens, one definition each. light-dark(light, dark) follows color-scheme:
+   * the system's by default, the toggle's data-theme when one is set. A color that is not one of
+   * these seven does not belong on the site.
+   */
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f1f0ea, #000); /* the page */
+    --fg: light-dark(#000, #fff); /* text and icons */
+    --muted: light-dark(#5c5c57, #a3a3a3); /* secondary text */
+    --rule: light-dark(#d6d4ca, #333); /* borders and dividers */
+    --code-bg: light-dark(#e8e6dc, #1a1a1a); /* code blocks, inline code and tables */
+    --sev-warn: light-dark(#b45309, #fcd34d); /* warn findings, the app's severity colors */
+    --sev-error: light-dark(#b91c1c, #f87171); /* error findings */
+    --code-size: 0.8rem; /* code blocks and tables share one size */
+    --font-body: "IBM Plex Mono", ui-monospace, monospace;
+    /* spacing: one 8px grid, every gap and pad is a multiple */
+    --s1: 0.5rem;
+    --s2: 1rem;
+    --s3: 1.5rem;
+    --s4: 2rem;
+    --s6: 3rem;
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  /* Scrollbars wear the page's own colors. The standard properties cover Firefox, Chromium 121+ and
+     Safari 26.2+; older Safari and Chromium get the -webkit- pseudo-elements, only where the
+     standard ones are missing (when both apply, Chromium ignores the pseudo-elements). */
+  :root {
+    scrollbar-color: var(--muted) var(--bg);
+  }
+
+  /* only where scrollbar-color exists: a non-auto scrollbar-width switches the -webkit- styling off */
+  @supports (scrollbar-color: auto) {
+    * {
+      scrollbar-width: thin;
+    }
+  }
+
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: var(--bg);
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--muted);
+      border: 2px solid var(--bg);
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--fg);
+    }
+  }
+
+  /* selection is the page's own two colors, not the browser's blue */
+  ::selection {
+    background: var(--fg);
+    color: var(--bg);
+  }
+
+  html {
+    /* reserve the scrollbar's width on every page: a short doc must not shift the layout */
+    scrollbar-gutter: stable;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--bg);
+    padding-inline: max(16px, env(safe-area-inset-left, 0px))
+      max(16px, env(safe-area-inset-right, 0px));
+  }
+
+  a {
+    color: inherit;
+    text-underline-offset: 0.2em;
+  }
+</style>

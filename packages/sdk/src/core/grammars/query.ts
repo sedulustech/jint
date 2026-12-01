@@ -5,8 +5,7 @@
  *
  * Capture vocabulary (frozen for v1; a capture name is an identity, never a label):
  *
- * @function @method @class @type @binding @comment @import - what one element IS (singular) import
- *   { SHARED_LANES } from "./shared.ts";
+ * @function @method @class @type @binding @comment @import - what one element IS (singular)
  * @name - the element's declared name (render-only; never an identity)
  *
  * Policy shipped with the typescript port (design: grammar-loading, evidence-first):
@@ -18,7 +17,7 @@
  *     bare-pattern match dies under the wrapper match); different-capture overlap is legal
  *     (a method inside its class).
  *   - per-capture descent defaults: a @type element's interior surfaces (a method is an element of
- *     its own); a @function or @binding interior is OPAQUE to DIFFERENT captures - a local binding
+ *     its own); a @function or @binding interior is a LEAF to DIFFERENT captures - a local binding
  *     inside a function body is implementation - while a SAME-capture nest surfaces as a child of
  *     its own unless it is absorb-shaped (nested function declarations; the it/beforeEach calls
  *     inside a describe composite). This is the query shape of the old composite-descent limit,
@@ -30,7 +29,8 @@
  * NAMES a query uses, never on the nodes they will bind.
  */
 
-import { ruleTargets } from "@jint/contract";
+import { RULE_TARGETS } from "@jint/contract";
+import { CAPTURE_ADDRESS, CAPTURE_NAME } from "@jint/contract/schema";
 import {
   isSharedCapture,
   SHARED_ELEMENT_CAPTURES,
@@ -42,6 +42,8 @@ export type { SuppressionShape };
 import { Query, type QueryMatch } from "web-tree-sitter";
 import { SetupError, type Span } from "../types.ts";
 import { grammar, knownLanguages, type GrammarRegistry } from "./grammars.ts";
+
+export const BASE_MARKER = "; --- the grammar's own queries.scm, extended above ---";
 
 /**
  * A capture name: a shared capture, or one the owning grammar's .scm declares with a
@@ -63,17 +65,60 @@ export function scmCapturePolicy(scm: string): ReadonlyMap<string, Partial<Suppr
     const match = directive.name.match(CAPTURE_DIRECTIVE);
     if (match === null) continue;
     const [capture, knob] = [match[1]!, match[2]!];
-    if (knob !== "opaque" && knob !== "absorbTail") continue;
+    if (knob !== "leaf" && knob !== "absorbTail") continue;
     const prior = declared.get(capture) ?? {};
-    const shape: { absorbTail?: number; opaque?: boolean } = { ...prior };
-    if (knob === "opaque") shape.opaque = directive.value === "true";
+    const shape: { absorbTail?: number; leaf?: boolean } = { ...prior };
+    if (knob === "leaf") shape.leaf = directive.value === "true";
     else shape.absorbTail = Number(directive.value);
     declared.set(capture, shape);
   }
   return declared;
 }
 
-/** Captures whose same-capture runs merge into one element, with the declared mode. */
+/** Capture name to the capture whose nodes its text leaves out. */
+export function scmCaptureOmits(scm: string): ReadonlyMap<string, string> {
+  return captureSettings(scm, "omit");
+}
+
+function omittedPatterns(
+  scm: string,
+  knob: "nameOmit" | "keyOmit" | "valueOmit",
+): ReadonlyMap<string, RegExp> {
+  const declared = captureSettings(scm, knob);
+  return new Map([...declared].map(([capture, value]) => [capture, new RegExp(value, "gu")]));
+}
+
+export const scmNameOmits = (scm: string): ReadonlyMap<string, RegExp> =>
+  omittedPatterns(scm, "nameOmit");
+
+export const scmKeyOmits = (scm: string): ReadonlyMap<string, RegExp> =>
+  omittedPatterns(scm, "keyOmit");
+
+export const scmValueOmits = (scm: string): ReadonlyMap<string, RegExp> =>
+  omittedPatterns(scm, "valueOmit");
+
+/** Capture name to the language its text is written in. */
+export const scmInjections = (scm: string): ReadonlyMap<string, string> =>
+  captureSettings(scm, "injection");
+
+export function scmCommentlessCaptures(scm: string): ReadonlySet<string> {
+  const declared = [...captureSettings(scm, "ownsComments")];
+  return new Set(declared.filter(([, value]) => value === "false").map(([capture]) => capture));
+}
+
+/** A .scm string's value: a backslash there escapes the next character. */
+const unescaped = (text: string): string => text.replace(/\\(.)/g, "$1");
+
+function captureSettings(scm: string, knob: string): ReadonlyMap<string, string> {
+  const settings = new Map<string, string>();
+  for (const directive of scmDirectives(scm)) {
+    const match = directive.name.match(CAPTURE_DIRECTIVE);
+    if (match === null || match[2] !== knob || directive.value === undefined) continue;
+    settings.set(match[1]!, unescaped(directive.value));
+  }
+  return settings;
+}
+
 export function scmCaptureMerges(scm: string): ReadonlyMap<string, MergeMode> {
   const merges = new Map<string, MergeMode>();
   for (const directive of scmDirectives(scm)) {
@@ -82,6 +127,25 @@ export function scmCaptureMerges(scm: string): ReadonlyMap<string, MergeMode> {
     merges.set(match[1]!, directive.value as MergeMode);
   }
   return merges;
+}
+
+/** Captures whose multiply-matched nodes keep their first name (per-capture naming). */
+export function scmFirstNameCaptures(scm: string): ReadonlySet<string> {
+  const first = new Set<string>();
+  for (const directive of scmDirectives(scm)) {
+    const match = directive.name.match(CAPTURE_DIRECTIVE);
+    if (match === null || match[2] !== "naming" || directive.value !== "first") continue;
+    first.add(match[1]!);
+  }
+  return first;
+}
+
+export function scmSharesSpanCaptures(scm: string): ReadonlySet<string> {
+  return new Set(
+    [...captureSettings(scm, "sharesSpan")]
+      .filter(([, value]) => value === "true")
+      .map(([capture]) => capture),
+  );
 }
 
 /** Captures whose same-capture candidates nest legitimately (per-capture selfNesting). */
@@ -97,6 +161,12 @@ export function scmSelfNestingCaptures(scm: string): ReadonlySet<string> {
 
 /** Renders a definition's name; present only when a pattern binds it. */
 const NAME_CAPTURE = "name";
+/** Marks where a definition's body starts: its signature is the text before that node. */
+const BODY_CAPTURE = "body";
+const KEY_CAPTURE = "key";
+const VALUE_CAPTURE = "value";
+/** Captures that point at a part of an element, never an element of their own. */
+const ROLE_CAPTURES: readonly string[] = [NAME_CAPTURE, BODY_CAPTURE, KEY_CAPTURE, VALUE_CAPTURE];
 
 /** One top-level pattern of a .scm: its root node type, the captures it binds, and where it sits. */
 export interface ScmPattern {
@@ -237,7 +307,7 @@ export function scmCode(scm: string): string {
       commentsCut += "\n";
       continue;
     }
-    if (char === '"' || char === "\'") quote = char;
+    if (char === '"' || char === "'") quote = char;
     commentsCut += char;
   }
   return withoutStrings(commentsCut);
@@ -252,18 +322,19 @@ export function scmCode(scm: string): string {
 const DIRECTIVES = {
   selfNesting: {
     kind: "presence",
-    summary: "Every capture's same-capture candidates nest (the grammar-wide form).",
+    summary:
+      "Nested nodes of a capture become elements of their own, for every capture. The file-wide form of `capture.<name>.selfNesting`.",
   },
   "attach.gap": {
     kind: "number",
     summary:
-      "A comment run attaches to the next definition across at most this many blank rows; 0 means the capture takes no attached run. Default 1.",
+      "Rows a comment may end above a definition and still attach to it. 1 means directly above, 2 allows one blank row, 0 attaches nothing. Default 1.",
   },
   "docstring.owner": {
     kind: "enum",
-    values: ["next", "enclosing"],
+    values: ["next", "enclosing", "module"],
     summary:
-      "Who a docstring documents: the definition that follows it, or the one that contains it. Default enclosing.",
+      "Which definition a docstring documents: `next` is the one after it, `enclosing` is the one around it, `module` is the file itself (a header comment; a definition directly below still claims it). Default `enclosing`.",
   },
 } as const;
 type DirectiveName = keyof typeof DIRECTIVES;
@@ -275,46 +346,129 @@ type DirectiveName = keyof typeof DIRECTIVES;
  * principle (the directive vocabulary's own): prefix = capture (the grouper), suffix = knob, value
  * = setting; the node type never appears.
  *
- * Knobs: `definition` (is the capture an ELEMENT - an autonomous capture MUST declare it), `opaque`
+ * Knobs: `definition` (is the capture an ELEMENT - an autonomous capture MUST declare it), `leaf`
  * (a different-capture candidate strictly inside is implementation and dies), `absorbTail` (the
  * largest same-capture wrapper tail in BYTES that still reads as prefix-absorb), `selfNesting`
  * (same-capture candidates nest legitimately; the bare file-wide `selfNesting` directive remains
  * the grammar-wide form), `merge` (same-capture candidates in a run become ONE element:
- * `contiguous` - a blank line or another element ends the run; `adjacent` - only another element
- * ends it, so blank lines and comments ride inside; `none` - every candidate is its own element).
+ * `contiguous` - a blank line, any other source, another element, or a member that does not start
+ * its row ends the run; `adjacent` - only another element ends it, so blank lines and comments ride
+ * inside; `none` - every candidate is its own element), `naming` (a node one pattern matches
+ * several times, each match with another name: `strict` fails the load, `first` keeps the first
+ * name in the source), `omit` (the capture whose nodes are left out of this one's text), `nameOmit`
+ * (the pattern left out of this one's name), `keyOmit` and `valueOmit` (the same for its key and
+ * its value), `injection` (the language its text is written in), `ownsComments` (whether the
+ * comments in and above it are its), `sharesSpan` (another capture's node with its span is an
+ * element inside it).
  */
-const CAPTURE_DIRECTIVE =
-  /capture\.([A-Za-z_][A-Za-z0-9_-]*)\.(definition|opaque|selfNesting|absorbTail|merge)/;
+const CAPTURE_DIRECTIVE = new RegExp(
+  `capture\\.(${CAPTURE_NAME})\\.(definition|leaf|selfNesting|absorbTail|merge|naming|omit|nameOmit|keyOmit|valueOmit|injection|ownsComments|sharesSpan)`,
+);
 const MERGE_MODES = ["contiguous", "adjacent", "none"] as const;
 export type MergeMode = (typeof MERGE_MODES)[number];
-const CAPTURE_KNOBS: Readonly<
-  Record<string, { shape: "boolean" | "number" | readonly string[]; summary: string }>
-> = {
+const NAMING_MODES = ["strict", "first"] as const;
+type KnobShape = "boolean" | "number" | "capture" | "regex" | "language" | readonly string[];
+const CAPTURE_KNOBS: Readonly<Record<string, { shape: KnobShape; summary: string }>> = {
   definition: {
     shape: "boolean",
     summary:
-      "The capture is an element rules can target. A grammar's own capture must declare it; shared captures are definitions by default.",
+      "Makes the capture an element a rule can target. Default true for function, method, class, type and binding; false for comment, import and docstring. A capture of your own must set this.",
   },
-  opaque: {
+  leaf: {
     shape: "boolean",
     summary:
-      "A different-capture candidate strictly inside is implementation and produces no element.",
+      "Hides every other capture inside this one, so they produce no elements. Default true for function, method and binding; false for the rest.",
   },
   selfNesting: {
     shape: "boolean",
-    summary: "Same-capture candidates nest: a nested one is an element of its own.",
+    summary:
+      "A node nested in another of the same capture becomes an element of its own. Default false.",
   },
   absorbTail: {
     shape: "number",
     summary:
-      "The largest same-capture wrapper tail, in bytes, that still reads as one element (a trailing `;`).",
+      "Bytes a wrapper node may add after the capture, such as a final `;`, and still read as the same element. Default 2 for class, type and binding; otherwise 0.",
   },
   merge: {
     shape: MERGE_MODES,
     summary:
-      "A run of same-capture nodes is one element. contiguous: a blank row or another element ends the run; adjacent: only another element ends it; none: no merging.",
+      "Joins a run of same-capture nodes into one element. `contiguous` ends the run at a blank row, at other source between two nodes, at another element, or at a node that does not start its row (so a trailing comment stays alone); `adjacent` ends it only at another element; `none` joins nothing. Default `none`; `import` defaults to `contiguous`. The embedded grammars set `comment` to `contiguous`.",
+  },
+  naming: {
+    shape: NAMING_MODES,
+    summary:
+      "Settles a node that one pattern matches several times with different names, such as `int i, j;`. `strict` fails the load, `first` keeps the name that comes first in the source. Default `strict`.",
+  },
+  omit: {
+    shape: "capture",
+    summary:
+      "Leaves the nodes of another capture out of this one's text, such as the `>` of a quoted line. The span does not change. Default: nothing is left out.",
+  },
+  nameOmit: {
+    shape: "regex",
+    summary:
+      "Leaves what a regular expression matches out of this capture's names, such as the closing `##` of a heading. Default: nothing is left out.",
+  },
+  keyOmit: {
+    shape: "regex",
+    summary:
+      "Leaves what a regular expression matches out of this capture's keys, such as the quotes around one. A pattern binds the key with `@key`. Default: nothing is left out.",
+  },
+  valueOmit: {
+    shape: "regex",
+    summary:
+      "Leaves what a regular expression matches out of this capture's values, such as the quotes around a string. A pattern binds the value with `@value`. Default: nothing is left out.",
+  },
+  injection: {
+    shape: "language",
+    summary:
+      "Parses this capture's text with another grammar, and captures what that grammar's queries find in it. Default: the text is not parsed again.",
+  },
+  sharesSpan: {
+    shape: "boolean",
+    summary:
+      "Keeps an element of another capture that has the same span, inside this one, such as the heading line of a section with nothing under it. Default false: one span is one element.",
+  },
+  ownsComments: {
+    shape: "boolean",
+    summary:
+      "Whether the comments inside this capture and directly above it are its documentation. Default true.",
   },
 };
+
+const KNOB_WANTS: Readonly<Record<Exclude<KnobShape, readonly string[]>, string>> = {
+  boolean: "true or false",
+  number: "a whole number",
+  capture: "a capture the queries emit",
+  regex: "a regular expression",
+  language: "the id of a grammar",
+};
+
+const knobWants = (shape: KnobShape): string =>
+  typeof shape === "string" ? KNOB_WANTS[shape] : `one of: ${shape.join(", ")}`;
+
+function knobAccepts(
+  shape: Exclude<KnobShape, "regex">,
+  value: string,
+  emitted: ReadonlySet<string>,
+): boolean {
+  if (typeof shape !== "string") return shape.includes(value);
+  if (shape === "boolean") return value === "true" || value === "false";
+  if (shape === "language") return /^[a-z][a-z0-9_-]*$/.test(value);
+  if (shape === "number") return /^\d+$/.test(value);
+  return emitted.has(value);
+}
+
+/** Throws with the reason when a knob cannot take the value. */
+function assertKnobValue(
+  shape: KnobShape,
+  value: string | undefined,
+  emitted: ReadonlySet<string>,
+): void {
+  if (value === undefined) throw new Error("the directive has no value");
+  if (shape === "regex") new RegExp(unescaped(value), "u");
+  else if (!knobAccepts(shape, value, emitted)) throw new Error(`"${value}" is not accepted`);
+}
 
 /** One row of the directive reference: the loader's vocabulary, as data. */
 export interface DirectiveRow {
@@ -327,11 +481,7 @@ export function directiveVocabulary(): readonly DirectiveRow[] {
   const fileWide = Object.entries(DIRECTIVES).map(([name, d]) => ({
     name,
     values:
-      d.kind === "presence"
-        ? "(none)"
-        : d.kind === "number"
-          ? "a whole number"
-          : d.values.join(" | "),
+      d.kind === "presence" ? "-" : d.kind === "number" ? "a whole number" : d.values.join(" | "),
     summary: d.summary,
   }));
   const perCapture = Object.entries(CAPTURE_KNOBS).map(([knob, k]) => ({
@@ -339,21 +489,32 @@ export function directiveVocabulary(): readonly DirectiveRow[] {
     values:
       k.shape === "boolean"
         ? "true | false"
-        : k.shape === "number"
-          ? "a whole number"
+        : typeof k.shape === "string"
+          ? KNOB_WANTS[k.shape]
           : k.shape.join(" | "),
     summary: k.summary,
   }));
   return [...fileWide, ...perCapture];
 }
 
-/** The capture names a .scm actually emits (any @token that is not @name or a reserved word). */
 export function scmEmittedNames(scm: string): ReadonlySet<string> {
   const code = scmCode(scm);
   const named = new Set([...code.matchAll(CAPTURE_TOKEN)].map((m) => m[1]!));
-  named.delete(NAME_CAPTURE);
+  for (const role of ROLE_CAPTURES) named.delete(role);
   for (const reserved of RESERVED_CAPTURES) named.delete(reserved);
   return named;
+}
+
+/** Each emitted capture and the line that first names it. */
+export function scmEmittedLines(scm: string): ReadonlyMap<string, number> {
+  const emitted = scmEmittedNames(scm);
+  const lines = new Map<string, number>();
+  for (const [i, line] of scmCode(scm).split("\n").entries()) {
+    for (const [, capture] of line.matchAll(CAPTURE_TOKEN)) {
+      if (emitted.has(capture!) && !lines.has(capture!)) lines.set(capture!, i + 1);
+    }
+  }
+  return lines;
 }
 
 /** One grammar's declared capture facts, resolved from its .scm directives. */
@@ -447,7 +608,7 @@ export function scmDirectives(scm: string): ScmDirective[] {
       if (valueMatch !== null) i += valueMatch[0]!.length;
       continue;
     }
-    if (char === '"' || char === "\'") quote = char;
+    if (char === '"' || char === "'") quote = char;
     i++;
   }
   return directives;
@@ -485,26 +646,17 @@ export function assertScmDirectives(scm: string, grammarId: string): void {
       if (!bound) {
         throw new SetupError(
           "CONFIG_INVALID",
-          `grammar ${grammarId} queries.scm line ${directive.line}: directive "${directive.name}" rides a pattern that does not bind @${capture} - attach it to a pattern that does (a directive naming one capture while riding another's pattern is a silent retarget)`,
+          `grammar ${grammarId} queries.scm line ${directive.line}: directive "${directive.name}" is on a pattern that does not bind @${capture} - move it onto a pattern that does (a directive that names one capture on another capture's pattern silently retargets)`,
         );
       }
       const shape = CAPTURE_KNOBS[knob]!.shape;
-      const ok =
-        shape === "boolean"
-          ? directive.value === "true" || directive.value === "false"
-          : shape === "number"
-            ? /^\d+$/.test(directive.value ?? "")
-            : shape.includes(directive.value ?? "");
-      if (!ok) {
-        const wants =
-          shape === "boolean"
-            ? "true or false"
-            : shape === "number"
-              ? "a whole number"
-              : `one of: ${shape.join(", ")}`;
+      try {
+        assertKnobValue(shape, directive.value, emitted);
+      } catch (cause) {
         throw new SetupError(
           "CONFIG_INVALID",
-          `grammar ${grammarId} queries.scm line ${directive.line}: directive "${directive.name}" wants ${wants} (got ${directive.value === undefined ? "no value" : `"${directive.value}"`})`,
+          `grammar ${grammarId} queries.scm line ${directive.line}: directive "${directive.name}" wants ${knobWants(shape)} (got ${directive.value === undefined ? "no value" : `"${directive.value}"`})`,
+          { cause },
         );
       }
     } else {
@@ -567,7 +719,8 @@ export function parseScmPatterns(scm: string): ScmPattern[] {
     const rootType = (code.slice(1).split(/[\s:()]/)[0] ?? "").trim();
     const captures = [...code.matchAll(CAPTURE_TOKEN)].map((m) => m[1]!);
     const capture =
-      captures.find((n) => n !== NAME_CAPTURE && !RESERVED_CAPTURES.includes(n as never)) ?? null;
+      captures.find((n) => !ROLE_CAPTURES.includes(n) && !RESERVED_CAPTURES.includes(n as never)) ??
+      null;
     return {
       pattern: index,
       rootType,
@@ -608,6 +761,15 @@ export function assertPatternCount(language: string, scm: string, compiledCount:
  * order is the point.
  */
 export function validatePatternOrder(language: string, scm: string): void {
+  // An extended file (see extends.ts) states the order of each side separately: the extension's
+  // patterns win over the grammar's own on purpose, and the grammar's own file is not the user's to
+  // edit.
+  const cut = scm.indexOf(BASE_MARKER);
+  if (cut >= 0) {
+    validatePatternOrder(language, scm.slice(0, cut));
+    validatePatternOrder(language, scm.slice(cut + BASE_MARKER.length));
+    return;
+  }
   const patterns = parseScmPatterns(scm);
   const byRoot = new Map<string, ScmPattern[]>();
   for (const p of patterns) {
@@ -691,7 +853,7 @@ export async function compileQuery(
   const declared = scmCaptureDeclarations(scm);
   const undeclared = query.captureNames.filter(
     (name) =>
-      name !== NAME_CAPTURE &&
+      !ROLE_CAPTURES.includes(name) &&
       !RESERVED_CAPTURES.includes(name as never) &&
       !isSharedCapture(name) &&
       !declared.definitions.has(name) &&
@@ -712,7 +874,6 @@ export async function compileQuery(
   return query;
 }
 
-/** Compile one grammar's .scm; memoized per grammar content. */
 const compiled = new Map<string, Promise<Query>>();
 
 export function queryFor(
@@ -732,7 +893,6 @@ export function queryFor(
   return created;
 }
 
-/** The shape of a syntax node the runtime reads (structural: tests can feed plain objects). */
 export interface QueryNode {
   readonly startIndex: number;
   readonly endIndex: number;
@@ -752,14 +912,18 @@ export interface Candidate {
   /** The captured node IS the element: span and content come from it (span = captured node). */
   readonly node: QueryNode;
   readonly name?: string;
+  /** Where the name node starts: the first of several names on one node is the earliest. */
+  readonly nameIndex?: number;
+  /** The text of the @key node. */
+  readonly key?: string;
+  /** The text of the @value node. */
+  readonly value?: string;
+  /** Where the @body node starts, when the pattern marks one: the signature ends there. */
+  readonly bodyIndex?: number;
   /** The pattern's #set! values as tree-sitter parsed them, keyed by directive name. */
   readonly properties?: Readonly<Record<string, string | null>>;
 }
 
-/**
- * The element capture of one match (the first capture in the pattern), or null for name-only
- * patterns.
- */
 function elementCaptureOf(match: QueryMatch, addressable: ReadonlySet<string>): Capture | null {
   for (const capture of match.captures) {
     if (addressable.has(capture.name)) {
@@ -769,13 +933,10 @@ function elementCaptureOf(match: QueryMatch, addressable: ReadonlySet<string>): 
   return null;
 }
 
-/** One query match -> a candidate element, or null when the pattern binds no element capture. */
 function candidateOf(match: QueryMatch, addressable: ReadonlySet<string>): Candidate | null {
   const capture = elementCaptureOf(match, addressable);
   if (capture === null) return null;
   const elementNode = match.captures.find((c) => c.name === capture)!.node;
-  // a pattern like (enum_body (property_identifier) @name) @binding binds @name on every member
-  // while the element is the whole container: one element carries one name
   const nameCaptures = match.captures.filter((c) => c.name === NAME_CAPTURE);
   if (nameCaptures.length > 1) {
     throw new SetupError(
@@ -806,6 +967,10 @@ function candidateOf(match: QueryMatch, addressable: ReadonlySet<string>): Candi
       type: elementNode.type,
     },
     name,
+    nameIndex: nameCaptures[0]?.node.startIndex,
+    key: match.captures.find((c) => c.name === KEY_CAPTURE)?.node.text,
+    value: match.captures.find((c) => c.name === VALUE_CAPTURE)?.node.text,
+    bodyIndex: match.captures.find((c) => c.name === BODY_CAPTURE)?.node.startIndex,
     properties,
   };
 }
@@ -816,6 +981,19 @@ function contains(outer: Candidate, inner: Candidate): boolean {
   );
 }
 
+/** One element per span, and one more when its capture shares it. */
+function spanKey({ node, capture }: Candidate, options: SuppressionOptions): string {
+  const span = `${node.startIndex}:${node.endIndex}`;
+  return options.sharesSpanCaptures.has(capture) ? `${span}:${capture}` : span;
+}
+
+const outermostFirst =
+  ({ sharesSpanCaptures }: SuppressionOptions) =>
+  (a: Candidate, b: Candidate): number =>
+    a.node.startIndex - b.node.startIndex ||
+    b.node.endIndex - a.node.endIndex ||
+    Number(sharesSpanCaptures.has(b.capture)) - Number(sharesSpanCaptures.has(a.capture));
+
 /**
  * Resolve candidate conflicts, in order: same-node double capture resolves by PATTERN ORDER (the
  * earlier .scm pattern wins - the callable-initializer refinement depends on it); then the
@@ -825,44 +1003,62 @@ function contains(outer: Candidate, inner: Candidate): boolean {
 const NO_SUPPRESSION: SuppressionOptions = {
   shapes: new Map(),
   selfNestingCaptures: new Set(),
+  sharesSpanCaptures: new Set(),
+  firstNameCaptures: new Set(),
 };
 
 export function resolveCandidates(
   candidates: readonly Candidate[],
   options: SuppressionOptions = NO_SUPPRESSION,
 ): Candidate[] {
-  const byNode = new Map<string, Candidate>();
+  const candidateBySpan = new Map<string, Candidate>();
   for (const candidate of candidates) {
-    const key = candidate.node.startIndex + ":" + candidate.node.endIndex;
-    const existing = byNode.get(key);
+    const span = spanKey(candidate, options);
+    const existing = candidateBySpan.get(span);
     // THE CONTAINER-BINDING TRAP, the multi-match half: a container pattern like
     // (enum_body (property_identifier) @name) @binding matches ONCE PER member - each match
     // carries a different member's @name onto the SAME node. One element carries one name; the
     // first match must not silently win the naming. (the one-match half is guarded where
     // candidates resolve: a single match binding @name on several nodes.)
-    if (
+    const renamed =
       existing !== undefined &&
       existing.pattern === candidate.pattern &&
-      existing.name !== candidate.name
-    ) {
+      existing.name !== candidate.name;
+    if (renamed && !options.firstNameCaptures.has(candidate.capture)) {
       throw new SetupError(
         "CONFIG_INVALID",
         "query pattern " +
-          String(existing.pattern + 1) +
+          String(existing!.pattern + 1) +
           " names one node twice (" +
-          [existing.name ?? "-", candidate.name ?? "-"].join(", ") +
-          ") - one element carries one name; bind @name to a single node or capture each member as its own element",
+          [existing!.name ?? "-", candidate.name ?? "-"].join(", ") +
+          ") - one element carries one name; bind @name to a single node, capture each member as its own element, or set capture." +
+          candidate.capture +
+          ".naming to first",
       );
     }
-    if (existing === undefined || candidate.pattern < existing.pattern) byNode.set(key, candidate);
+    const earlierName =
+      renamed && (candidate.nameIndex ?? Infinity) < (existing!.nameIndex ?? Infinity);
+    if (existing === undefined || candidate.pattern < existing.pattern || earlierName)
+      candidateBySpan.set(span, candidate);
   }
-  const ordered = [...byNode.values()].sort(
-    (a, b) => a.node.startIndex - b.node.startIndex || b.node.endIndex - a.node.endIndex,
-  );
+  const ordered = [...candidateBySpan.values()].sort(outermostFirst(options));
   const kept: Candidate[] = [];
+  // Candidates arrive by start, so a kept one that ended before this start contains nothing from
+  // here on: only the kept candidates still open at the cursor are asked.
+  const openOuters: Candidate[] = [];
   for (const candidate of ordered) {
-    const swallowed = kept.some((outer) => hides(outer, candidate, options));
-    if (!swallowed) kept.push(candidate);
+    const start = candidate.node.startIndex;
+    let swallowed = false;
+    let openCount = 0;
+    for (const outer of openOuters) {
+      if (outer.node.endIndex < start) continue;
+      openOuters[openCount++] = outer;
+      if (!swallowed && hides(outer, candidate, options)) swallowed = true;
+    }
+    openOuters.length = openCount;
+    if (swallowed) continue;
+    kept.push(candidate);
+    openOuters.push(candidate);
   }
   return kept;
 }
@@ -873,21 +1069,21 @@ export interface SuppressionOptions {
   readonly shapes: ReadonlyMap<string, SuppressionShape>;
   /** Captures whose same-capture candidates nest legitimately. */
   readonly selfNestingCaptures: ReadonlySet<string>;
+  /** Captures that hold an element of another capture whose span is their own. */
+  readonly sharesSpanCaptures: ReadonlySet<string>;
+  /** Captures whose node keeps its first name when one pattern matches it with several. */
+  readonly firstNameCaptures: ReadonlySet<string>;
 }
 
 function shapeOf(options: SuppressionOptions, capture: string): SuppressionShape {
-  return options.shapes.get(capture) ?? { absorbTail: 0, opaque: false };
+  return options.shapes.get(capture) ?? { absorbTail: 0, leaf: false };
 }
 
 function nestsOf(options: SuppressionOptions, capture: string): boolean {
   return options.selfNestingCaptures.has(capture);
 }
 
-/**
- * THE capture token: what a .scm names a capture with. Shared by every .scm text reader (pattern
- * parsing, emitted-capture derivation) - two regexes for one fact is two facts waiting to drift.
- */
-export const CAPTURE_TOKEN = /@([A-Za-z_][A-Za-z0-9_-]*)/g;
+export const CAPTURE_TOKEN = new RegExp(`@(${CAPTURE_NAME})`, "g");
 /** Does the outer candidate hide the inner one? (policy table + .scm #set! facts; ordered) */
 function hides(outer: Candidate, inner: Candidate, options: SuppressionOptions): boolean {
   // lane captures travel intact: the materializer counts them internal and keeps runs whole
@@ -895,11 +1091,14 @@ function hides(outer: Candidate, inner: Candidate, options: SuppressionOptions):
   if (!contains(outer, inner)) return false;
   if (outer.capture === inner.capture) {
     if (nestsOf(options, outer.capture)) return false;
+    // a same-capture candidate that starts inside the outer's body is a member, not the outer
+    // itself: a wrapper (decorator, export) starts before the body it wraps
+    if (outer.bodyIndex !== undefined && inner.node.startIndex >= outer.bodyIndex) return false;
     // prefix-absorb shape: the wrapper carries at most the capture's tail tolerance (';') past
     // its payload; a larger tail is a unit of its own and surfaces as a child
     return inner.node.endIndex >= outer.node.endIndex - shapeOf(options, outer.capture).absorbTail;
   }
-  return shapeOf(options, outer.capture).opaque;
+  return shapeOf(options, outer.capture).leaf;
 }
 
 export function spanOf(node: QueryNode): Span {
@@ -915,13 +1114,27 @@ export function isEmptyComment(text: string): boolean {
   return !/[\p{L}\p{N}]/u.test(text);
 }
 
+/** A stretch of the source, by index. */
+export interface Stretch {
+  readonly start: number;
+  readonly end: number;
+}
+
 export function runQuery(
   query: Query,
   rootNode: QueryMatchSource,
   addressable: ReadonlySet<string> = DEFAULT_ADDRESSABLE,
+  /** Filled with the nodes of each capture it already names. */
+  collected: ReadonlyMap<string, Stretch[]> = new Map(),
+  /** Filled with every capture name a match binds. */
+  matched: Set<string> = new Set(),
 ): Candidate[] {
   const candidates: Candidate[] = [];
   for (const match of query.matches(rootNode as never)) {
+    for (const { name, node } of match.captures) {
+      matched.add(name);
+      collected.get(name)?.push({ start: node.startIndex, end: node.endIndex });
+    }
     const candidate = candidateOf(match, addressable);
     if (candidate !== null) candidates.push(candidate);
   }
@@ -931,35 +1144,21 @@ export function runQuery(
 /** The shared lingua franca alone - a grammar's walk widens it with its declared captures. */
 const DEFAULT_ADDRESSABLE: ReadonlySet<string> = new Set(SHARED_ELEMENT_CAPTURES);
 
-/**
- * The captures a grammar EMITS: derived syntactically from its queries - the .scm IS the grammar's
- * interface, single source, no second authority. SYNTACTIC on purpose: a capture bound only under a
- * predicate still counts as emitted (the .scm names it; predicates gate matching, not vocabulary).
- * Element captures only - @name and reserved tokens are not targets. `;` comment lines are stripped
- * first: prose naming a capture does not emit it.
- */
 export function emittedCaptures(registry: GrammarRegistry, grammarId: string): readonly string[] {
-  // TWO VIEWS OF ONE FILE, deliberately (the boundary): the CODE view (strings blanked,
-  // comments cut) for what the queries EMIT, and the RAW text for what they DECLARE
-  // (a directive's name is a string literal; the code view erases it). The views share this
-  // seam; merging them into one scanner would reshape the three load-bearing readers of these
-  // views for no new fact.
   const raw = grammar(registry, grammarId).queries;
   const named = scmEmittedNames(raw);
-  // addressable = SHARED (the lingua franca) or declared by THIS grammar's .scm (autonomous)
   const declared = scmCaptureDeclarations(raw);
   return [...named]
     .filter(
       (c) =>
-        c !== NAME_CAPTURE &&
+        !ROLE_CAPTURES.includes(c) &&
         !RESERVED_CAPTURES.includes(c as never) &&
         (isSharedCapture(c) || declared.definitions.has(c)),
     )
     .sort();
 }
-const QUALIFIED_ADDRESS = /^([a-z][a-z0-9_-]*):([a-z][a-z0-9_-]*)$/;
 
-const SHARED_TARGETS: ReadonlySet<string> = new Set(ruleTargets);
+const SHARED_TARGETS: ReadonlySet<string> = new Set(RULE_TARGETS);
 
 /**
  * THE capture-address gate, run at LINT STARTUP (over the run's registry value, before any file
@@ -967,12 +1166,12 @@ const SHARED_TARGETS: ReadonlySet<string> = new Set(ruleTargets);
  * REPLACES its embedded extraction, so the emitted set for an id is the shadow's once merged. Two
  * distinguished failures: grammar not registered (named with the loaded ids) vs capture not emitted
  * (named with that grammar's ACTUAL emitted set - shadow-derived when a shadow exists). A bare name
- * that is neither a shared target nor an address is a typo and fails loudly too. Config load stays
- * grammar-blind (no registry is built there); the loudness point in the user's experience is
- * identical: CONFIG_INVALID, nothing measured.
+ * that is neither a shared target nor an address is a typo and fails loudly too. Config load is
+ * grammar-blind (no registry is built there), so an address error surfaces here as CONFIG_INVALID,
+ * before anything is measured, the same way a config error does.
  */
 export function assertCaptureAddress(target: string, registry: GrammarRegistry): void {
-  const match = target.match(QUALIFIED_ADDRESS);
+  const match = target.match(CAPTURE_ADDRESS);
   if (match === null) {
     if (SHARED_TARGETS.has(target)) return;
     throw new SetupError(
