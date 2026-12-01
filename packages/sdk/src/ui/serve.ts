@@ -40,15 +40,13 @@ export async function compress(res: Response, req: Request): Promise<Response> {
 }
 
 /**
- * The built UI's static dir, in precedence order: an explicit option, the JINT_UI_DIST env (the
- * documented remedy must beat a possibly stale embed), the binary's embedded assets, then the dev
- * checkout's packages/app/dist when it exists. Absent everything, the error names the remedy.
+ * The built UI's static dir, in precedence order: an explicit option, JINT_UI_DIST, the binary's
+ * embedded assets, then the dev checkout's packages/app/dist.
  */
 export function resolveDistDir(distDir?: string): string {
   const candidates = [
     distDir,
     process.env.JINT_UI_DIST,
-    // the binary's embedded UI assets (readable under $bunfs root)
     (Bun.embeddedFiles ?? []).some(
       (file) => (file as Blob & { name: string }).name === "dist/index.html",
     )
@@ -70,8 +68,10 @@ export function resolveDistDir(distDir?: string): string {
  * Host-header allowlist, the shared defense-in-depth check every server surface applies before
  * serveApiRequest dispatch: the API serves full judged source text, so a spoofed Host (DNS
  * rebinding, LAN peer) must not reach it. Allowed: localhost / 127.0.0.1 / [::1] (port suffix
- * optional) plus the actually bound host when a custom JINT_UI_HOST opted out of loopback — that
- * override is the user's trust decision.
+ * optional), any name ending in `.localhost` (RFC 6761 reserves those names for loopback, so they
+ * are not a DNS-rebinding risk; a proxy such as portless forwards its own Host), plus the actually
+ * bound host when a custom JINT_UI_HOST opted out of loopback — that override is the user's trust
+ * decision.
  */
 export function hostAllowed(hostHeader: string | null, boundHost: string): boolean {
   if (hostHeader === null) return false;
@@ -89,6 +89,7 @@ export function hostAllowed(hostHeader: string | null, boundHost: string): boole
     host === "localhost" ||
     host === "127.0.0.1" ||
     host === "[::1]" ||
+    host.endsWith(".localhost") ||
     host === headerForm(boundHost)
   );
 }
@@ -143,8 +144,7 @@ export interface StartUiOptions {
 /**
  * Serve the run UI in-process: /api/* answers from the shared run-store handler, everything else
  * from the built static dir (SPA fallback to index.html), both under the same compression
- * treatment. The port precedence is JINT_UI_PORT, then an ephemeral fallback; bare PORT (the former
- * portless integration) is no longer read.
+ * treatment. The port comes from JINT_UI_PORT, else an ephemeral one.
  */
 export async function startUi(options: StartUiOptions = {}): Promise<UiServer> {
   const distDir = resolveDistDir(options.distDir);

@@ -15,6 +15,28 @@ describe("hostAllowed", () => {
     }
   });
 
+  test(".localhost names pass, with or without a port", () => {
+    for (const host of [
+      "jint.localhost",
+      "a.b.localhost",
+      "JINT.localhost:443",
+      "jint.localhost:1355",
+    ]) {
+      expect(hostAllowed(host, "127.0.0.1")).toBe(true);
+    }
+  });
+
+  test("look-alikes of .localhost are rejected", () => {
+    for (const host of [
+      "localhost.evil.com",
+      "evil-localhost",
+      "xlocalhost",
+      "jint.localhost.evil.com:80",
+    ]) {
+      expect(hostAllowed(host, "127.0.0.1")).toBe(false);
+    }
+  });
+
   test("foreign hosts and a missing header are rejected", () => {
     for (const host of [
       "evil.example",
