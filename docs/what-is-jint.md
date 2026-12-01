@@ -15,6 +15,8 @@ you or your agent previously set, and steers your agent with the findings.
 What you ask, the captured code and how to handle the result of the classification is embedded in
 the shape of a traditional linter, as [rules](what-are-rules.md).
 
+![A rule has two readers: the model reads the question and criteria, the agent reads the message](figures/messages.svg)
+
 ## Replacing code reviews
 
 jint moves the code review to the implementing agent.
@@ -36,5 +38,3 @@ sees it, so the output is correct from the start.
 
 jint is meant to be run by your agent, not by you. The agent writes code, runs jint over it, reads
 the findings, and fixes them before it hands the work back, allowing it to check its own work.
-
-![A rule has two readers: the model reads the question and criteria, the agent reads the message](figures/messages.svg)
