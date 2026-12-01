@@ -10,7 +10,7 @@ sidebar:
 jint is in beta. Install the current build with the [install script](../install.sh):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sedulustech/jint/feat/decisions-model/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/sedulustech/jint/main/install.sh | bash
 ```
 
 ## Download a binary

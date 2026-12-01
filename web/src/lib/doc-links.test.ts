@@ -14,31 +14,31 @@ describe("docLink", () => {
       "/docs/use-cases/react/always-name-effects/#why",
     );
     expect(docLink("../../../GLOSSARY.md", from)).toBe(
-      "https://github.com/sedulustech/jint/blob/feat/decisions-model/GLOSSARY.md",
+      "https://github.com/sedulustech/jint/blob/main/GLOSSARY.md",
     );
   });
 
   test("a doc under designs/ stays on GitHub, as does any nested doc the site does not render", () => {
     expect(docLink("designs/rule-domains.md")).toBe(
-      "https://github.com/sedulustech/jint/blob/feat/decisions-model/docs/designs/rule-domains.md",
+      "https://github.com/sedulustech/jint/blob/main/docs/designs/rule-domains.md",
     );
   });
 
   test("a link to a repo file outside docs/ points at it on GitHub", () => {
     expect(docLink("../GLOSSARY.md")).toBe(
-      "https://github.com/sedulustech/jint/blob/feat/decisions-model/GLOSSARY.md",
+      "https://github.com/sedulustech/jint/blob/main/GLOSSARY.md",
     );
     expect(docLink("../README.md#how-to-use")).toBe(
-      "https://github.com/sedulustech/jint/blob/feat/decisions-model/README.md#how-to-use",
+      "https://github.com/sedulustech/jint/blob/main/README.md#how-to-use",
     );
     expect(docLink("../jint.schema.json")).toBe(
-      "https://github.com/sedulustech/jint/blob/feat/decisions-model/jint.schema.json",
+      "https://github.com/sedulustech/jint/blob/main/jint.schema.json",
     );
   });
 
   test("a non-markdown file inside docs/ points at it on GitHub, not at a page", () => {
     expect(docLink("assets/diagram.png")).toBe(
-      "https://github.com/sedulustech/jint/blob/feat/decisions-model/docs/assets/diagram.png",
+      "https://github.com/sedulustech/jint/blob/main/docs/assets/diagram.png",
     );
   });
 

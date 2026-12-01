@@ -31,7 +31,7 @@ npx @sedulus/jint@rc --version
 Or through an install script:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sedulustech/jint/feat/decisions-model/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/sedulustech/jint/main/install.sh | bash
 ```
 
 The script installs the beta build, the only channel for now, and checks it against its checksums.

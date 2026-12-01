@@ -1,6 +1,4 @@
-import { BRANCH } from "./consts.ts";
-
-export const INSTALL_COMMAND = `curl -fsSL https://raw.githubusercontent.com/sedulustech/jint/${BRANCH}/install.sh | bash`;
+export const INSTALL_COMMAND = `curl -fsSL https://raw.githubusercontent.com/sedulustech/jint/main/install.sh | bash`;
 
 export const INSTALL_PROMPT = `Install jint, a semantic linter, and set it up in this repository.
 

@@ -13,7 +13,7 @@ name: Publish beta
 # builds until it is listed here; dispatch builds on demand.
 on:
   push:
-    branches: [feat/decisions-model]
+    branches: [main]
     paths-ignore:
       - "web/**"
       - "functions/**"
@@ -42,6 +42,7 @@ on:
       - ".github/workflows/publish-binaries.yml"
       - ".github/workflows/release.yml"
       - ".github/workflows/sign-notarize.yml"
+      - ".github/workflows/publish-beta.yml"
   workflow_dispatch:
 
 permissions:
