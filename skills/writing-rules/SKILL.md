@@ -39,6 +39,13 @@ repeats another. The user may not know that.
   model's own idea of it.
 - The engine adds no sentence naming the element kind: the question is the instructions and
   criteria as written. Changing the instructions later recalibrates the rule.
+- Name the element as the state shows it. A question that points at "the code shown", or at a bare
+  backticked word, measures that word: `capture` in backticks read 0.50 to 0.95, and "the capture
+  key in the JSON" read 0.80 to 1.00, and 0.97 to 1.00 with the deciding fact in the criteria.
+  Naming the element is the largest single change measured.
+- Naming it is not a blanket fix. A question that already names what to compare against can get
+  worse: the naming sentence helped the CLI entry rule (1.00) and hurt the title rule (0.81).
+  Measure the question both ways before you keep the name.
 - Name the rule for its true side, so the value reads as the name: `has_` or `lacks_` for a defect
   (high is bad), `is_` for a good property (high is good), `will_` for a defect the unit makes
   likely, such as `will_error_lose_cause`. The handle follows that direction.
