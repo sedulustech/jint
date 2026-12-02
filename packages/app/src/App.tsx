@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { fetchRuns } from "./api/client";
+import { fetchClassificationAddress, fetchRuns } from "./api/client";
 import { NotFound } from "./router";
 import { ClassificationDetail } from "./views/ClassificationDetail";
 import { Nav } from "./views/Nav";
@@ -220,7 +220,13 @@ function AppHeader({
 }
 
 type Selection = { rule: string; input: string; requestFile: string | undefined };
-type SelectionAddress = { rule: string; input: string; requestFile?: string };
+type SelectionAddress = {
+  rule: string;
+  input: string;
+  requestFile?: string;
+  /** Set when the caller knows the reading's id: the URL then carries the id, not the pair. */
+  classification?: string;
+};
 
 /** The classification the URL addresses, and the way to change it. */
 function useSelectedClassification(runId: string): {
@@ -230,18 +236,32 @@ function useSelectedClassification(runId: string): {
   const search = useSearch({ strict: false }) as RunSearch;
   // on the errors route rule/input address the errors dialog, not the pane
   const errorsOpen = useErrorsRoute();
-  // the detail pane is addressed by a rule at an input, never by request identity;
-  // its identity lives in the URL (search params) so a pane deep-links + survives reload
+  // an id in the URL names the reading; the app resolves it to the rule and input the pane needs
+  const address = useQuery({
+    queryKey: ["classification-address", runId, search.classification ?? ""],
+    queryFn: () => fetchClassificationAddress(runId, search.classification ?? ""),
+    enabled: search.classification !== undefined && !errorsOpen,
+  });
+  const resolved = errorsOpen ? undefined : address.data;
+  // the detail pane is addressed by a classification id, or by a rule at an input for links that
+  // predate one; its identity lives in the URL so a pane deep-links + survives reload
+  const rule = search.rule ?? resolved?.rule;
+  const input = search.input ?? resolved?.input;
   const selectedClassification =
-    search.rule !== undefined && !errorsOpen
-      ? { rule: search.rule, input: search.input ?? "", requestFile: search.file }
+    rule !== undefined && !errorsOpen
+      ? { rule, input: input ?? "", requestFile: search.file }
       : null;
   const editSearch = useSequentialSearchEdit(runId);
   const setSelectedClassification = (address: SelectionAddress | null) =>
     editSearch(
       address === null
-        ? { rule: undefined, input: undefined, file: undefined }
-        : { rule: address.rule, input: address.input, file: address.requestFile },
+        ? { classification: undefined, rule: undefined, input: undefined, file: undefined }
+        : {
+            classification: address.classification,
+            rule: address.rule,
+            input: address.input,
+            file: address.requestFile,
+          },
     );
   return { selectedClassification, setSelectedClassification };
 }

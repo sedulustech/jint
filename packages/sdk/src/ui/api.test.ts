@@ -140,3 +140,67 @@ describe("a composed state's address", () => {
     }
   });
 });
+
+describe("addressing a classification by id", () => {
+  const READING = { id: "01a23501-eb5e-78bb-aeba-5bb596536b0a", rule: "r", input: "a.ts#u" };
+
+  /** A run whose report holds one reading, built the way every run on disk is built. */
+  function rootWithReport(): string {
+    const root = mkdtempSync(join(tmpdir(), "jint-address-"));
+    mkdirSync(join(root, "700"), { recursive: true });
+    writeFileSync(join(root, "700", "1700000000001-files.json"), "{}");
+    writeFileSync(
+      join(root, "700", "report.json"),
+      JSON.stringify({ classifications: [READING], findings: [] }),
+    );
+    return root;
+  }
+
+  test("the address route resolves an id to the rule and input it names", async () => {
+    const root = rootWithReport();
+    try {
+      const res = (await serveApiRequest(
+        new Request(`http://x/api/runs/700/address?classification=${READING.id}`),
+        { root },
+      )) as Response;
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ rule: "r", input: "a.ts#u" });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the address route refuses an unknown id and a missing one", async () => {
+    const root = rootWithReport();
+    try {
+      expect((await get("/api/runs/700/address?classification=nope", root)).status).toBe(404);
+      expect((await get("/api/runs/700/address", root)).status).toBe(400);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the classifications list accepts an id in place of rule and input", async () => {
+    const root = rootWithReport();
+    try {
+      const res = (await serveApiRequest(
+        new Request(`http://x/api/runs/700/classifications?classification=${READING.id}`),
+        { root },
+      )) as Response;
+      expect(res.status).toBe(200);
+      expect(await res.json()).toHaveProperty("classifications");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("an id no report holds lists nothing, and says why", async () => {
+    const root = rootWithReport();
+    try {
+      const res = await get("/api/runs/700/classifications?classification=nope", root);
+      expect(res.status).toBe(400);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

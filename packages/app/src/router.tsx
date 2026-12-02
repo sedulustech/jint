@@ -14,6 +14,8 @@ import { RulesPage } from "./views/Rules";
 // Everything else (group-by mode, theme, focus) stays local state on purpose.
 
 export type RunSearch = {
+  /** A classification id: the canonical address, resolved to rule and input by the app. */
+  classification?: string;
   rule?: string;
   input?: string;
   file?: string;
@@ -31,12 +33,14 @@ const asString = (v: unknown): string | undefined => {
 // Hand-rolled validator (no new validation dep): accept only known keys with
 // known shapes; anything else degrades to absent, never throws.
 export const validateRunSearch = (raw: Record<string, unknown>): RunSearch => {
+  const classification = asString(raw.classification);
   const rule = asString(raw.rule);
   const input = asString(raw.input);
   const file = asString(raw.file);
   // Statement build, NOT conditional spreads: absent must stay absent here - canonicalizeSearch
   // walks Object.keys(clean), so a present-undefined key would serialize as rule=undefined.
   const clean: RunSearch = {};
+  if (classification !== undefined) clean.classification = classification;
   if (rule !== undefined) clean.rule = rule;
   if (input !== undefined) clean.input = input;
   if (file !== undefined) clean.file = file;

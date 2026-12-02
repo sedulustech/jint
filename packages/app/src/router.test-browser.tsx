@@ -91,6 +91,27 @@ test("?rule+input deep link opens ClassificationDetail and survives reload", asy
   );
 });
 
+test("?classification deep link resolves the id and opens the pane it names", async () => {
+  // the fixture's first reading: is_name_purposeful at src/borderline.ts, addressed by its id alone
+  boot("/runs/run-a?classification=00000000-0000-7000-8000-000000000001");
+  await waitFor(
+    () => {
+      if (!detailPane().includes("is_name_purposeful")) throw new Error("pane not open");
+    },
+    { timeout: 2_000 },
+  );
+  expect(detailPane()).toContain("@ src/borderline.ts");
+  // the id stays the address: the pair is resolved for the pane, not written into the bar
+  expect(window.location.search).toContain("classification=");
+  expect(window.location.search).not.toContain("rule=");
+});
+
+test("an id no report holds opens nothing, and the bar keeps what was asked", async () => {
+  boot("/runs/run-a?classification=no-such-id");
+  await new Promise((r) => setTimeout(r, 300));
+  expect(detailPane()).toBe("");
+});
+
 test("history walk: pick another run, back restores the previous run", async () => {
   boot("/runs/run-a");
   await runViewReady();

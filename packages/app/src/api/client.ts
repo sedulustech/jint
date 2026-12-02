@@ -82,4 +82,10 @@ export async function postClassification(
   return payload.classification;
 }
 
+/** The rule and input a classification id names, so an id link opens the pane it addresses. */
+export const fetchClassificationAddress = (runId: string, classification: string) =>
+  get<{ rule: string; input: string }>(
+    `${RUNS_URL}/${runId}/address?classification=${encodeURIComponent(classification)}`,
+  );
+
 export const fetchRules = () => get<RulesResponse>("/api/rules");
