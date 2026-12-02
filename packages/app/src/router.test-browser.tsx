@@ -91,9 +91,9 @@ test("?rule+input deep link opens ClassificationDetail and survives reload", asy
   );
 });
 
-test("?classification deep link resolves the id and opens the pane it names", async () => {
-  // the fixture's first reading: is_name_purposeful at src/borderline.ts, addressed by its id alone
-  boot("/runs/run-a?classification=00000000-0000-7000-8000-000000000001");
+test("a classification path opens the pane the id names", async () => {
+  // the fixture's first reading: is_name_purposeful at src/borderline.ts
+  boot("/runs/run-a/classifications/00000000-0000-7000-8000-000000000001");
   await waitFor(
     () => {
       if (!detailPane().includes("is_name_purposeful")) throw new Error("pane not open");
@@ -101,13 +101,46 @@ test("?classification deep link resolves the id and opens the pane it names", as
     { timeout: 2_000 },
   );
   expect(detailPane()).toContain("@ src/borderline.ts");
-  // the id stays the address: the pair is resolved for the pane, not written into the bar
-  expect(window.location.search).toContain("classification=");
-  expect(window.location.search).not.toContain("rule=");
+  // the path is the address: the pair is read from the resource, never written into the bar
+  expect(window.location.pathname).toContain("/classifications/");
+  expect(window.location.search).toBe("");
 });
 
-test("an id no report holds opens nothing, and the bar keeps what was asked", async () => {
-  boot("/runs/run-a?classification=no-such-id");
+test("?classification links written before the path move into it", async () => {
+  boot("/runs/run-a?classification=00000000-0000-7000-8000-000000000001");
+  await waitFor(
+    () => {
+      if (!window.location.pathname.includes("/classifications/")) throw new Error("not moved");
+    },
+    { timeout: 2_000 },
+  );
+  expect(window.location.pathname).toBe(
+    "/runs/run-a/classifications/00000000-0000-7000-8000-000000000001",
+  );
+  expect(window.location.search).toBe("");
+});
+
+test("closing the pane at a classification path returns to the run", async () => {
+  boot("/runs/run-a/classifications/00000000-0000-7000-8000-000000000001");
+  await waitFor(
+    () => {
+      if (!detailPane().includes("is_name_purposeful")) throw new Error("pane not open");
+    },
+    { timeout: 2_000 },
+  );
+  const close = document.querySelector(".detail-pane button[aria-label*='close']");
+  (close as HTMLElement | null)?.click();
+  await waitFor(
+    () => {
+      if (window.location.pathname !== "/runs/run-a") throw new Error("still at the reading");
+    },
+    { timeout: 2_000 },
+  );
+  expect(detailPane()).toBe("");
+});
+
+test("an id no report holds opens nothing", async () => {
+  boot("/runs/run-a/classifications/no-such-id");
   await new Promise((r) => setTimeout(r, 300));
   expect(detailPane()).toBe("");
 });

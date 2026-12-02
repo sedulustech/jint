@@ -1,12 +1,21 @@
-import { createRootRoute, createRoute, createRouter, Link, Outlet } from "@tanstack/react-router";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Link,
+  Outlet,
+  useMatch,
+} from "@tanstack/react-router";
 import { useEffect } from "react";
 import { App } from "./App";
 import { RulesPage } from "./views/Rules";
 
 // ---- URL state -------------------------------------------------------------
-// The run selection lives in the path (/runs/$runId); the panel state lives in
-// validated search params:
-//   rule/input/file   presence of rule opens ClassificationDetail; file is optional
+// The run selection lives in the path (/runs/$runId), and so does one reading
+// (/runs/$runId/classifications/$id): a classification has an id, so it is an entity
+// with an address, not panel state. What stays in validated search params is the
+// address of a list:
+//   rule/input/file   presence of rule opens ClassificationDetail at that list; file is optional
 // The run errors list is a child route (/runs/$runId/errors), not a param: the
 // run view keeps rendering underneath. On that route rule/input address the
 // errors dialog instead of the pane (input holds / and #, so it stays a query
@@ -134,6 +143,19 @@ const errorsRoute = createRoute({
   path: "errors",
 });
 
+// One reading, at its own address. A classification is an entity with an id, so it
+// belongs in the path; ?rule&input stays the address of a LIST (the iterations filed
+// at one rule-and-input), which is a filter and stays in search.
+export const CLASSIFICATION_ROUTE = "/runs/$runId/classifications/$classificationId";
+const classificationRoute = createRoute({
+  getParentRoute: () => runRoute,
+  path: "classifications/$classificationId",
+});
+
+/** The classification id at this address, or undefined when the address names none. */
+export const useClassificationRoute = (): string | undefined =>
+  useMatch({ from: CLASSIFICATION_ROUTE, shouldThrow: false })?.params.classificationId;
+
 // splat catch-all: without a matching route the router renders nothing at all
 // (no implicit 404), so unknown paths must land somewhere that renders NotFound
 const catchRoute = createRoute({
@@ -145,7 +167,7 @@ const catchRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   rulesRoute,
-  runRoute.addChildren([errorsRoute]),
+  runRoute.addChildren([errorsRoute, classificationRoute]),
   catchRoute,
 ]);
 

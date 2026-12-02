@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { fetchClassificationAddress, fetchRuns } from "./api/client";
+import { fetchClassification, fetchRuns } from "./api/client";
 import { NotFound } from "./router";
+import { CLASSIFICATION_ROUTE, useClassificationRoute } from "./router";
 import { ClassificationDetail } from "./views/ClassificationDetail";
 import { Nav } from "./views/Nav";
 import { ReportHeader } from "./views/ReportHeader";
@@ -220,49 +221,72 @@ function AppHeader({
 }
 
 type Selection = { rule: string; input: string; requestFile: string | undefined };
-type SelectionAddress = {
-  rule: string;
-  input: string;
-  requestFile?: string;
-  /** Set when the caller knows the reading's id: the URL then carries the id, not the pair. */
-  classification?: string;
-};
+type SelectionAddress = { rule: string; input: string; requestFile?: string };
 
-/** The classification the URL addresses, and the way to change it. */
+/**
+ * The reading a classification path names, as its own resource: the rule and input the pane needs
+ * come from the reading, not from the address. A ?classification= link written before readings took
+ * a path is moved into one first.
+ */
+function useAddressedReading(
+  runId: string,
+  enabled: boolean,
+): { rule: string; input: string } | null {
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as RunSearch;
+  const classificationId = useClassificationRoute();
+  useEffect(
+    function moveClassificationIdIntoThePath() {
+      if (search.classification === undefined) return;
+      void navigate({
+        to: CLASSIFICATION_ROUTE,
+        params: { runId, classificationId: search.classification },
+        search: {},
+        replace: true,
+      });
+    },
+    [search.classification, runId, navigate],
+  );
+  const reading = useQuery({
+    queryKey: ["classification", runId, classificationId ?? ""],
+    queryFn: () => fetchClassification(runId, classificationId ?? ""),
+    enabled: classificationId !== undefined && enabled,
+  }).data;
+  return reading === undefined ? null : { rule: reading.rule, input: reading.input };
+}
+
+/** The classification the URL addresses, and the way to move to another. */
 function useSelectedClassification(runId: string): {
   selectedClassification: Selection | null;
   setSelectedClassification: (address: SelectionAddress | null) => Promise<unknown>;
 } {
+  const navigate = useNavigate();
   const search = useSearch({ strict: false }) as RunSearch;
   // on the errors route rule/input address the errors dialog, not the pane
   const errorsOpen = useErrorsRoute();
-  // an id in the URL names the reading; the app resolves it to the rule and input the pane needs
-  const address = useQuery({
-    queryKey: ["classification-address", runId, search.classification ?? ""],
-    queryFn: () => fetchClassificationAddress(runId, search.classification ?? ""),
-    enabled: search.classification !== undefined && !errorsOpen,
-  });
-  const resolved = errorsOpen ? undefined : address.data;
-  // the detail pane is addressed by a classification id, or by a rule at an input for links that
-  // predate one; its identity lives in the URL so a pane deep-links + survives reload
-  const rule = search.rule ?? resolved?.rule;
-  const input = search.input ?? resolved?.input;
+  const classificationId = useClassificationRoute();
+  const reading = useAddressedReading(runId, !errorsOpen);
+  const rule = search.rule ?? reading?.rule;
+  const input = search.input ?? reading?.input;
   const selectedClassification =
     rule !== undefined && !errorsOpen
       ? { rule, input: input ?? "", requestFile: search.file }
       : null;
   const editSearch = useSequentialSearchEdit(runId);
-  const setSelectedClassification = (address: SelectionAddress | null) =>
-    editSearch(
+  // closing the pane, or turning to another address, leaves the reading's path for the list's
+  const setSelectedClassification = (address: SelectionAddress | null) => {
+    const listSearch = (): RunSearch =>
       address === null
-        ? { classification: undefined, rule: undefined, input: undefined, file: undefined }
-        : {
-            classification: address.classification,
-            rule: address.rule,
-            input: address.input,
-            file: address.requestFile,
-          },
-    );
+        ? {}
+        : { rule: address.rule, input: address.input, file: address.requestFile };
+    return classificationId !== undefined
+      ? navigate({ to: RUN_ROUTE, params: { runId }, search: listSearch() })
+      : editSearch(
+          address === null
+            ? { rule: undefined, input: undefined, file: undefined }
+            : { rule: address.rule, input: address.input, file: address.requestFile },
+        );
+  };
   return { selectedClassification, setSelectedClassification };
 }
 

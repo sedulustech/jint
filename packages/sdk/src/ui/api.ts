@@ -214,9 +214,14 @@ async function serveRunsRoute(
   if (routeTail.length >= 2 && routeTail[routeTail.length - 1] === "classifications") {
     return serveClassifications(httpRequest, runsRoot, routeTail.slice(0, -1), apiOptions);
   }
-  // The address a classification id names: the UI resolves an id link through here.
-  if (routeTail.length >= 2 && routeTail[routeTail.length - 1] === "address") {
-    return await serveAddress(httpRequest, runsRoot, routeTail.slice(0, -1));
+  // one classification, at its own path: the resource an id link names
+  if (routeTail.length >= 3 && routeTail[routeTail.length - 2] === "classifications") {
+    return await serveOneClassification(
+      httpRequest,
+      runsRoot,
+      routeTail.slice(0, -2),
+      routeTail[routeTail.length - 1]!,
+    );
   }
   if (httpRequest.method !== "GET") return notFound("no such api route");
   if (routeTail.length >= 2 && routeTail[routeTail.length - 1] === "original") {
@@ -355,45 +360,25 @@ async function serveClassifications(
   );
 }
 
-async function serveAddress(
+async function serveOneClassification(
   httpRequest: Request,
   runsRoot: string,
   idSegments: string[],
+  classificationId: string,
 ): Promise<Response> {
   if (httpRequest.method !== "GET") return notFound("no such api route");
   const runDir = resolveRunDir(runsRoot, idSegments);
   if (runDir === null) return badRequest(INVALID_RUN_ID);
-  const id = new URL(httpRequest.url).searchParams.get("classification");
-  if (id === null) return badRequest("classification is required");
-  const address = await addressOfId(runDir, id);
-  return address === null ? notFound("no such classification") : jsonResponse(address);
-}
-
-/** The rule and input a classification id addresses, read from the run's written report. */
-async function addressOfId(
-  runDir: string,
-  id: string,
-): Promise<{ rule: string; input: string } | null> {
   const report = await readStoredReport(runDir);
-  const readings = (report.classifications ?? []) as {
-    id?: unknown;
-    rule?: unknown;
-    input?: unknown;
-  }[];
-  const found = readings.find((r) => r.id === id);
-  if (found === undefined || typeof found.rule !== "string" || typeof found.input !== "string")
-    return null;
-  return { rule: found.rule, input: found.input };
+  const readings = (report.classifications ?? []) as { id?: unknown }[];
+  const found = readings.find((reading) => reading.id === classificationId);
+  return found === undefined ? notFound("no such classification") : jsonResponse(found);
 }
 
 async function listedClassifications(httpRequest: Request, runDir: string): Promise<Response> {
   const query = new URL(httpRequest.url).searchParams;
-  const id = query.get("classification");
-  const addressed = id === null ? null : await addressOfId(runDir, id);
-  const rule = id === null ? query.get("rule") : (addressed?.rule ?? null);
-  const input = id === null ? query.get("input") : (addressed?.input ?? null);
-  if (rule === null || input === null)
-    return badRequest("rule and input, or the id of a classification in this run");
+  const [rule, input] = [query.get("rule"), query.get("input")];
+  if (rule === null || input === null) return badRequest("rule and input are required");
   return jsonResponse({ classifications: await listClassifications(runDir, rule, input) });
 }
 
