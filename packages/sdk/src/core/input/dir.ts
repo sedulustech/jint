@@ -1,5 +1,5 @@
 /**
- * Directory walker: turns an on-disk directory into file units.
+ * Directory walker: turns an on-disk directory into file subjects.
  *
  * Default exclusions: node_modules, .git, gitignored paths (the walker reads .gitignore files it
  * encounters), and binary files (extension + null-byte sniff). Config/CLI exclude patterns prune on
@@ -18,7 +18,7 @@ import { existsSync } from "node:fs";
 import { readdir, open, stat, type FileHandle } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { classifiedState } from "../rules/classify.ts";
-import { SetupError, type Unit } from "../types.ts";
+import { SetupError, type Subject } from "../types.ts";
 import { inputStats, SKIP_REASONS, type InputStats } from "./stats.ts";
 import type { Dirent } from "node:fs";
 
@@ -167,7 +167,7 @@ export async function* walkDir(
   secretDenylist?: readonly string[],
   onNote?: (note: string) => void,
   stats: InputStats = inputStats(),
-): AsyncGenerator<Unit> {
+): AsyncGenerator<Subject> {
   const rootStat = await stat(root).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT")
       throw new SetupError("ENTRYPOINT_NOT_FOUND", `directory not found: ${root}`);
@@ -247,7 +247,7 @@ async function* walkDirectory(
   relDir: string,
   inheritedScopes: IgnoreScope[],
   context: WalkContext,
-): AsyncGenerator<Unit> {
+): AsyncGenerator<Subject> {
   const currentScopes = await withGitignore(absDir, relDir, inheritedScopes);
   const entries = (
     await readdir(absDir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
@@ -272,8 +272,14 @@ async function* walkDirectory(
         context,
       );
     } else if (entry.isFile()) {
-      const unit = await readFileUnit(entry, absolutePath, relativePath, currentScopes, context);
-      if (unit !== null) yield unit;
+      const subject = await readFileSubject(
+        entry,
+        absolutePath,
+        relativePath,
+        currentScopes,
+        context,
+      );
+      if (subject !== null) yield subject;
     }
   }
 }
@@ -286,7 +292,7 @@ async function* descendIntoDirectory(
   inheritedScopes: IgnoreScope[],
   currentScopes: IgnoreScope[],
   context: WalkContext,
-): AsyncGenerator<Unit> {
+): AsyncGenerator<Subject> {
   const scopePath =
     context.pathPrefix === "" ? relativePath : `${context.pathPrefix}/${relativePath}`;
   if (DEFAULT_SKIP_DIRS.has(entry.name)) return;
@@ -368,13 +374,13 @@ async function isBinaryLike(
   return false;
 }
 
-async function readFileUnit(
+async function readFileSubject(
   entry: Dirent,
   absolutePath: string,
   relativePath: string,
   currentScopes: IgnoreScope[],
   context: WalkContext,
-): Promise<Unit | null> {
+): Promise<Subject | null> {
   if (entry.name === GITIGNORE_FILENAME) return null;
   context.stats?.markDiscovered();
   const path = context.pathPrefix === "" ? relativePath : `${context.pathPrefix}/${relativePath}`;
@@ -606,8 +612,8 @@ async function sniffHead(absolutePath: string): Promise<string | null> {
 }
 
 /**
- * Read the unit's text, or fail loud: an unreadable entrypoint is setup, not a per-unit classify
- * error.
+ * Read the subject's text, or fail loud: an unreadable entrypoint is setup, not a per-subject
+ * classify error.
  */
 async function readTextFile(absolutePath: string): Promise<string> {
   try {

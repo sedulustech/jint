@@ -1,14 +1,14 @@
 /**
  * Lint — the one function most consumers need. State-in/findings-out: resolves the input, derives
  * each file's element inventory, classifies every element x every inventory-scoped rule in one
- * chunked pass, unit-scoped rules over the whole unit — runs each rule's handle, streams
- * Classifications, Findings and per-unit ClassifyErrors (signalled, but never run-failing).
+ * chunked pass, subject-scoped rules over the whole subject — runs each rule's handle, streams
+ * Classifications, Findings and per-subject ClassifyErrors (signalled, but never run-failing).
  *
  * Files fan out in waves of at most FILE_CONCURRENCY in-flight classifier pipelines (design §7.4
  * cost control); events stream per file as its wave completes, classifications before findings.
  *
  * The pipeline never resolves paths it wasn't given, never knows about the terminal, and never
- * throws for per-unit failures (design §1, §7).
+ * throws for per-subject failures (design §1, §7).
  */
 
 import { CoverageTally } from "./grammars/coverage.ts";
@@ -57,7 +57,7 @@ import {
   selectElements,
   type ClassifyEvent,
   type OversizedElement,
-  type WalkedUnit,
+  type WalkedSubject,
 } from "./rules/classify.ts";
 import {
   resolveAllCustomTargets,
@@ -65,7 +65,7 @@ import {
   type ResolvedCustomTargets,
 } from "./rules/custom/execute.ts";
 import { targetNamesOf, type CustomRule } from "./rules/custom/schema.ts";
-import { judgesWholeUnit, ruleScopeClaims, ruleInScope, type ScopeKeys } from "./scope.ts";
+import { judgesWholeSubject, ruleScopeClaims, ruleInScope, type ScopeKeys } from "./scope.ts";
 import {
   ClassifyError,
   SetupError,
@@ -76,7 +76,7 @@ import {
   type Classification,
   type Finding,
   type Rule,
-  type Unit,
+  type Subject,
 } from "./types.ts";
 import { POOL_FAILED_NOTE, walkAll } from "./walk-pool.ts";
 import type { ResolvedConfig } from "../config/load.ts";
@@ -130,15 +130,16 @@ export interface LintOptions {
    */
   relations?: Relations;
   /**
-   * One in-memory str unit (the CLI's piped-stdin form): judged whole under `path` (default
+   * One in-memory str subject (the CLI's piped-stdin form): judged whole under `path` (default
    * "str:stdin"); bypasses input resolution entirely. Its own inventory — every rule judges the
    * whole input, no grammar is ever inferred, and it never WALK_FAILEDs.
    */
   str?: { readonly content: string; readonly path?: string };
   /**
    * Extra keys the classifier reads beside the subject's text: a record, or a function called once
-   * with the str's `{ path, text }`. They join every state classified under the run - the unit's,
-   * and each element's - and they may not name one of the state's own keys. A str input only.
+   * with the str's `{ path, text }`. They join every state classified under the run - the
+   * subject's, and each element's - and they may not name one of the state's own keys. A str input
+   * only.
    */
   stateParts?: Readonly<Record<string, unknown>> | ComposeState<FileSubject>;
   /**
@@ -147,7 +148,7 @@ export interface LintOptions {
    * larger values force a pool of that many threads.
    */
   walkWorkers?: number;
-  /** Explicit grammar for the str unit (CLI --language); no effect on resolved inputs. */
+  /** Explicit grammar for the str subject (CLI --language); no effect on resolved inputs. */
   language?: string;
   /**
    * In-flight classifier-call ceiling, run-wide (CLI --concurrency; config key of the same name;
@@ -171,19 +172,19 @@ export interface LintOptions {
    * A path LIST (the CLI's `paths` noun): the ALREADY-READ text, one path per line, relative to the
    * input dir or absolute — the caller's own VCS pipeline, jint never shells out. Same boundary as
    * `str`'s content: the SDK takes values, the caller does I/O (no spec, no magic "-" — a consumer
-   * with a list file reads it and passes the text). No identity field: a list is not a judged unit
-   * — its ENTRIES are the identities, and nothing in a report represents the list itself. The list
-   * IS the input selection when no input is otherwise given (the changeset form); when an input is
-   * also given, the list never selects.
+   * with a list file reads it and passes the text). No identity field: a list is not a judged
+   * subject — its ENTRIES are the identities, and nothing in a report represents the list itself.
+   * The list IS the input selection when no input is otherwise given (the changeset form); when an
+   * input is also given, the list never selects.
    */
   paths?: { readonly content: string };
   /**
    * Element-scoped run (CLI `<file>@L<line>`): judge ONE inventory element of ONE file. The input
    * is exactly that file; the inventory narrows to the selected element, so element jobs fan out to
-   * a single classifier call (all of the element's rules batched — fewer with --rule). Whole-unit
-   * (files-target) rules never run element-scoped: their claim is about the file, not the element —
-   * an explicit --rule naming one is a caller contradiction and fails setup. Dir nouns and str
-   * units are incompatible by construction.
+   * a single classifier call (all of the element's rules batched — fewer with --rule).
+   * Whole-subject (files-target) rules never run element-scoped: their claim is about the file, not
+   * the element — an explicit --rule naming one is a caller contradiction and fails setup. Dir
+   * nouns and str subjects are incompatible by construction.
    */
   element?: {
     readonly path: string;
@@ -221,7 +222,7 @@ function scopeSkipNote(path: string, element: InventoryElement, rules: readonly 
  * come back as `skipped` for the caller to name, never silence.
  */
 function selectScopedElements(
-  w: WalkedUnit,
+  w: WalkedSubject,
   element: NonNullable<LintOptions["element"]>,
   scopedRules: readonly Rule[],
 ): { selected: InventoryElement[]; skipped: InventoryElement[] } {
@@ -339,7 +340,7 @@ function pacedClassifier(
   );
 }
 
-type RunAdmission = Awaited<ReturnType<typeof resolveRunUnits>>;
+type RunAdmission = Awaited<ReturnType<typeof resolveRunSubjects>>;
 
 interface RunSetup {
   registry: GrammarRegistry;
@@ -382,7 +383,7 @@ function chooseRules(options: LintOptions): {
   if (customRules.length > 0 && options.str !== undefined) {
     throw new SetupError(
       "CONFIG_INVALID",
-      "callback rules run on file inputs only - a str unit has no element inventory, so every callback rule would resolve zero targets (drop them or use a file input)",
+      "callback rules run on file inputs only - a str subject has no element inventory, so every callback rule would resolve zero targets (drop them or use a file input)",
     );
   }
   return { rules, customRules, scopedRules: scopeElementRules(rules, options) };
@@ -406,13 +407,13 @@ async function* resolveRunSetup(options: LintOptions): AsyncGenerator<LintEvent,
   return { registry, pathsList, input, rules, customRules, scopedRules };
 }
 
-async function* admitUnits(
+async function* admitSubjects(
   options: LintOptions,
   setup: RunSetup,
 ): AsyncGenerator<LintEvent, RunAdmission> {
   const walkerNotes: string[] = [];
   const stats = inputStats();
-  const admission = await resolveRunUnits(
+  const admission = await resolveRunSubjects(
     options,
     setup.pathsList,
     setup.input,
@@ -426,7 +427,7 @@ async function* admitUnits(
   for (const line of renderInputSummary(stats.summary(), admission.scopes)) {
     yield { type: "note", note: line };
   }
-  for (const note of unwalkedListEntryNotes(setup.pathsList, admission.units)) {
+  for (const note of unwalkedListEntryNotes(setup.pathsList, admission.subjects)) {
     yield { type: "note", note };
   }
   for (const note of walkerNotes) {
@@ -438,18 +439,18 @@ async function* admitUnits(
 type WalkedInventories = Awaited<ReturnType<typeof walkedInventories>>["walked"];
 
 function coverageNotes(
-  units: readonly Unit[],
+  subjects: readonly Subject[],
   walked: WalkedInventories,
   registry: GrammarRegistry,
 ): string[] {
   const tally = new CoverageTally();
   for (const [i, { coverage }] of walked) {
-    if (coverage !== undefined) tally.add(units[i]!.state.path, coverage);
+    if (coverage !== undefined) tally.add(subjects[i]!.state.path, coverage);
   }
   return tally.notes(registry);
 }
 
-async function* walkUnits(
+async function* walkSubjects(
   options: LintOptions,
   setup: RunSetup,
   admission: RunAdmission,
@@ -457,12 +458,12 @@ async function* walkUnits(
   LintEvent,
   { walked: WalkedInventories; customResolved: ResolvedCustomTargets | undefined }
 > {
-  const { units } = admission;
+  const { subjects } = admission;
   const { rules, customRules, registry, scopedRules } = setup;
   const inScopeFor = (rule: Rule | CustomRule, path: string): boolean =>
     ruleInScope(rule, path) && (rule.include !== undefined || admission.configAdmits(path));
   const { walked, skippedExtensions, poolFailed } = await walkedInventories(
-    units,
+    subjects,
     options,
     rules,
     customRules,
@@ -478,7 +479,7 @@ async function* walkUnits(
   if (skippedExtensions.size > 0) {
     yield { type: "note", note: sweepCoverageNote(skippedExtensions, registry) };
   }
-  for (const note of coverageNotes(units, walked, registry)) yield { type: "note", note };
+  for (const note of coverageNotes(subjects, walked, registry)) yield { type: "note", note };
   if (options.element !== undefined) {
     const w = walked.get(0);
     if (w === undefined)
@@ -501,19 +502,19 @@ async function* walkUnits(
   if (customRules.length > 0) {
     customResolved = resolveAllCustomTargets(
       customRules,
-      elementsByPathOf(units, walked),
-      sourceByPathOf(units, walked),
+      elementsByPathOf(subjects, walked),
+      sourceByPathOf(subjects, walked),
       registry,
       options.element === undefined,
     );
     if (!rules.some((r) => targetsFiles(r.target))) {
-      retainTargetedContent(units, walked, customResolved);
+      retainTargetedContent(subjects, walked, customResolved);
     }
   }
   return { walked, customResolved };
 }
 
-async function* runUnits(
+async function* runSubjects(
   options: LintOptions,
   setup: RunSetup,
   admission: RunAdmission,
@@ -521,22 +522,22 @@ async function* runUnits(
   classifier: Classifier,
   progress: RunProgress,
 ): AsyncGenerator<LintEvent> {
-  const { units } = admission;
+  const { subjects } = admission;
   const byName = new Map(setup.scopedRules.map((s) => [s.name, s]));
-  for (let i = 0; i < units.length && !progress.aborted; i += FILE_CONCURRENCY) {
+  for (let i = 0; i < subjects.length && !progress.aborted; i += FILE_CONCURRENCY) {
     const results = await Promise.all(
-      units
+      subjects
         .slice(i, i + FILE_CONCURRENCY)
-        .map((unit, j) =>
-          runUnit(
-            unit,
+        .map((subject, j) =>
+          runSubject(
+            subject,
             setup.scopedRules,
             classifier,
             () => progress.aborted,
             options.language,
             setup.registry,
             walked.get(i + j),
-            admission.configAdmits(unit.state.path),
+            admission.configAdmits(subject.state.path),
             options.config.maxInputTokens,
             options.config.charsPerToken,
           ),
@@ -545,7 +546,7 @@ async function* runUnits(
     for (let j = 0; j < results.length; j++) {
       const result = results[j]!;
       if (result.abort) progress.aborted = true;
-      for (const event of unitOutcomeEvents(result, units[i + j]!, byName, options)) {
+      for (const event of subjectOutcomeEvents(result, subjects[i + j]!, byName, options)) {
         if (event.type === "classification" || event.type === "error") progress.answered++;
         yield event;
       }
@@ -559,10 +560,10 @@ async function* runUnits(
  */
 function scopeEmptyError(setup: RunSetup, admission: RunAdmission): ClassifyError | null {
   const rules = [...setup.rules, ...setup.customRules];
-  const { units } = admission;
-  if (rules.length === 0 || units.length === 0) return null;
-  const admitted = units.some((unit) => {
-    const path = "path" in unit.state ? unit.state.path : "";
+  const { subjects } = admission;
+  if (rules.length === 0 || subjects.length === 0) return null;
+  const admitted = subjects.some((subject) => {
+    const path = "path" in subject.state ? subject.state.path : "";
     return rules.some(
       (rule) =>
         ruleInScope(rule, path) && (rule.include !== undefined || admission.configAdmits(path)),
@@ -574,7 +575,7 @@ function scopeEmptyError(setup: RunSetup, admission: RunAdmission): ClassifyErro
   return new ClassifyError(
     "SCOPE_EMPTY",
     "",
-    `no input matched any rule's scope (${scope}; ${units.length} input${units.length === 1 ? "" : "s"} checked)`,
+    `no input matched any rule's scope (${scope}; ${subjects.length} input${subjects.length === 1 ? "" : "s"} checked)`,
   );
 }
 
@@ -607,18 +608,21 @@ export async function* lint(options: LintOptions): AsyncGenerator<LintEvent> {
   try {
     const setup = yield* resolveRunSetup(options);
     const classifier = pacedClassifier(options, resolveRunKnobs(options));
-    const admission = yield* admitUnits(options, setup);
-    const { walked, customResolved } = yield* walkUnits(options, setup, admission);
+    const admission = yield* admitSubjects(options, setup);
+    const { walked, customResolved } = yield* walkSubjects(options, setup, admission);
     const progress: RunProgress = { answered: 0, aborted: false };
-    yield* runUnits(options, setup, admission, walked, classifier, progress);
+    yield* runSubjects(options, setup, admission, walked, classifier, progress);
     if (customResolved !== undefined && !progress.aborted) {
       yield* runCustomPhase(options, setup, customResolved, classifier, progress, relations);
     }
     if (progress.answered === 0 && !progress.aborted && options.element === undefined) {
       const error = scopeEmptyError(setup, admission);
       if (error !== null) yield { type: "error", error };
-      for (const note of nothingMeasuredNotes(setup.scopedRules, admission.units, walked, (unit) =>
-        canProduceInventory(unit, options.language, setup.registry),
+      for (const note of nothingMeasuredNotes(
+        setup.scopedRules,
+        admission.subjects,
+        walked,
+        (subject) => canProduceInventory(subject, options.language, setup.registry),
       )) {
         yield { type: "note", note };
       }
@@ -636,27 +640,28 @@ export async function* lint(options: LintOptions): AsyncGenerator<LintEvent> {
  */
 function nothingMeasuredNotes(
   rules: readonly Rule[],
-  units: readonly Unit[],
-  walked: ReadonlyMap<number, WalkedUnit>,
-  canWalk: (unit: Unit) => boolean,
+  subjects: readonly Subject[],
+  walked: ReadonlyMap<number, WalkedSubject>,
+  canWalk: (subject: Subject) => boolean,
 ): string[] {
-  if (units.length === 0) return ["no file reached the run, so no rule had anything to judge"];
+  if (subjects.length === 0) return ["no file reached the run, so no rule had anything to judge"];
   const notes: string[] = [];
   for (const rule of rules) {
     const targets = targetsOf(rule);
-    // a rule scoped out of every unit already carries its scope note; one that judges whole units
+    // a rule scoped out of every subject already carries its scope note; one that judges whole subjects
     // always has a target
-    const reachable = units.filter((unit) =>
-      ruleInScope(rule, "path" in unit.state ? unit.state.path : ""),
+    const reachable = subjects.filter((subject) =>
+      ruleInScope(rule, "path" in subject.state ? subject.state.path : ""),
     );
     if (reachable.length === 0) continue;
-    if (reachable.some((unit) => judgesWholeUnit(rule, unit.kind, canWalk(unit)))) continue;
+    if (reachable.some((subject) => judgesWholeSubject(rule, subject.kind, canWalk(subject))))
+      continue;
     const found = [...walked.values()].some((w) =>
       w.inventory.some((element) => targets.some((target) => matchesTarget(target, element))),
     );
     if (!found) {
       notes.push(
-        `rule '${rule.name}' targets ${targets.join(", ")}: no such element in the ${units.length} file${units.length === 1 ? "" : "s"} of this run, so there was nothing to measure`,
+        `rule '${rule.name}' targets ${targets.join(", ")}: no such element in the ${subjects.length} file${subjects.length === 1 ? "" : "s"} of this run, so there was nothing to measure`,
       );
     }
   }
@@ -664,63 +669,67 @@ function nothingMeasuredNotes(
 }
 
 /**
- * Path-list entries that produced no walked unit (missing, unreadable, non-source) are SIGNAL,
+ * Path-list entries that produced no walked subject (missing, unreadable, non-source) are SIGNAL,
  * never silence: one note names each, the run continues around them.
  */
 function unwalkedListEntryNotes(
   pathsList: readonly string[] | undefined,
-  units: readonly Unit[],
+  subjects: readonly Subject[],
 ): string[] {
   if (pathsList === undefined) return [];
-  const unitPaths = new Set(
-    units.map((u) => ("path" in u.state ? u.state.path : "")).filter(Boolean),
+  const subjectPaths = new Set(
+    subjects.map((u) => ("path" in u.state ? u.state.path : "")).filter(Boolean),
   );
   return pathsList
-    .filter((p) => !unitPaths.has(p))
+    .filter((p) => !subjectPaths.has(p))
     .map((p) => `path list entry not found in the walk: ${p}`);
 }
 
 async function walkedInventories(
-  units: readonly Unit[],
+  subjects: readonly Subject[],
   options: LintOptions,
   rules: readonly Rule[],
   customRules: readonly CustomRule[],
   registry: GrammarRegistry,
   inScopeFor: (rule: Rule | CustomRule, path: string) => boolean,
 ): Promise<{
-  walked: Map<number, WalkedUnit>;
+  walked: Map<number, WalkedSubject>;
   skippedExtensions: Set<string>;
   poolFailed: boolean;
 }> {
   const skippedExtensions = new Set<string>();
-  const walked = new Map<number, WalkedUnit>();
+  const walked = new Map<number, WalkedSubject>();
   // custom rules resolve their targets from the inventory (element roles only), so any in-scope
   // custom rule needs the walk just like a json-tier element rule
-  const needsWalk = (unit: Unit): boolean =>
-    canProduceInventory(unit, options.language, registry) &&
+  const needsWalk = (subject: Subject): boolean =>
+    canProduceInventory(subject, options.language, registry) &&
     (rules.some(
       (rule) =>
-        inScopeFor(rule, unit.state.path) &&
-        !judgesWholeUnit(rule, unit.kind, canProduceInventory(unit, options.language, registry)),
+        inScopeFor(rule, subject.state.path) &&
+        !judgesWholeSubject(
+          rule,
+          subject.kind,
+          canProduceInventory(subject, options.language, registry),
+        ),
     ) ||
-      customRules.some((rule) => inScopeFor(rule, unit.state.path)));
-  const todo = units.flatMap((unit, i) => (needsWalk(unit) ? [i] : []));
+      customRules.some((rule) => inScopeFor(rule, subject.state.path)));
+  const todo = subjects.flatMap((subject, i) => (needsWalk(subject) ? [i] : []));
   const walkOptions: Omit<ClassifyFileOptionsDraft, "registry"> = {};
   if (options.language !== undefined) walkOptions.language = options.language;
   if (options.config.maxInputTokens !== undefined)
     walkOptions.maxInputTokens = options.config.maxInputTokens;
   if (options.config.charsPerToken !== undefined)
     walkOptions.charsPerToken = options.config.charsPerToken;
-  const record = (i: number, w: WalkedUnit): void => {
+  const record = (i: number, w: WalkedSubject): void => {
     // a needed-but-grammar-less file is sweep coverage, not an error: name the extension in
-    // the coverage note; the unit still classifies whole (files-target rules read raw source)
+    // the coverage note; the subject still classifies whole (files-target rules read raw source)
     if (w.failed !== null && w.failed.startsWith("no grammar mapping")) {
-      skippedExtensions.add(unclaimedExtension(units[i]!.state.path));
+      skippedExtensions.add(unclaimedExtension(subjects[i]!.state.path));
     }
     walked.set(i, w);
   };
   const { results, poolFailed } = await walkAll(
-    todo.map((i) => units[i]!),
+    todo.map((i) => subjects[i]!),
     registry,
     walkOptions,
     options.walkWorkers,
@@ -744,41 +753,41 @@ const judgesOnlyFiles = (rule: CustomRule): boolean => {
 };
 
 function elementsByPathOf(
-  units: readonly Unit[],
-  walked: ReadonlyMap<number, WalkedUnit>,
+  subjects: readonly Subject[],
+  walked: ReadonlyMap<number, WalkedSubject>,
 ): Map<string, readonly InventoryElement[]> {
   const byPath = new Map<string, readonly InventoryElement[]>();
-  for (let i = 0; i < units.length; i++) {
+  for (let i = 0; i < subjects.length; i++) {
     const w = walked.get(i);
-    if (w !== undefined) byPath.set(units[i]!.state.path, w.inventory);
+    if (w !== undefined) byPath.set(subjects[i]!.state.path, w.inventory);
   }
   return byPath;
 }
 
 function sourceByPathOf(
-  units: readonly Unit[],
-  walked: ReadonlyMap<number, WalkedUnit>,
+  subjects: readonly Subject[],
+  walked: ReadonlyMap<number, WalkedSubject>,
 ): Map<string, string> {
   const byPath = new Map<string, string>();
-  for (let i = 0; i < units.length; i++) {
-    if (walked.has(i)) byPath.set(units[i]!.state.path, units[i]!.state.content);
+  for (let i = 0; i < subjects.length; i++) {
+    if (walked.has(i)) byPath.set(subjects[i]!.state.path, subjects[i]!.state.content);
   }
   return byPath;
 }
 
 function retainTargetedContent(
-  units: Unit[],
-  walked: ReadonlyMap<number, WalkedUnit>,
+  subjects: Subject[],
+  walked: ReadonlyMap<number, WalkedSubject>,
   customResolved: ResolvedCustomTargets,
 ): void {
   const targetPaths = new Set<string>();
   for (const resolved of customResolved.values()) {
     if ("targets" in resolved) for (const t of resolved.targets) targetPaths.add(t.path);
   }
-  for (let i = 0; i < units.length; i++) {
-    const unit = units[i]!;
-    if (walked.has(i) && !targetPaths.has(unit.state.path)) {
-      units[i] = { kind: unit.kind, state: { ...unit.state, content: "" } };
+  for (let i = 0; i < subjects.length; i++) {
+    const subject = subjects[i]!;
+    if (walked.has(i) && !targetPaths.has(subject.state.path)) {
+      subjects[i] = { kind: subject.kind, state: { ...subject.state, content: "" } };
     }
   }
 }
@@ -825,16 +834,16 @@ function applyHandle(streamed: ClassifyEvent, element: Element | undefined): Fin
 }
 
 /**
- * One unit's streamed outcome, in run order: oversized skips, the classifier's own notes, then
+ * One subject's streamed outcome, in run order: oversized skips, the classifier's own notes, then
  * classifications - each reading that crosses its rule's handle becoming a finding.
  */
-function* unitOutcomeEvents(
-  result: UnitResult,
-  unit: Unit,
+function* subjectOutcomeEvents(
+  result: SubjectResult,
+  subject: Subject,
   byName: ReadonlyMap<string, Rule>,
   options: LintOptions,
 ): Generator<LintEvent> {
-  const path = "path" in unit.state ? unit.state.path : "unit";
+  const path = "path" in subject.state ? subject.state.path : "subject";
   for (const skipped of result.oversized) {
     yield { type: "note", note: oversizedSkipNote(path, skipped) };
   }
@@ -862,7 +871,7 @@ function* unitOutcomeEvents(
  */
 function scopeElementRules(rules: readonly Rule[], options: LintOptions): readonly Rule[] {
   if (options.element === undefined) return rules;
-  const whole = rules.filter((rule) => judgesWholeUnit(rule, "file"));
+  const whole = rules.filter((rule) => judgesWholeSubject(rule, "file"));
   if (whole.length === 0) return rules;
   const demanded = new Set(whole.map((rule) => rule.name));
   const named = (options.only ?? []).find((name) => demanded.has(name));
@@ -871,11 +880,11 @@ function scopeElementRules(rules: readonly Rule[], options: LintOptions): readon
       "ELEMENT_NOT_FOUND",
       `rule ${named} judges whole files, not elements - element-scoped runs take inventory-scoped rules`,
     );
-  return rules.filter((rule) => !judgesWholeUnit(rule, "file"));
+  return rules.filter((rule) => !judgesWholeSubject(rule, "file"));
 }
 
 /**
- * A str unit's grammar cannot be inferred from an extension — the unit path is synthetic
+ * A str subject's grammar cannot be inferred from an extension — the subject path is synthetic
  * (str:stdin) — so a WALK_FAILED on the piped-stdin path without --language should say so: the fix
  * is declaring the grammar, not renaming a file.
  */
@@ -884,7 +893,7 @@ function withLanguageHint(error: ClassifyError, options: LintOptions): ClassifyE
     error.code !== "WALK_FAILED" ||
     options.str === undefined ||
     options.language !== undefined ||
-    // classify already names the --language remedy for extensionless (stdin) units
+    // classify already names the --language remedy for extensionless (stdin) subjects
     error.message.includes("--language")
   ) {
     return error;
@@ -897,26 +906,26 @@ function withLanguageHint(error: ClassifyError, options: LintOptions): ClassifyE
   );
 }
 
-/** One unit's pipeline outcome: streamed classification events plus the abort flag. */
-interface UnitResult {
+/** One subject's pipeline outcome: streamed classification events plus the abort flag. */
+interface SubjectResult {
   events: ClassifyEvent[];
   abort: boolean;
   oversized: readonly OversizedElement[];
   notes: string[];
 }
 
-async function runUnit(
-  unit: Unit,
+async function runSubject(
+  subject: Subject,
   rules: readonly Rule[],
   classifier: Classifier,
   isAborted: () => boolean,
   language: string | undefined,
   registry: GrammarRegistry,
-  walked: WalkedUnit | undefined,
+  walked: WalkedSubject | undefined,
   configAdmits: boolean,
   maxInputTokens: number | undefined,
   charsPerToken: number | undefined,
-): Promise<UnitResult> {
+): Promise<SubjectResult> {
   const fileOptions: ClassifyFileOptionsDraft = {
     language,
     registry,
@@ -925,8 +934,8 @@ async function runUnit(
   };
   if (maxInputTokens !== undefined) fileOptions.maxInputTokens = maxInputTokens;
   if (charsPerToken !== undefined) fileOptions.charsPerToken = charsPerToken;
-  if (unit.parts !== undefined) fileOptions.parts = unit.parts;
-  const result = await classifyFile(unit, rules, classifier, isAborted, fileOptions, walked);
+  if (subject.parts !== undefined) fileOptions.parts = subject.parts;
+  const result = await classifyFile(subject, rules, classifier, isAborted, fileOptions, walked);
   // Oversized elements are skipped by the classifier (no rules) — never silent: an in-band note
   // rides the same stream as classifications, and the reporters count it in the run summary.
   return {
@@ -938,16 +947,16 @@ async function runUnit(
 }
 
 /**
- * Whether a unit can produce an inventory at all: a file always can, a str only when a language
+ * Whether a subject can produce an inventory at all: a file always can, a str only when a language
  * names its grammar (the flag, or the extension of the path it declared).
  */
 function canProduceInventory(
-  unit: Unit,
+  subject: Subject,
   declared: string | undefined,
   registry: GrammarRegistry,
 ): boolean {
-  if (unit.kind === "file") return true;
-  const path = "path" in unit.state ? unit.state.path : "";
+  if (subject.kind === "file") return true;
+  const path = "path" in subject.state ? subject.state.path : "";
   return (declared ?? languageOf(registry, path)) !== null;
 }
 
@@ -975,18 +984,22 @@ function statePartsOf(
   return Object.fromEntries(Object.entries(parts).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
-/** A str as one file unit: the piped-stdin path (identity str:stdin unless named). */
-function strUnit(content: string, path?: string, parts?: Readonly<Record<string, unknown>>): Unit {
-  const unit: Unit = {
+/** A str as one file subject: the piped-stdin path (identity str:stdin unless named). */
+function strSubject(
+  content: string,
+  path?: string,
+  parts?: Readonly<Record<string, unknown>>,
+): Subject {
+  const subject: Subject = {
     kind: "str",
     state: classifiedState({ path: path ?? "str:stdin", content }, undefined, parts),
   };
-  return parts === undefined ? unit : { ...unit, parts };
+  return parts === undefined ? subject : { ...subject, parts };
 }
 
-async function collectUnits<T>(units: AsyncIterable<T>): Promise<T[]> {
+async function collectSubjects<T>(subjects: AsyncIterable<T>): Promise<T[]> {
   const out: T[] = [];
-  for await (const u of units) out.push(u);
+  for await (const u of subjects) out.push(u);
   return out;
 }
 
@@ -1007,14 +1020,14 @@ function sweepCoverageNote(unclaimed: Iterable<string>, registry: GrammarRegistr
 }
 
 /**
- * One run's input resolution: the units, the walk's admission scopes (config + rule includes -
+ * One run's input resolution: the subjects, the walk's admission scopes (config + rule includes -
  * run.input attribution), and the config-scope predicate unscoped rules follow. `configAdmits` is
  * always-true for str (no path semantics to evaluate) and, under the unscoped option, for named
  * files and a path list; dir walks, file operands (including element scope) and a path list
  * otherwise evaluate the one predicate on their paths.
  */
 interface Admission {
-  readonly units: Unit[];
+  readonly subjects: Subject[];
   readonly configAdmits: (path: string) => boolean;
   readonly scopes: readonly OwnedScope[];
 }
@@ -1030,19 +1043,19 @@ function isSkippableEntry(thrown: unknown): boolean {
   );
 }
 
-async function unitsFromPathsList(
+async function subjectsFromPathsList(
   pathsList: readonly string[],
   requireGrammarFor: (path: string) => boolean,
-): Promise<Unit[]> {
-  const resolved: Unit[] = [];
+): Promise<Subject[]> {
+  const resolved: Subject[] = [];
   for (const entry of pathsList) {
     try {
-      for await (const unit of resolveInput({
+      for await (const subject of resolveInput({
         input: [entry],
         inputType: "file",
         requireGrammarFor,
       })) {
-        resolved.push(unit);
+        resolved.push(subject);
       }
     } catch (thrown) {
       if (isSkippableEntry(thrown)) continue;
@@ -1097,7 +1110,7 @@ function admittedOperands(
   return kept;
 }
 
-async function resolveRunUnits(
+async function resolveRunSubjects(
   options: LintOptions,
   pathsList: readonly string[] | undefined,
   input: string | string[] | undefined,
@@ -1111,7 +1124,7 @@ async function resolveRunUnits(
     const path = options.str.path ?? "str:stdin";
     const parts = statePartsOf(options, { path, text: options.str.content });
     return {
-      units: [strUnit(options.str.content, options.str.path, parts)],
+      subjects: [strSubject(options.str.content, options.str.path, parts)],
       configAdmits: () => true,
       scopes: [],
     };
@@ -1134,10 +1147,10 @@ async function resolveRunUnits(
     ruleInScope(rule, p) && (rule.include !== undefined || operandAdmits(p));
   const requireGrammarFor = (p: string) =>
     customRules.some((rule) => applies(rule, p) && !judgesOnlyFiles(rule)) ||
-    rules.some((rule) => applies(rule, p) && !judgesWholeUnit(rule, "file"));
+    rules.some((rule) => applies(rule, p) && !judgesWholeSubject(rule, "file"));
   if (pathsList !== undefined && (input === undefined || input === "")) {
     return {
-      units: await unitsFromPathsList(pathsList, requireGrammarFor),
+      subjects: await subjectsFromPathsList(pathsList, requireGrammarFor),
       configAdmits: operandAdmits,
       scopes: [],
     };
@@ -1149,7 +1162,7 @@ async function resolveRunUnits(
       ? "file"
       : (options.inputType ?? (await inferKind(input as string)));
   const resolve = (inp: string | string[], inputType: InputKind | undefined) =>
-    collectUnits(
+    collectSubjects(
       resolveInput({
         input: inp,
         inputType,
@@ -1163,11 +1176,11 @@ async function resolveRunUnits(
       ? [...input]
       : [elementPinned ? options.element!.path : (input as string)];
     const kept = admittedOperands(named, options, scopes, operandAdmits, stats, onWalkNote);
-    const units = kept.length === 0 ? [] : await resolve(kept, "file");
-    return { units, configAdmits: operandAdmits, scopes };
+    const subjects = kept.length === 0 ? [] : await resolve(kept, "file");
+    return { subjects, configAdmits: operandAdmits, scopes };
   }
-  const units = await resolve(input as string | string[], options.inputType);
-  return { units, configAdmits: scopeAdmits, scopes };
+  const subjects = await resolve(input as string | string[], options.inputType);
+  return { subjects, configAdmits: scopeAdmits, scopes };
 }
 
 /** Cheap edit distance for close-match suggestions over rule names. */
@@ -1286,7 +1299,7 @@ export interface RunPointer {
 export interface LintReport {
   classifications: Classification[];
   findings: Finding[];
-  /** Per-unit failures of the request to the classifier: the unit produced no classification. */
+  /** Per-subject failures of the request to the classifier: the subject produced no classification. */
   errors: ClassifyError[];
   /** In-band degradation notes (oversized elements skipped): counted in the run summary. */
   notes: string[];
@@ -1300,9 +1313,9 @@ export interface LintReport {
    */
   run?: RunPointer;
   /**
-   * The element-scoped selection's resolved units (path@L runs): WHICH element each selector
+   * The element-scoped selection's resolved subjects (path@L runs): WHICH element each selector
    * captured, as the run's own walk resolved it under the run's scoped rules. Absent on unscoped
-   * runs - a walk judges many units, none "selected".
+   * runs - a walk judges many subjects, none "selected".
    */
   selected?: SelectedElement[];
 }

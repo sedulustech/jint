@@ -23,7 +23,7 @@ describe("candidatesOf", () => {
       { start: 6, end: 6 },
       { start: 7, end: 7 },
     ]);
-    expect(parts.every((part) => part.unit === "line")).toBe(true);
+    expect(parts.every((part) => part.subject === "line")).toBe(true);
     // a block that opens a multi-line body carries the whole body
     expect(parts[1]!.text).toContain('echo "no commit"');
   });
@@ -31,7 +31,7 @@ describe("candidatesOf", () => {
   test("prose has no indentation to read, so it gives word windows with char spans", () => {
     const prose = "The team should consider whether this claim is specific enough to act on today.";
     const parts = candidatesOf(prose);
-    expect(parts.every((part) => part.unit === "char")).toBe(true);
+    expect(parts.every((part) => part.subject === "char")).toBe(true);
     expect(parts[0]!.span.start).toBe(0);
     // every window is a slice of the text it came from, so a span can be quoted back
     for (const part of parts) expect(prose.slice(part.span.start, part.span.end)).toBe(part.text);
@@ -40,7 +40,7 @@ describe("candidatesOf", () => {
   test("one line is one part, never nothing", () => {
     const parts = candidatesOf("export const one = 1;");
     expect(parts).toHaveLength(1);
-    expect(parts[0]!.unit).toBe("char");
+    expect(parts[0]!.subject).toBe("char");
     expect(parts[0]!.text).toBe("export const one = 1;");
   });
 

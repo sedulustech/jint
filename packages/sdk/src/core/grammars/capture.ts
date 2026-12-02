@@ -6,7 +6,7 @@ import { matchesTarget, targetsOf } from "../rules/classify.ts";
 import { resolveTargets, tsElementsOf } from "../rules/custom/execute.ts";
 import { isCustomRule, type CustomRule } from "../rules/custom/schema.ts";
 import { ruleInScope } from "../scope.ts";
-import { SetupError, type Rule, type Unit } from "../types.ts";
+import { SetupError, type Rule, type Subject } from "../types.ts";
 import { POOL_FAILED_NOTE, walkEach } from "../walk-pool.ts";
 import { CoverageTally } from "./coverage.ts";
 import {
@@ -214,28 +214,28 @@ async function* extractEach(
   walkWorkers?: number,
   preview?: Preview,
 ): AsyncGenerator<readonly CapturedElement[]> {
-  // the CALL's registry rides the input options: fileUnit routes through it, and the walk below
+  // the CALL's registry rides the input options: fileSubject routes through it, and the walk below
   // reads it back out for every file
   const registry = input.registry ?? EMBEDDED;
-  const languages = new WeakMap<Unit, string>();
-  async function* claimed(): AsyncGenerator<Unit> {
-    for await (const unit of resolveInput(input)) {
-      // file units only: capture() takes a file or a dir - str/diff forms are lint's callers
-      if (unit.kind !== "file") continue;
-      const language = languageOf(registry, unit.state.path);
+  const languages = new WeakMap<Subject, string>();
+  async function* claimed(): AsyncGenerator<Subject> {
+    for await (const subject of resolveInput(input)) {
+      // file subjects only: capture() takes a file or a dir - str/diff forms are lint's callers
+      if (subject.kind !== "file") continue;
+      const language = languageOf(registry, subject.state.path);
       if (language === null) {
         // a dir-walked file no grammar claims: lint's sweep-coverage policy (shared, not
         // repeated) - skip it and emit ONE event carrying the file and its extension token
-        // (".json", or "(extensionless)"); an explicit file never reaches here (fileUnit already
+        // (".json", or "(extensionless)"); an explicit file never reaches here (fileSubject already
         // failed it loud)
         input.stats?.retractIncluded();
         input.stats?.tallySkip(SKIP_REASONS.missingGrammar);
-        onSkip?.({ file: unit.state.path, extension: unclaimedExtension(unit.state.path) });
+        onSkip?.({ file: subject.state.path, extension: unclaimedExtension(subject.state.path) });
         continue;
       }
       if (queries !== undefined) assertQueriesAuthoredFor(registry, queries, queryPath!, language);
-      languages.set(unit, language);
-      yield unit;
+      languages.set(subject, language);
+      yield subject;
     }
   }
   const custom = preview !== undefined && isCustomRule(preview.rule) ? preview.rule : undefined;
@@ -255,11 +255,11 @@ async function* extractEach(
       },
     },
   );
-  for await (const { unit, walked: file } of walked) {
+  for await (const { subject, walked: file } of walked) {
     // a file with nothing to extract is an empty capture; a parse that failed is loud
     if (file.failed !== null && file.failedCause !== undefined) throw file.failedCause;
-    const path = unit.state.path;
-    const language = languages.get(unit)!;
+    const path = subject.state.path;
+    const language = languages.get(subject)!;
     if (file.coverage !== undefined) coverage.add(path, file.coverage);
     const projected = file.inventory.map((element) =>
       capturedOf(
@@ -271,7 +271,7 @@ async function* extractEach(
       ),
     );
     if (custom !== undefined)
-      held.push({ path, source: unit.state.content, elements: file.inventory, projected });
+      held.push({ path, source: subject.state.content, elements: file.inventory, projected });
     else if (projected.length > 0) yield projected;
   }
   if (custom !== undefined) yield* markedByCustomRule(custom, held);

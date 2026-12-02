@@ -52,26 +52,30 @@ describe("inferKind", () => {
 
 describe("resolveInput", () => {
   test("array input resolves each explicit file in order", async () => {
-    const units: string[] = [];
-    for await (const unit of resolveInput({
+    const subjects: string[] = [];
+    for await (const subject of resolveInput({
       input: ["tests/fixtures/sample-file.ts", "tests/fixtures/sample-dir/good.ts"],
     })) {
-      units.push(unit.state.path);
-      expect(unit.kind).toBe("file");
-      if (unit.kind === "file") expect((unit.state as FileState).content.length).toBeGreaterThan(0);
+      subjects.push(subject.state.path);
+      expect(subject.kind).toBe("file");
+      if (subject.kind === "file")
+        expect((subject.state as FileState).content.length).toBeGreaterThan(0);
     }
-    expect(units).toEqual(["tests/fixtures/sample-file.ts", "tests/fixtures/sample-dir/good.ts"]);
+    expect(subjects).toEqual([
+      "tests/fixtures/sample-file.ts",
+      "tests/fixtures/sample-dir/good.ts",
+    ]);
   });
 
-  test("explicit file units carry { path, content, id } state", async () => {
-    for await (const unit of resolveInput({ input: "tests/fixtures/sample-file.ts" })) {
-      expect(Object.keys(unit.state).sort()).toEqual(["content", "id", "path"]);
+  test("explicit file subjects carry { path, content, id } state", async () => {
+    for await (const subject of resolveInput({ input: "tests/fixtures/sample-file.ts" })) {
+      expect(Object.keys(subject.state).sort()).toEqual(["content", "id", "path"]);
     }
   });
 
   test("diff-looking file resolves by FILE semantics (kind is never sniffed)", async () => {
-    // resolveInput goes down the file path: fileUnit rejects the .diff extension as non-source.
-    // A diff decomposition would have yielded per-file units instead of throwing MISSING_GRAMMAR.
+    // resolveInput goes down the file path: fileSubject rejects the .diff extension as non-source.
+    // A diff decomposition would have yielded per-file subjects instead of throwing MISSING_GRAMMAR.
     try {
       for await (const _ of resolveInput({ input: "tests/fixtures/sample.diff" })) {
         expect.unreachable();

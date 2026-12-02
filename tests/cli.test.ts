@@ -101,7 +101,7 @@ describe("cli: contract basics", () => {
     expect(r.stderr).not.toContain("measuring with");
   });
 
-  test.concurrent("two files classify as file units", async () => {
+  test.concurrent("two files classify as file subjects", async () => {
     const r = await run(
       [
         "run",
@@ -270,7 +270,7 @@ describe("cli: run semantics (no API key -> fail fast, exit 2)", () => {
     expect(r.stderr).not.toContain("failed to classify");
   });
 
-  test.concurrent("default raw-line stdout without a key: same exit 2, no unit failures", async () => {
+  test.concurrent("default raw-line stdout without a key: same exit 2, no subject failures", async () => {
     const r = await run(["run", "tests/fixtures/sample-file.ts"], NO_KEY);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain("no API key set");
@@ -454,12 +454,12 @@ describe("cli: run semantics (no API key -> fail fast, exit 2)", () => {
     });
   });
 
-  test.concurrent("all units fail: exit 3 with the failures named on stderr", async () => {
+  test.concurrent("all subjects fail: exit 3 with the failures named on stderr", async () => {
     const proc = await runCli(["run", "str", "-", "--rule", "will_comment_drift"], {
       env: mockDecisionsEnv("http://127.0.0.1:1"),
       stdin: "x",
     });
-    expect(proc.code).toBe(3); // every unit failed -> the run failed (never exit 0)
+    expect(proc.code).toBe(3); // every subject failed -> the run failed (never exit 0)
     expect(proc.stderr).toMatch(/error PROVIDER_\w+ str:stdin:/);
     expect(proc.stderr).toContain("jint: 0 problems (0 errors, 0 warnings)");
   });
@@ -506,12 +506,12 @@ describe("cli: run semantics (no API key -> fail fast, exit 2)", () => {
     expect(report.errors[0]!.code).toBe("PROVIDER_UNAVAILABLE");
   });
 
-  test.concurrent("jint str - classifies one str unit even when stdin holds diff text", async () => {
+  test.concurrent("jint str - classifies one str subject even when stdin holds diff text", async () => {
     const proc = await runCli(["run", "str", "-", "--rule", "will_comment_drift", "--json"], {
       env: REFUSED,
       stdin: { file: "tests/fixtures/sample.diff" },
     });
-    expect(proc.code).toBe(3); // ran as ONE str unit; transport failure in-band
+    expect(proc.code).toBe(3); // ran as ONE str subject; transport failure in-band
     const report = JSON.parse(proc.stdout);
     expect(report.errors[0]!.input).toBe("str:stdin");
   });

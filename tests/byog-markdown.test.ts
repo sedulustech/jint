@@ -59,7 +59,7 @@ function setup(name: string, rules: unknown[]): string {
 const noulRule = (name: string, target: string | string[]) => ({
   name,
   target,
-  instructions: "Judge the unit.",
+  instructions: "Judge the subject.",
   criteria: { true: "t", false: "f" },
   handle: { warn: { greater_than: 0.5 } },
 });

@@ -32,7 +32,7 @@ export interface Composition {
  * Build a rule's composition for one subject, and check it before anyone sends it. This is the only
  * moment the value exists: a declaration has no subject and no text, so load cannot check it. A run
  * stops on a bad composition, naming the rule and the subject - a rule that cannot compose is a
- * config defect, not a property of one unit.
+ * config defect, not a property of one subject.
  */
 export function composeAll(
   rules: readonly Rule[],

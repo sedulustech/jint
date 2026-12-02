@@ -46,7 +46,7 @@ function fakeClassifier(values: Record<string, number>, states: unknown[] = []):
 }
 
 describe("classify", () => {
-  test("unit-scoped noul rule: one whole-source call, raw classification, handle never applied", async () => {
+  test("subject-scoped noul rule: one whole-source call, raw classification, handle never applied", async () => {
     const states: unknown[] = [];
     const outcome: ClassifyOutcome = await classify(SOURCE, [noulFileRule], {
       language: "typescript",
@@ -131,7 +131,7 @@ describe("classify", () => {
     expect((thrown as Error).message).toContain("declare it with the language option");
   });
 
-  test("unparseable source with explicit language: WALK_FAILED in-band, unit-scoped rules still classified", async () => {
+  test("unparseable source with explicit language: WALK_FAILED in-band, subject-scoped rules still classified", async () => {
     const outcome = await classify("((( not code", [noulFileRule, scoreFunctionRule], {
       language: "typescript",
       classifier: fakeClassifier({ r_file: 0.9, r_fn: 1 }),

@@ -3,7 +3,7 @@
  * rule compiles a question per element, jint calls the classifier, and the rule's policy decides
  * once per rule — findings bind to the judged element's span.
  *
- * Mid-run contract: a throwing handler fails that unit only — non-fatal, streamed, the run
+ * Mid-run contract: a throwing handler fails that subject only — non-fatal, streamed, the run
  * continues; a returned Promise from a sync-only handler is the same contract violation. State is
  * composed freely by the rule (observability is the guarantee — recorded requests hold the exact
  * bytes).
@@ -288,7 +288,7 @@ function ruleFailed(
 export interface CustomRulePhase {
   /** Everything the phase produced, in stream order. */
   events: LintEvent[];
-  /** An authorization failure aborts the whole run, not just the unit. */
+  /** An authorization failure aborts the whole run, not just the subject. */
   fatal: boolean;
 }
 

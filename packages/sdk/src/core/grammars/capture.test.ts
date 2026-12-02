@@ -127,7 +127,7 @@ describe("capture (verb) - extraction with the classifier unplugged", () => {
 
   test("an extension no registered grammar claims is a loud routing error (explicit file)", () => {
     const _dir = scratch("route", { "doc.rst": "title\n=====\n\nbody\n" });
-    // explicit file = the user asked for THIS file: fileUnit fails it loud, naming the routing truth
+    // explicit file = the user asked for THIS file: fileSubject fails it loud, naming the routing truth
     expect(capture(join(_dir, "doc.rst"))).rejects.toThrow(
       /no loaded grammar claims the extension of .*doc\.rst - routing comes from/,
     );

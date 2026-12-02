@@ -1,7 +1,7 @@
 /**
  * The core nouns, strictly separated — each declaration below carries its own contract: the
  * classifying mechanism, the raw classification it always produces (never actionable by itself),
- * the classification that cleared its policy (the only actionable output), the streamed per-unit
+ * the classification that cleared its policy (the only actionable output), the streamed per-subject
  * failure to produce a classification (carried as a value, never thrown past the pipeline), the
  * thrown setup/infrastructure failure (optionally carrying structured detail the consumer renders
  * into prose), and the bug/escape-hatch bucket: the error that says "this is jint's fault, not the
@@ -39,10 +39,13 @@ export interface HandleOutcome {
 }
 /** Null is a deliberate silent verdict: the classification happened, nothing surfaces. */
 export type HandleResult = HandleOutcome | null;
-/** Input kinds; "dir" exists only at inference time — dirs resolve to file units before classifying. */
+/**
+ * Input kinds; "dir" exists only at inference time — dirs resolve to file subjects before
+ * classifying.
+ */
 export type InputKind = "file" | "dir";
-/** The kind of a resolved classifying unit. */
-export type UnitKind = "file" | "str";
+/** The kind of a resolved classifying subject. */
+export type SubjectKind = "file" | "str";
 
 /**
  * Codes a thrown SetupError carries: setup/infrastructure failures. The declared path-list read
@@ -75,9 +78,9 @@ export type SetupDetail =
   | { kind: "invalid-rule"; ruleIndex: number; field: string; present: boolean };
 
 /**
- * Codes a streamed per-unit failure carries: request-layer causes (auth, availability, request and
- * response shape, timeout), a unit that could not be mapped to elements, and a custom rule's
- * handler throwing mid-run — per-unit, non-fatal, the run continues. SCOPE_EMPTY is the one
+ * Codes a streamed per-subject failure carries: request-layer causes (auth, availability, request
+ * and response shape, timeout), a subject that could not be mapped to elements, and a custom rule's
+ * handler throwing mid-run — per-subject, non-fatal, the run continues. SCOPE_EMPTY is the one
  * run-level code: every input fell outside every rule's scope, so nothing was measured. INTERNAL is
  * the escape hatch: a classifier-adjacent failure of unknown shape streams under it; a thrown
  * invariant violation is the bug bucket instead, never a streamed code.
@@ -129,11 +132,11 @@ export class InternalError extends Error {
 }
 
 /**
- * A per-unit failure to produce a classification: the request to the classifier failed
- * (PROVIDER_*), or the unit could not be mapped to elements (WALK_FAILED). Either way no judgment
- * exists for the unit. One bad unit never kills the run and never fails it by itself — the error
- * streams as a value and the run is failed only by findings. The seam throws it and the pipeline
- * catches it into the stream; it never escapes the pipeline boundary.
+ * A per-subject failure to produce a classification: the request to the classifier failed
+ * (PROVIDER_*), or the subject could not be mapped to elements (WALK_FAILED). Either way no
+ * judgment exists for the subject. One bad subject never kills the run and never fails it by itself
+ * — the error streams as a value and the run is failed only by findings. The seam throws it and the
+ * pipeline catches it into the stream; it never escapes the pipeline boundary.
  */
 export class ClassifyError extends Error {
   /** The rule whose classification failed, when the error concerns one rule's answer. */
@@ -168,8 +171,8 @@ export type RuleKind = "noul" | "score" | "choice";
 export interface Rule {
   readonly name: string;
   /**
-   * Which unit instances this rule judges; the funnel routes on it (design.md §7.1). A list is the
-   * explicit form (the defaults use it); a single name is the one-target shorthand.
+   * Which subject instances this rule judges; the funnel routes on it (design.md §7.1). A list is
+   * the explicit form (the defaults use it); a single name is the one-target shorthand.
    */
   readonly target: RuleTarget | readonly RuleTarget[];
   /** Per-rule scoping: glob list; absent = the rule applies to all paths. */
@@ -238,7 +241,7 @@ export type { Element } from "@jint/contract";
  * An element's capture name: THE OPEN NAMESPACE - a shared capture (the lingua franca) or a
  * grammar-declared autonomous one (its kind in the report). Cannot derive from Element["kind"]
  * anymore: the union's open string member swallows every literal under Exclude. "file" is not a
- * capture (files-target rules judge whole units, never walk elements).
+ * capture (files-target rules judge whole subjects, never walk elements).
  */
 export type ElementCapture = string;
 export type {
@@ -251,7 +254,7 @@ export type {
   TypeElement,
 } from "@jint/contract";
 
-/** State for file units — exactly the shape the model judges. */
+/** State for file subjects — exactly the shape the model judges. */
 export interface FileState {
   readonly path: string;
   readonly content: string;
@@ -280,15 +283,15 @@ export interface ElementState {
   readonly includePath?: boolean;
 }
 
-export type UnitState = FileState;
-/** Everything the classifier may be handed: whole-file units, plus single elements. */
-export type AnyState = UnitState | ElementState;
+export type SubjectState = FileState;
+/** Everything the classifier may be handed: whole-file subjects, plus single elements. */
+export type AnyState = SubjectState | ElementState;
 
 /** A resolved thing to classify: its kind picks the rules; its state feeds the classifier. */
-export interface Unit {
-  readonly kind: UnitKind;
-  readonly state: UnitState;
-  /** The caller's named parts, validated: they join every state classified under this unit. */
+export interface Subject {
+  readonly kind: SubjectKind;
+  readonly state: SubjectState;
+  /** The caller's named parts, validated: they join every state classified under this subject. */
   readonly parts?: Readonly<Record<string, unknown>>;
 }
 

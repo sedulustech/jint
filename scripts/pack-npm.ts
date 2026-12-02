@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 //
 // npm/* at the repo root hold the real, reviewable publishable shapes - a
 // dedicated top-level npm/ because packages/ means workspace members, and
-// these are publish units that live outside the workspace; nothing in the
+// these are publish subjects that live outside the workspace; nothing in the
 // repo depends on them. The version is
 // the tag's - the one canon version - stamped over the checked-in placeholder
 // (one regex across all five package.jsons: own version and every internal

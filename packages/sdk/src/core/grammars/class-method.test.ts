@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { decompose, type Inventory } from "./walk.ts";
 
-// The @class / @method split, verified per grammar (comment-targets style): class-like units
+// The @class / @method split, verified per grammar (comment-targets style): class-like subjects
 // capture as @class, member functions as @method, and everything that is NOT a class stays @type
 // (interfaces, structs, enums, aliases, sections). Flat capture names at both layers - no dotted names.
 

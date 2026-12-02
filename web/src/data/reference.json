@@ -654,7 +654,7 @@
           "level": 4,
           "name": "str",
           "pills": [],
-          "body": "piped stdin as one unit",
+          "body": "piped stdin as one subject",
           "example": "cat snippet.ts | jint run str -"
         },
         {

@@ -7,7 +7,7 @@ import { startMockDecisions } from "./helpers/mock-provider.ts";
 
 // custom-rule end-to-end: an INLINE callback rule in a TS config (jint.config.ts), loaded through
 // the jint:sdk virtual module, classified over the mock provider. Contract claims only (report shape, spans, dumps,
-// fatal-vs-streamed error boundaries) — see src/core/rules/custom/*.test.ts for the unit level.
+// fatal-vs-streamed error boundaries) — see src/core/rules/custom/*.test.ts for the subject level.
 
 const DIR = scratchDir("jint-custom-e2e");
 
@@ -211,7 +211,7 @@ describe("cli: custom rules end-to-end", () => {
     expectContract(r, { exit: 2, stderr: [/kleur/, /only "jint:\*"/] });
   });
 
-  test("a mid-run contract violation streams as RULE_FAILED: per-unit, run continues", async () => {
+  test("a mid-run contract violation streams as RULE_FAILED: per-subject, run continues", async () => {
     const dir = setup("badspec", BAD_SPEC_CONFIG);
     const r = await runIn(dir);
     const report = expectContract(r, { exit: 3, stdout: "json" });

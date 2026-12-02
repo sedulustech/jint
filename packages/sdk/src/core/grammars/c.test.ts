@@ -24,7 +24,7 @@ describe("decompose — c", () => {
       ["type", "Ring", "struct_specifier"],
       ["type", "RingHandle", "type_definition"],
       ["binding", "g_capacity", "declaration"],
-      // the prototype: a function unit, split from state by function_declarator priority
+      // the prototype: a function subject, split from state by function_declarator priority
       ["function", "ring_init", "declaration"],
       // pointer return type: the name is two declarators deep
       ["function", "ring_create", "function_definition"],

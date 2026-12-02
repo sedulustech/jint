@@ -10,9 +10,9 @@ import type { NoulRuleSchema, RuleSchema } from "@jint/contract";
  * (anonymous arrows, generic names, a name for the wrong job) read 0.00-0.04, the three healthy
  * (named function expressions, a named reference, a component with no effect) 0.96-1.00; the
  * thresholds sit inside that gap. On one real React codebase (543 functions, 20 of them with an
- * effect call) all 20 read below the error line and no function without an effect fired. The unit
- * is the function, not the effect call: an effect inside a component is not an element of its own,
- * so a component with several effects gets one reading.
+ * effect call) all 20 read below the error line and no function without an effect fired. The
+ * subject is the function, not the effect call: an effect inside a component is not an element of
+ * its own, so a component with several effects gets one reading.
  *
  * A high reading is good. A function with no effect hook reads true, so it never fires.
  */
@@ -39,9 +39,9 @@ export const is_effect_named: NoulRuleSchema = {
  * Calibrated on TSX only. Eight pairs from four real React repositories: a real effect that returns
  * a cleanup (the healthy file) and the same file with only that cleanup removed (the defective
  * one). Seven of eight defective files read 1.00; one reads 0.00 (a keydown listener in a long
- * component), so the rule misses some leaks. Every healthy unit read 0.26 or lower: 0.04 or lower
- * across the eight real files, and 0.26 on a one-line effect that starts nothing. Warn and error
- * sit between those, and the threshold cannot be cleaner than the miss allows.
+ * component), so the rule misses some leaks. Every healthy subject read 0.26 or lower: 0.04 or
+ * lower across the eight real files, and 0.26 on a one-line effect that starts nothing. Warn and
+ * error sit between those, and the threshold cannot be cleaner than the miss allows.
  *
  * A high reading is bad. A function with no effect hook reads false, so it never fires. What the
  * rule sees is one function: a cleanup that lives in another file is invisible to it.

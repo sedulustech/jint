@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { ClassifyError, type Ask, type UnitState } from "../types.ts";
+import { ClassifyError, type Ask, type SubjectState } from "../types.ts";
 import { hashOf, type AnswerStore } from "./answer-cache.ts";
 import { createClassifier } from "./client.ts";
 import { setupRun } from "./debug.ts";
@@ -315,7 +315,7 @@ describe("decisions adapter", () => {
 });
 
 /** The OPENAI_* variables the official client would read, set to values that must never be used. */
-const unit: UnitState = {
+const subject: SubjectState = {
   path: "src/a.ts",
   content: "export const x = 1;\n",
   id: "L1-L2",
@@ -346,7 +346,7 @@ describe("through createClassifier", () => {
   }
 
   const through = (fetch: Fetch) =>
-    createClassifier({ apiKey: "k", fetch, cache: false })(unit, noul).then(
+    createClassifier({ apiKey: "k", fetch, cache: false })(subject, noul).then(
       () => undefined,
       (e: unknown) => e as ClassifyError,
     );
@@ -393,7 +393,7 @@ describe("through createClassifier", () => {
           answers: [{ type: "refusal", name: "q0" }],
           usage: { input_tokens: 1, output_tokens: 0, input_tokens_details: { cached_tokens: 0 } },
         }),
-    })(unit, noul);
+    })(subject, noul);
     expect(answers.is_readable).toEqual({ refused: true });
   });
 
@@ -416,7 +416,7 @@ describe("through createClassifier", () => {
           });
           return Response.json(reply);
         },
-      })(unit, noul);
+      })(subject, noul);
     });
     const file = JSON.parse(files.find((f) => /^\d+-files-a\.ts\.json$/.test(f.name))!.text);
     expect(Object.keys(file).sort()).toEqual(
@@ -443,7 +443,7 @@ describe("through createClassifier", () => {
         role: "user",
         // the content without its final newline: the request is normalized before it is sent
         content: [
-          { type: "input_json", data: { path: unit.path, content: "export const x = 1;" } },
+          { type: "input_json", data: { path: subject.path, content: "export const x = 1;" } },
         ],
       },
     ]);

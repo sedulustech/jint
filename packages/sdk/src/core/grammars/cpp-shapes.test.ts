@@ -182,7 +182,7 @@ const INVENTORY: readonly Row[] = [
 ];
 
 const ABSENCES: readonly Absence[] = [
-  { line: 57, why: "a forward declaration is no unit: a class needs a body", kinds: ["class"] },
+  { line: 57, why: "a forward declaration is no subject: a class needs a body", kinds: ["class"] },
   { line: 37, why: "a data member is neither state nor a type (the field capture is WAITING)" },
   { line: 38, why: "a using-alias is a type alias, not a binding: WAITING" },
   {

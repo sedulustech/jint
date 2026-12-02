@@ -43,7 +43,7 @@ describe("reportStatus", () => {
     expect(out.inputs).toEqual([{ input: "a.ts", status: "fail" }]);
   });
 
-  test("a unit the model never judged fails its input, as the exit code does", () => {
+  test("a subject the model never judged fails its input, as the exit code does", () => {
     const out = reportStatus({
       classifications: [classification("a.ts")],
       findings: [],

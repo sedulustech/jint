@@ -132,7 +132,7 @@ const INVENTORY: readonly Row[] = [
     name: "LastMember",
     parent: "Decorated_72",
   },
-  // def test_* is a test_case, a leaf: its helper is not a unit
+  // def test_* is a test_case, a leaf: its helper is not a subject
   { kind: "test_case", start: [108, 0], end: [110, 12], name: "test_plain" },
   { kind: "test_case", start: [113, 0], end: [114, 8], name: "test_async" },
   { kind: "test_case", start: [117, 0], end: [118, 8], name: "testCamel" },

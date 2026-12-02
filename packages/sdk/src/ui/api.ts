@@ -93,11 +93,11 @@ export interface RequestItem {
   seq: number;
   /** ISO timestamp of the request. */
   ts: string;
-  /** True for a one-element call (state carries source); false for a whole-unit call. */
+  /** True for a one-element call (state carries source); false for a whole-subject call. */
   element: boolean;
   /** Source path the request measured; null when the request carried no path. */
   path: string | null;
-  /** The measured element's uuid; null for whole-unit (file-tier) requests. */
+  /** The measured element's uuid; null for whole-subject (file-tier) requests. */
   elementId: string | null;
   /** Rule names the request asked, in canonical spelling when the report provides it. */
   rules: string[];
@@ -132,7 +132,7 @@ interface ApiCellBase {
   file: string;
   /** The measured input verbatim: the bare file path, or that path plus the element suffix. */
   input: string;
-  /** The measured subject, from the report's Element projection. Absent = whole-unit (file). */
+  /** The measured subject, from the report's Element projection. Absent = whole-subject (file). */
   element?: Element;
   /** The request file this classification came from (element uuid / file-tier join); direct fetch. */
   requestFile?: string;

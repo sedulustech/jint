@@ -92,7 +92,7 @@ export type ProjectionEntry = (
 /**
  * The capture kind behind each rule target (tier-1, beside the projection): a rule scoped to
  * "functions" measures the "function" capture. A composed rule is checked against a synthetic
- * element, and that element needs a kind before any unit exists.
+ * element, and that element needs a kind before any subject exists.
  */
 export const TARGET_KIND: Readonly<Record<string, string>> = {
   files: "file",

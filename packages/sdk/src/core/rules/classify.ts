@@ -16,7 +16,7 @@ import {
   type InventoryElement,
 } from "../grammars/walk.ts";
 import { estimateTokens } from "../provider/pacer.ts";
-import { judgesWholeUnit, ruleInScope } from "../scope.ts";
+import { judgesWholeSubject, ruleInScope } from "../scope.ts";
 import {
   ClassifyError,
   InternalError,
@@ -32,14 +32,14 @@ import {
   type QuestionSchema,
   type Rule,
   type Span,
-  type Unit,
-  type UnitKind,
+  type Subject,
+  type SubjectKind,
   type RuleTarget,
 } from "../types.ts";
 import { composeAll, composeRule, type Composition } from "./spec.ts";
 import type { Handle } from "./handle.ts";
 
-/** Which rule and block (block span label or unit id) a question id belongs to. */
+/** Which rule and block (block span label or subject id) a question id belongs to. */
 export interface QuestionAttribution {
   readonly rule: string;
   readonly blockId: string | null;
@@ -81,15 +81,15 @@ function questionSpec(rule: Rule, composition: Composition): QuestionSchema {
 }
 
 /**
- * Compile rules to questions for ONE unit state, criteria-as-rule: the rule's criteria and
+ * Compile rules to questions for ONE subject state, criteria-as-rule: the rule's criteria and
  * instructions pass straight through (no engine-added prefix - the state's path and extension say
- * what the unit is, and rule authors self-describe). Question ids (record keys) are never sent —
+ * what the subject is, and rule authors self-describe). Question ids (record keys) are never sent —
  * the attribution map correlates answers.
  */
 export function compileRuleQuestions(
   rules: readonly Rule[],
-  unitId: string,
-  element: Element = fileElement(unitId, ""),
+  subjectId: string,
+  element: Element = fileElement(subjectId, ""),
   text = "",
   compositions?: ReadonlyMap<string, Composition>,
 ): QuestionBatch {
@@ -97,11 +97,11 @@ export function compileRuleQuestions(
   const attribution = new Map<string, QuestionAttribution>();
   const handles = new Map<string, Handle>();
   for (const rule of rules) {
-    const id = questionId(rule.name, unitId);
-    const composition = compositions?.get(rule.name) ?? composeRule(rule, element, text, unitId);
+    const id = questionId(rule.name, subjectId);
+    const composition = compositions?.get(rule.name) ?? composeRule(rule, element, text, subjectId);
     questions[id] = questionSpec(rule, composition);
     handles.set(id, composition.handle);
-    attribution.set(id, { rule: rule.name, blockId: unitId });
+    attribution.set(id, { rule: rule.name, blockId: subjectId });
   }
   return { questions, attribution, handles };
 }
@@ -129,7 +129,7 @@ export function compileElementQuestions(
 /**
  * The span label for a judged span of a file: the LOC interval, 1-based — "L19" for a single line,
  * "L19-L28" for a range. Top-level spans are disjoint, so ids are unique within a file and point
- * straight at the source. Unit ids only — element identity is a classify-time uuidv4, never a
+ * straight at the source. Subject ids only — element identity is a classify-time uuidv4, never a
  * positional span.
  */
 export function spanLabel(span: {
@@ -142,7 +142,7 @@ export function spanLabel(span: {
 }
 
 /**
- * The state a unit is classified under: the one place its shape and key order are written. The
+ * The state a subject is classified under: the one place its shape and key order are written. The
  * model reads the same state differently under another key order, so every state a classifier is
  * asked about - a run's, the one-shot classify's, the run UI's try-it - is built here. A file's id
  * is its line interval; an element brings its own. `includePath` is set only for a caller that
@@ -236,23 +236,24 @@ function classificationFields(
 
 /** The finding a classification becomes, or nothing: one handle read, no second resolution. */
 
-export async function* classifyUnit(
-  unit: Unit,
+export async function* classifySubject(
+  subject: Subject,
   rules: readonly Rule[],
   classifier: Classifier,
 ): AsyncGenerator<Classification | ClassifyError> {
   if (rules.length === 0) return;
   // Any acquisition resolves into target instances upstream, so every rule participates.
-  const unitId = unit.state.id;
-  const element = fileElement(unitId, unit.state.content);
-  const compositions = composeAll(rules, element, unit.state.content, unit.state.path);
+  const subjectId = subject.state.id;
+  const element = fileElement(subjectId, subject.state.content);
+  const compositions = composeAll(rules, element, subject.state.content, subject.state.path);
   const reply = await askByPath(
-    unit.state,
+    subject.state,
     rules,
     (group) =>
-      compileRuleQuestions(group, unitId, element, unit.state.content, compositions).questions,
+      compileRuleQuestions(group, subjectId, element, subject.state.content, compositions)
+        .questions,
     classifier,
-    unit.state.path,
+    subject.state.path,
   );
   if (reply.error !== null) {
     yield reply.error;
@@ -260,7 +261,7 @@ export async function* classifyUnit(
   }
   const answers = reply.answers;
   for (const rule of rules) {
-    yield outcomeFor(rule.name, unit.state.path, answers[questionId(rule.name, unitId)]);
+    yield outcomeFor(rule.name, subject.state.path, answers[questionId(rule.name, subjectId)]);
   }
 }
 
@@ -284,7 +285,7 @@ export function toClassifyError(input: string, thrown: unknown): ClassifyError {
 
 export interface ClassifyEvent {
   readonly event: Classification | ClassifyError;
-  /** The measured subject; whole-unit readings measure the file itself. */
+  /** The measured subject; whole-subject readings measure the file itself. */
   readonly element?: Element;
   /**
    * The handle compiled from the same composition that built this question. In memory only: the
@@ -299,7 +300,7 @@ export interface OversizedElement {
   readonly label: string;
   readonly capture: string;
   readonly span: Span;
-  /** Source size in UTF-16 code units (content.length), as the note reports it. */
+  /** Source size in UTF-16 code subjects (content.length), as the note reports it. */
   readonly chars: number;
   /**
    * Set when the call, not the element alone, did not fit the model's input window: the window
@@ -331,8 +332,8 @@ export const DEFAULT_CONCURRENCY = 16;
  * are never judged - the size backstop trades their readings for the run's reliability; every skip
  * is named in-band.
  *
- * The comment targets are a PAIR split (round-8 naming): `comments` is the documentation unit - a
- * definition judged together with the comments it owns (the pair frame: attached run + inline
+ * The comment targets are a PAIR split (round-8 naming): `comments` is the documentation subject -
+ * a definition judged together with the comments it owns (the pair frame: attached run + inline
  * comments + docstrings + code). Owned comment elements never match separately - that would judge
  * the same text twice; a module-level docstring has no definition frame, so its element speaks for
  * it. `loose-comments` is the complement: comments no definition owns (standalone runs and inline
@@ -436,7 +437,7 @@ export interface ClassifyFileOptions {
   /** The run's registry value; absent = the embedded base. */
   readonly registry?: GrammarRegistry;
   /**
-   * Whether the CONFIG scope admitted this unit's path (walk-union). False for files only a RULE
+   * Whether the CONFIG scope admitted this subject's path (walk-union). False for files only a RULE
    * include claimed: unscoped rules then do not measure them - the rule that named the file owns
    * it. Absent = true (the bypass inputs: file operand, str, paths list - and the one-shot scope
    * below, which has no walk at all).
@@ -458,8 +459,8 @@ export type ClassifyFileOptionsDraft = {
   -readonly [K in keyof ClassifyFileOptions]: ClassifyFileOptions[K];
 };
 
-export { walkUnit, type WalkedUnit } from "./walk-unit.ts";
-import { walkUnit, type WalkedUnit } from "./walk-unit.ts";
+export { walkSubject, type WalkedSubject } from "./walk-subject.ts";
+import { walkSubject, type WalkedSubject } from "./walk-subject.ts";
 
 /**
  * The measured pair frame of one element: owned documentation, then code, joined by single
@@ -506,8 +507,8 @@ async function askClassifier(
 
 /**
  * One classifier call per includePath group: the path reaches only the rules that ask for it, so
- * every other rule reads the same code the same way wherever the file sits. A unit whose rules all
- * agree makes the one call it always did.
+ * every other rule reads the same code the same way wherever the file sits. A subject whose rules
+ * all agree makes the one call it always did.
  */
 async function askByPath(
   state: AnyState,
@@ -532,22 +533,22 @@ async function askByPath(
   return { answers, error: null };
 }
 
-function emitWholeUnitClassifications(
+function emitWholeSubjectClassifications(
   events: ClassifyEvent[],
   element: Element,
-  unitReply: ClassifierReply,
+  subjectReply: ClassifierReply,
   questionIds: readonly string[],
   input: string,
   compositions: ReadonlyMap<string, Composition>,
 ): void {
-  if (unitReply.error !== null) {
-    events.push({ event: unitReply.error });
+  if (subjectReply.error !== null) {
+    events.push({ event: subjectReply.error });
     return;
   }
   for (const id of questionIds) {
     const rule = id.slice(0, id.indexOf(" in "));
     events.push({
-      event: outcomeFor(rule, input, unitReply.answers[id]),
+      event: outcomeFor(rule, input, subjectReply.answers[id]),
       element,
       handle: compositions.get(rule)?.handle,
     });
@@ -555,15 +556,15 @@ function emitWholeUnitClassifications(
 }
 
 /**
- * Whole-unit rules: files-target rules are relational claims judged over the whole unit. A
- * piped-string unit is its own inventory — the whole input is the element, so EVERY rule judges it
- * whole; a target routes elements of a parsed inventory, and a piped-string unit has none by
+ * Whole-subject rules: files-target rules are relational claims judged over the whole subject. A
+ * piped-string subject is its own inventory — the whole input is the element, so EVERY rule judges
+ * it whole; a target routes elements of a parsed inventory, and a piped-string subject has none by
  * design. No grammar is ever inferred for it.
  */
-function wholeUnitRules(
+function wholeSubjectRules(
   rules: readonly Rule[],
   path: string,
-  kind: UnitKind,
+  kind: SubjectKind,
   configAdmits: boolean,
   walked: boolean,
 ): Rule[] {
@@ -571,29 +572,29 @@ function wholeUnitRules(
     (rule) =>
       ruleInScope(rule, path) &&
       (rule.include !== undefined || configAdmits) &&
-      judgesWholeUnit(rule, kind, walked),
+      judgesWholeSubject(rule, kind, walked),
   );
 }
 
 /**
  * Per-rule scoping: scoped-out pairs cost zero calls, but they are SIGNAL. One aggregated note per
- * unit (per-unit-per-rule notes would inherit the rules x files fan-out and drown the stream) lists
- * each scoped rule and what it skipped. The path is constant within a unit, so every scoped rule is
- * either in scope for the whole unit or out for all of it.
+ * subject (per-subject-per-rule notes would inherit the rules x files fan-out and drown the stream)
+ * lists each scoped rule and what it skipped. The path is constant within a subject, so every
+ * scoped rule is either in scope for the whole subject or out for all of it.
  */
 function scopeNotesFor(
   rules: readonly Rule[],
   inventory: readonly InventoryElement[],
   path: string,
-  kind: UnitKind,
+  kind: SubjectKind,
   configAdmits: boolean,
 ): string[] {
   const noteParts: string[] = [];
   for (const rule of rules) {
     if (rule.include === undefined && rule.exclude === undefined) continue;
     if (ruleInScope(rule, path) && (rule.include !== undefined || configAdmits)) continue;
-    if (judgesWholeUnit(rule, kind)) {
-      noteParts.push(`rule '${rule.name}' scope excluded the whole unit`);
+    if (judgesWholeSubject(rule, kind)) {
+      noteParts.push(`rule '${rule.name}' scope excluded the whole subject`);
       continue;
     }
     const targets = Array.isArray(rule.target) ? rule.target : [rule.target];
@@ -640,7 +641,7 @@ function ownerOfComment(
  * The element a line selector names: always ONE WHOLE element, never a fragment. Candidates are the
  * elements containing the line (start.line <= L <= end.line) plus, for a comment line, the
  * definition the comment sits above; a comment element itself is never the pick when a definition
- * is - the unit of the comments target is the definition with its comments. The inventory nests
+ * is - the subject of the comments target is the definition with its comments. The inventory nests
  * (methods in classes), so the pick is the INNERMOST (smallest span) candidate.
  *
  * With `rules` (the run's scoped rules), only candidates some rule measures count, and an oversized
@@ -830,34 +831,34 @@ async function runElementJobs(
 }
 
 /**
- * Unit-scoped rules are relational claims that judge the unit, never its elements. Returns true
- * when an auth failure ended the run.
+ * Subject-scoped rules are relational claims that judge the subject, never its elements. Returns
+ * true when an auth failure ended the run.
  */
-async function classifyWholeUnit(
-  unit: Unit,
+async function classifyWholeSubject(
+  subject: Subject,
   rules: readonly Rule[],
   classifier: Classifier,
   events: ClassifyEvent[],
   configAdmits: boolean,
   hasInventory: boolean,
 ): Promise<ClassifyError | null> {
-  const state = unit.state;
-  const wholeRules = wholeUnitRules(rules, state.path, unit.kind, configAdmits, hasInventory);
+  const state = subject.state;
+  const wholeRules = wholeSubjectRules(rules, state.path, subject.kind, configAdmits, hasInventory);
   if (wholeRules.length === 0) return null;
   const fileId = state.id;
   const element = fileElement(fileId, state.content);
   const compositions = composeAll(wholeRules, element, state.content, state.path);
-  const unitReply = await askByPath(
+  const subjectReply = await askByPath(
     state,
     wholeRules,
     (group) => compileRuleQuestions(group, fileId, element, state.content, compositions).questions,
     classifier,
     state.path,
   );
-  emitWholeUnitClassifications(
+  emitWholeSubjectClassifications(
     events,
     element,
-    unitReply,
+    subjectReply,
     wholeRules.map((rule) => questionId(rule.name, fileId)),
     state.path,
     compositions,
@@ -870,22 +871,22 @@ async function classifyWholeUnit(
 }
 
 /**
- * A walk failure streams as an error — but ONLY when a rule on the unit needed the inventory.
- * Unit-scoped (files-target) rules judge the unit itself; an empty inventory is their healthy
+ * A walk failure streams as an error — but ONLY when a rule on the subject needed the inventory.
+ * Subject-scoped (files-target) rules judge the subject itself; an empty inventory is their healthy
  * state, not a failure (the css file tier and element-free shims measure fine without one).
  */
 function collectWalkFailure(
-  unit: Unit,
-  walked: WalkedUnit,
+  subject: Subject,
+  walked: WalkedSubject,
   events: ClassifyEvent[],
   needed: boolean,
 ): void {
   if (!needed || walked.failed === null) return;
   // missing grammar on a FILE is sweep coverage, never an error: unsupported extensions
   // aggregate into the coverage note; explicit file selection fails earlier at the input
-  // boundary, with the supported list. On a str unit it stays an error: declare --language.
-  if (unit.kind === "file" && walked.failed.startsWith("no grammar mapping")) return;
-  const state = unit.state;
+  // boundary, with the supported list. On a str subject it stays an error: declare --language.
+  if (subject.kind === "file" && walked.failed.startsWith("no grammar mapping")) return;
+  const state = subject.state;
   events.push({
     event: new ClassifyError(
       "WALK_FAILED",
@@ -910,20 +911,20 @@ function oversizedElements(inventory: Inventory | undefined): OversizedElement[]
 }
 
 export async function classifyFile(
-  unit: Unit,
+  subject: Subject,
   rules: readonly Rule[],
   classifier: Classifier,
   isAborted: () => boolean = () => false,
   options: ClassifyFileOptions = {},
-  walked?: WalkedUnit,
+  walked?: WalkedSubject,
 ): Promise<ClassifyResult> {
-  const state = unit.state;
+  const state = subject.state;
   const events: ClassifyEvent[] = [];
   const configAdmits = options.configAdmits ?? true;
 
   const maxInputTokens = options.maxInputTokens;
-  const hasInventory = walked !== undefined || unit.kind === "file";
-  const wholeRules = wholeUnitRules(rules, state.path, unit.kind, configAdmits, hasInventory);
+  const hasInventory = walked !== undefined || subject.kind === "file";
+  const wholeRules = wholeSubjectRules(rules, state.path, subject.kind, configAdmits, hasInventory);
   const fileLimit = maxInputTokens ?? MAX_ELEMENT_TOKENS;
   const fileOversized =
     "content" in state &&
@@ -948,28 +949,29 @@ export async function classifyFile(
       : [];
   if (
     !fileOversized &&
-    (await classifyWholeUnit(unit, rules, classifier, events, configAdmits, hasInventory)) !== null
+    (await classifyWholeSubject(subject, rules, classifier, events, configAdmits, hasInventory)) !==
+      null
   )
     return { events, fatal: true, oversized: [], notes: [] };
 
-  const walkedUnit = walked ?? (await walkUnit(unit, options));
+  const walkedSubject = walked ?? (await walkSubject(subject, options));
   const needsInventory = rules.some(
     (rule) =>
       ruleInScope(rule, state.path) &&
       (rule.include !== undefined || configAdmits) &&
-      !judgesWholeUnit(rule, unit.kind, hasInventory),
+      !judgesWholeSubject(rule, subject.kind, hasInventory),
   );
-  collectWalkFailure(unit, walkedUnit, events, needsInventory);
+  collectWalkFailure(subject, walkedSubject, events, needsInventory);
 
   const notes = [
-    ...scopeNotesFor(rules, walkedUnit.inventory, state.path, unit.kind, configAdmits),
+    ...scopeNotesFor(rules, walkedSubject.inventory, state.path, subject.kind, configAdmits),
     ...fileOversizedNote,
   ];
-  const flagged = oversizedElements(walkedUnit.derived);
+  const flagged = oversizedElements(walkedSubject.derived);
   if (isAborted()) return { events, fatal: false, oversized: flagged, notes };
   const { jobs: elementJobs, skipped } = elementJobsFor(
     rules,
-    walkedUnit.inventory,
+    walkedSubject.inventory,
     state.path,
     configAdmits,
     maxInputTokens,
@@ -986,5 +988,5 @@ export async function classifyFile(
     events,
     options.parts,
   );
-  return { events, fatal: authAborted, inventory: walkedUnit.derived, oversized, notes };
+  return { events, fatal: authAborted, inventory: walkedSubject.derived, oversized, notes };
 }

@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadCustomGrammars, type GrammarRegistry } from "./grammars/grammars.ts";
 import { EMBEDDED, languageOf } from "./grammars/walk.ts";
-import { walkUnit } from "./rules/walk-unit.ts";
+import { walkSubject } from "./rules/walk-subject.ts";
 import { WalkPool, walkEach } from "./walk-pool.ts";
-import type { Unit } from "./types.ts";
+import type { Subject } from "./types.ts";
 
 const SDK_SRC = join(import.meta.dir, "..");
 
@@ -17,7 +17,7 @@ function sourceFiles(dir: string, registry: GrammarRegistry = EMBEDDED): string[
     .sort();
 }
 
-function unitOf(path: string): Unit {
+function subjectOf(path: string): Subject {
   return { kind: "file", state: { path, content: readFileSync(path, "utf8"), id: "f" } };
 }
 
@@ -56,14 +56,14 @@ describe("walk pool output", () => {
   test(
     "every file of the sdk package walks to the same value in a worker as in-process",
     async () => {
-      const units = SDK_FILES.map(unitOf);
-      expect(units.length).toBeGreaterThan(100);
+      const subjects = SDK_FILES.map(subjectOf);
+      expect(subjects.length).toBeGreaterThan(100);
       const workers = pool(EMBEDDED, { size: 3 });
-      const pooled = await Promise.all(units.map((u) => workers.walk(u, {})));
-      for (const [i, unit] of units.entries()) {
-        const local = await walkUnit(unit, {});
+      const pooled = await Promise.all(subjects.map((u) => workers.walk(u, {})));
+      for (const [i, subject] of subjects.entries()) {
+        const local = await walkSubject(subject, {});
         // strict: an undefined-valued key and a missing key differ
-        expect(Bun.deepEquals(sansIds(pooled[i]!), sansIds(local), true), unit.state.path).toBe(
+        expect(Bun.deepEquals(sansIds(pooled[i]!), sansIds(local), true), subject.state.path).toBe(
           true,
         );
       }
@@ -88,31 +88,31 @@ describe("walk pool output", () => {
     const registry = await loadCustomGrammars(root);
     const path = join(root, "note.usr");
     writeFileSync(path, "# Title\n\nA paragraph.\n\n## Part\n\nMore text.\n");
-    const unit = unitOf(path);
+    const subject = subjectOf(path);
     const workers = pool(registry, { size: 2 });
-    const pooled = await workers.walk(unit, {});
+    const pooled = await workers.walk(subject, {});
     expect(pooled.derived?.provenance.source).toBe("user");
     expect(pooled.inventory.length).toBeGreaterThan(0);
-    expect(Bun.deepEquals(sansIds(pooled), sansIds(await walkUnit(unit, { registry })), true)).toBe(
-      true,
-    );
+    expect(
+      Bun.deepEquals(sansIds(pooled), sansIds(await walkSubject(subject, { registry })), true),
+    ).toBe(true);
   });
 });
 
 describe("walkEach", () => {
-  const unitNumber = (i: number): Unit => ({
+  const subjectNumber = (i: number): Subject => ({
     kind: "file",
     state: { path: `f${i}.py`, content: `def f${i}():\n    pass\n`, id: "f" },
   });
 
   test("yields each file's walk in source order, the same value as walking it in-process", async () => {
-    const units = Array.from({ length: 30 }, (_, i) => unitNumber(i));
+    const subjects = Array.from({ length: 30 }, (_, i) => subjectNumber(i));
     const seen: string[] = [];
-    for await (const { unit, walked } of walkEach(units, EMBEDDED, {}, { workers: 2 })) {
-      seen.push(unit.kind === "file" ? unit.state.path : "");
-      expect(sansIds(walked)).toEqual(sansIds(await walkUnit(unit, { registry: EMBEDDED })));
+    for await (const { subject, walked } of walkEach(subjects, EMBEDDED, {}, { workers: 2 })) {
+      seen.push(subject.kind === "file" ? subject.state.path : "");
+      expect(sansIds(walked)).toEqual(sansIds(await walkSubject(subject, { registry: EMBEDDED })));
     }
-    expect(seen).toEqual(units.map((u) => (u.kind === "file" ? u.state.path : "")));
+    expect(seen).toEqual(subjects.map((u) => (u.kind === "file" ? u.state.path : "")));
   });
 
   async function pulledBeforeFirstResult(limits: {
@@ -120,10 +120,10 @@ describe("walkEach", () => {
     inFlightBytes?: number;
   }): Promise<{ pulled: number; total: number }> {
     let pulled = 0;
-    async function* source(): AsyncGenerator<Unit> {
+    async function* source(): AsyncGenerator<Subject> {
       for (let i = 0; i < 200; i++) {
         pulled++;
-        yield unitNumber(i);
+        yield subjectNumber(i);
       }
     }
     const walks = walkEach(source(), EMBEDDED, {}, { workers: 2, ...limits });
@@ -141,7 +141,7 @@ describe("walkEach", () => {
   });
 
   test("a file's source bytes count against the read-ahead, so a few large files keep it short", async () => {
-    // each unit is about 25 bytes: 60 bytes in flight allows three files
+    // each subject is about 25 bytes: 60 bytes in flight allows three files
     const { pulled, total } = await pulledBeforeFirstResult({ inFlightBytes: 60 });
     expect(pulled).toBeLessThanOrEqual(4);
     expect(total).toBe(200);

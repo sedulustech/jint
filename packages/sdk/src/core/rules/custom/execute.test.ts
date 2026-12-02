@@ -13,7 +13,7 @@ import {
 import type { AnyState, ClassifiedAnswer, Classifier, QuestionSchema } from "../../types.ts";
 import type { CustomElement, CustomRule } from "./schema.ts";
 
-/** Splits a unit inventory by path the way lint hands it over (one file here). */
+/** Splits an element inventory by path the way lint hands it over (one file here). */
 async function oneFile(
   source: string,
   path = "src/fixture.ts",

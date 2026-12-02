@@ -8,7 +8,7 @@ import { inputStats } from "./stats.ts";
 
 async function collect(root: string, exclude?: readonly string[]): Promise<string[]> {
   const paths: string[] = [];
-  for await (const unit of walkDir(root, exclude)) paths.push(unit.state.path);
+  for await (const subject of walkDir(root, exclude)) paths.push(subject.state.path);
   return paths;
 }
 
@@ -40,17 +40,17 @@ describe("walkDir", () => {
     expect(paths).not.toContain("photo.png"); // extension
   });
 
-  test("non-source files yield raw units: measured or covered by lint, never dropped here", async () => {
+  test("non-source files yield raw subjects: measured or covered by lint, never dropped here", async () => {
     const paths = await collect("tests/fixtures/sample-dir");
-    expect(paths).toContain("data.ini"); // unmapped extension: a unit, lint decides its fate
+    expect(paths).toContain("data.ini"); // unmapped extension: a subject, lint decides its fate
     expect(paths).toContain("README.md"); // unmapped extension
     expect(paths).toContain("Makefile"); // extensionless
     expect(paths).toContain("good.ts"); // sources unaffected
   });
-  test("file units carry { path, content, id } with paths relative to the root", async () => {
-    for await (const unit of walkDir("tests/fixtures/sample-dir")) {
-      expect(Object.keys(unit.state).sort()).toEqual(["content", "id", "path"]);
-      expect(unit.state.path.startsWith("tests/fixtures")).toBe(false);
+  test("file subjects carry { path, content, id } with paths relative to the root", async () => {
+    for await (const subject of walkDir("tests/fixtures/sample-dir")) {
+      expect(Object.keys(subject.state).sort()).toEqual(["content", "id", "path"]);
+      expect(subject.state.path.startsWith("tests/fixtures")).toBe(false);
     }
   });
 
@@ -64,7 +64,7 @@ describe("walkDir", () => {
     // scope fires before include); the other five files fall outside include (include precedes
     // gitignore/binary: NOT_IN_INCLUDE owns them)
     const stats = inputStats();
-    for await (const _unit of walkDir(
+    for await (const _subject of walkDir(
       "tests/fixtures/sample-dir",
       ["**/more.ts"],
       undefined,
@@ -90,7 +90,7 @@ describe("walkDir", () => {
     // the same semantics rule scopes use
     const stats = inputStats();
     const paths: string[] = [];
-    for await (const unit of walkDir(
+    for await (const subject of walkDir(
       "tests/fixtures/sample-dir",
       undefined,
       undefined,
@@ -99,7 +99,7 @@ describe("walkDir", () => {
       undefined,
       stats,
     )) {
-      paths.push(unit.state.path);
+      paths.push(subject.state.path);
     }
     expect(paths).toEqual(["sub/more.ts"]);
     expect(stats.summary().admitted).toEqual([{ by: "config", count: 1 }]);
@@ -108,7 +108,7 @@ describe("walkDir", () => {
   test("walk-union: a rule scope admits a file the config exclude drops (deeper scope wins); always-win exclusions never yield", async () => {
     const stats = inputStats();
     const paths: string[] = [];
-    for await (const unit of walkDir(
+    for await (const subject of walkDir(
       "tests/fixtures/sample-dir",
       ["**/*.md"],
       undefined,
@@ -120,7 +120,7 @@ describe("walkDir", () => {
       undefined,
       stats,
     )) {
-      paths.push(unit.state.path);
+      paths.push(subject.state.path);
     }
     // README.md: excluded by config, claimed by the rule scope - admitted, attributed to the rule
     expect(paths).toContain("README.md");
@@ -132,7 +132,7 @@ describe("walkDir", () => {
 
   test("first-match attribution: a file counts against the FIRST glob that drops it", async () => {
     const stats = inputStats();
-    for await (const _unit of walkDir(
+    for await (const _subject of walkDir(
       "tests/fixtures/sample-dir",
       ["**/*.ts", "**/more.ts"],
       undefined,
@@ -192,15 +192,20 @@ describe("secret-shaped denylist (directory walk)", () => {
   async function collectNotes(root: string, secretDenylist?: readonly string[]) {
     const paths: string[] = [];
     const notes: string[] = [];
-    for await (const unit of walkDir(root, undefined, undefined, undefined, secretDenylist, (n) =>
-      notes.push(n),
+    for await (const subject of walkDir(
+      root,
+      undefined,
+      undefined,
+      undefined,
+      secretDenylist,
+      (n) => notes.push(n),
     )) {
-      paths.push(unit.state.path);
+      paths.push(subject.state.path);
     }
     return { paths, notes };
   }
 
-  test("the audit corpus yields no units from a directory walk; one coverage note per class", async () => {
+  test("the audit corpus yields no subjects from a directory walk; one coverage note per class", async () => {
     const root = await mkdtemp(join(tmpdir(), "jint-secrets-"));
     try {
       // no .gitignore at all: the denylist must carry the whole weight (the audit's finding)
@@ -287,17 +292,17 @@ describe("secret-shaped denylist (directory walk)", () => {
 
   test("an explicitly passed file bypasses the denylist entirely (explicit path = consent)", async () => {
     // resolveInput's file path never enters walkDir: the denylist is a DIRECTORY-walk mechanism.
-    // Verified at the resolution seam: an explicit .env yields its unit.
+    // Verified at the resolution seam: an explicit .env yields its subject.
     const root = await mkdtemp(join(tmpdir(), "jint-secrets-explicit-"));
     try {
       // credentials.ts: denylist-shaped NAME, but .ts so the explicit file path resolves a grammar
       const envPath = join(root, "credentials.ts");
       await Bun.write(envPath, "export const SECRET = 1;\n");
-      const units: string[] = [];
-      for await (const unit of resolveInput({ input: envPath, inputType: "file" })) {
-        units.push("path" in unit.state ? unit.state.path : "");
+      const subjects: string[] = [];
+      for await (const subject of resolveInput({ input: envPath, inputType: "file" })) {
+        subjects.push("path" in subject.state ? subject.state.path : "");
       }
-      expect(units).toHaveLength(1);
+      expect(subjects).toHaveLength(1);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

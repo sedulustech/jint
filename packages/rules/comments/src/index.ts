@@ -5,7 +5,7 @@ import type { RuleSchema, NoulRuleSchema } from "@jint/contract";
 export const is_comment_narration: NoulRuleSchema = {
   name: "is_comment_narration",
   instructions:
-    "Does any comment in this unit merely restate what the code in this unit already says, so that removing it loses nothing a reader could not get from the code itself?",
+    "Does any comment in this subject merely restate what the code in this subject already says, so that removing it loses nothing a reader could not get from the code itself?",
   criteria: {
     true: "At least one comment merely narrates the code: it restates what the code already says - translating statements into prose, echoing the identifier's own name, or annotating the obvious (an increment, an assignment, a return) - so removing it loses nothing a reader could not get from the code itself.",
     false:

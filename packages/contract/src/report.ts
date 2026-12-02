@@ -50,7 +50,6 @@ interface ElementBase {
   readonly parent?: string;
 }
 
-/** A whole unit judged as one — a unit AND an element (glossary). */
 export interface FileElement extends ElementBase {
   readonly kind: "file";
 }
@@ -99,7 +98,7 @@ export interface CommentElement extends ElementBase {
 /**
  * The typed subject of a classification (tmp/designs/element.md): a closed discriminated union —
  * the projection of the walked element (kind, span, label, parent, kind-specific name), never its
- * full content. A whole-unit judgment carries FileElement.
+ * full content. A whole-subject judgment carries FileElement.
  */
 export type Element =
   | FileElement
@@ -129,9 +128,9 @@ interface ClassificationBase {
   /** The answer cache served this reading: nothing was asked for it in this run. */
   readonly cached?: true;
   /**
-   * The measured subject: what was classified, fully typed. Absent only from the bare classifyUnit
-   * generator, which sees no source and so cannot span a FileElement — every report path (lint,
-   * one-shot classify) attaches it.
+   * The measured subject: what was classified, fully typed. Absent only from the bare
+   * classifySubject generator, which sees no source and so cannot span a FileElement — every report
+   * path (lint, one-shot classify) attaches it.
    */
   readonly element?: Element;
 }

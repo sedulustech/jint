@@ -1,11 +1,11 @@
 import { describe, test, expect } from "bun:test";
 import { knownLanguages } from "../grammars/walk.ts";
 import { SetupError } from "../types.ts";
-import { fileUnit } from "./file.ts";
+import { fileSubject } from "./file.ts";
 
-describe("fileUnit (explicit --file path)", () => {
+describe("fileSubject (explicit --file path)", () => {
   test("file with no grammar -> MISSING_GRAMMAR setup error, not silence", async () => {
-    const thrown = await fileUnit("tests/fixtures/sample-dir/data.ini").then(
+    const thrown = await fileSubject("tests/fixtures/sample-dir/data.ini").then(
       () => null,
       (e) => e,
     );
@@ -14,7 +14,7 @@ describe("fileUnit (explicit --file path)", () => {
   });
 
   test("a Makefile (extensionless) -> MISSING_GRAMMAR, detail carries the valid languages", async () => {
-    const thrown = await fileUnit("tests/fixtures/sample-dir/Makefile").then(
+    const thrown = await fileSubject("tests/fixtures/sample-dir/Makefile").then(
       () => null,
       (e) => e,
     );
@@ -23,8 +23,8 @@ describe("fileUnit (explicit --file path)", () => {
     expect(thrown.detail).toEqual({ kind: "unknown-language", valid: knownLanguages() });
   });
 
-  test("source file still yields a unit", async () => {
-    const unit = await fileUnit("tests/fixtures/sample-dir/good.ts");
-    expect(unit.kind).toBe("file");
+  test("source file still yields a subject", async () => {
+    const subject = await fileSubject("tests/fixtures/sample-dir/good.ts");
+    expect(subject.kind).toBe("file");
   });
 });

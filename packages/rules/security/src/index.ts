@@ -12,7 +12,7 @@ import type { NoulRuleSchema, RuleSchema } from "@jint/contract";
 export const has_sensitive_value: NoulRuleSchema = {
   name: "has_sensitive_value",
   instructions:
-    "This unit is one configuration or data file. Does it hold a real secret or personal value written in plain text: a credential, key, token, password or private key, or personal data such as an email address, phone number or home address?",
+    "This subject is one configuration or data file. Does it hold a real secret or personal value written in plain text: a credential, key, token, password or private key, or personal data such as an email address, phone number or home address?",
   criteria: {
     true: "At least one value is a live-looking secret or personal datum written in the file: an API key or token with a vendor prefix or high-entropy body, a password, a private key block, a connection string with embedded credentials, an access key pair, or a real person's contact details. A key NAME alone does not count; the value must be present and look real.",
     false:

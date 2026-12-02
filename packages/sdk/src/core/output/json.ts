@@ -26,7 +26,7 @@ export function renderJson(report: LintReport): string {
         // present-undefined serialize to the same bytes.
         run: report.run,
         // The element-scoped selection (path@L): WHICH element each selector captured, so a
-        // consumer never trusts a score against the wrong unit. Absent when unscoped.
+        // consumer never trusts a score against the wrong subject. Absent when unscoped.
         selected: report.selected?.map((s) => ({
           id: s.id,
           path: s.path,

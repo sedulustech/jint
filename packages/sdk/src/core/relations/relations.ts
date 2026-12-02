@@ -1,7 +1,7 @@
 /**
- * A rule's view of what stands around its subject: the units that call it, the units it calls, and
- * the places that name it. A name index answered these badly (reference precision 0.006), so a
- * language server answers them; the rule gets edges it can put into its state.
+ * A rule's view of what stands around its subject: the subjects that call it, the subjects it
+ * calls, and the places that name it. A name index answered these badly (reference precision
+ * 0.006), so a language server answers them; the rule gets edges it can put into its state.
  *
  * One server per (language, project root), started on the first call - a rule that never asks never
  * pays for one. Edges are self-contained (both endpoints, both spans): a rule reads one edge
@@ -39,7 +39,7 @@ const SYMBOLS = "textDocument/documentSymbol";
 /** A note names a bounded number of places; the count carries the rest. */
 const MAX_NAMED_PLACES = 5;
 
-/** One end of a relation: a unit a server named, at a place in its file. */
+/** One end of a relation: a subject a server named, at a place in its file. */
 export interface Endpoint {
   readonly path: string;
   readonly name: string;
@@ -74,8 +74,8 @@ export interface RelationEdge {
   readonly to: Endpoint;
   /**
    * Where `from` names `to`, in `from`'s file: one place for a reference, one or more for a call (a
-   * caller may call the same unit twice). The server answers these as fromRanges; keeping them is
-   * why an edge holds one pair of symbols and not one call.
+   * caller may call the same subject twice). The server answers these as fromRanges; keeping them
+   * is why an edge holds one pair of symbols and not one call.
    */
   readonly spans: readonly Span[];
 }
@@ -436,7 +436,7 @@ class RelationSession implements Relations {
     return ranges.map((range) => toSpan(range, text, client.encoding));
   }
 
-  /** A reference names its subject from inside a unit; that unit is the edge's `from`. */
+  /** A reference names its subject from inside a subject; that subject is the edge's `from`. */
   private async referencingEndpoint(client: LspClient, place: Location): Promise<Endpoint> {
     const path = fileURLToPath(place.uri);
     const enclosing = await this.enclosingSymbol(client, place.uri, place.range);

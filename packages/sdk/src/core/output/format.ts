@@ -16,8 +16,8 @@ const ELLIPSIS = "...";
 
 /**
  * Right-align a cell, keeping its TAIL when it overflows: a path's filename (what identifies the
- * unit) survives, the shared prefix collapses. The leading ellipsis is the only truncation marker
- * and always means "characters were dropped here".
+ * subject) survives, the shared prefix collapses. The leading ellipsis is the only truncation
+ * marker and always means "characters were dropped here".
  */
 export function tailCell(text: string, width: number): string {
   if (width <= 0) return "";

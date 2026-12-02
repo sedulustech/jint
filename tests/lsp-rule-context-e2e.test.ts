@@ -28,7 +28,7 @@ import { defineConfig } from "jint:sdk";
 export default defineConfig({
   input: "src",
   rules: { use: [{
-    name: "callers_of_the_unit",
+    name: "callers_of_the_subject",
     target: "functions",
     classify: async (fn, ctx) => {
       const state = await ctx.relations.callers(fn);

@@ -100,7 +100,7 @@ describe("custom registration is a value per call - the impossible leak", () => 
             {
               name: "prose_probe",
               target: "markdown:paragraph",
-              instructions: "Judge the unit.",
+              instructions: "Judge the subject.",
               criteria: { true: "t", false: "f" },
               handle: { warn: { greater_than: 0.5 } },
             },

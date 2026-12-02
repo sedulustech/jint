@@ -37,7 +37,7 @@ export function asTier(entry: HandlerLevel | ScoreTier): ScoreTier {
 }
 
 /**
- * Which unit instances a rule judges: mapping an acquired file to units yields one whole-file
+ * Which subject instances a rule judges: mapping an acquired file to subjects yields one whole-file
  * slice, N definition elements, M standalone comment elements and 1 merged import element, and the
  * target selects which of them the rule's question runs over.
  */

@@ -33,7 +33,7 @@ export interface Elements {
   comments: CommentElement;
   "loose-comments": CommentElement;
   imports: ImportElement;
-  /** A markdown paragraph: the unit a documentation rule reads. */
+  /** A markdown paragraph: the subject a documentation rule reads. */
   "markdown:paragraph": GrammarElement;
 }
 

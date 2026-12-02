@@ -59,7 +59,7 @@ describe("relations through a language server", () => {
     await relations.close();
   });
 
-  test("callers: every unit that calls the subject, with its own raw kind", async () => {
+  test("callers: every subject that calls the subject, with its own raw kind", async () => {
     const state = await relations.callers(parseDate);
     expect(
       state.edges.map((edge) => [edge.from.path, edge.from.span.start.line, edge.from.name]),
@@ -90,7 +90,7 @@ describe("relations through a language server", () => {
     expect(notes[0]).toEndWith(COVERAGE_ACTION_MESSAGE);
   });
 
-  test("callees: the units the subject calls", async () => {
+  test("callees: the subjects the subject calls", async () => {
     const state = await relations.callees(formatReport);
     expect(state.edges).toHaveLength(1);
     const edge = state.edges[0];
@@ -103,7 +103,7 @@ describe("relations through a language server", () => {
     );
   });
 
-  test("references: the places that name the subject, each in its enclosing unit", async () => {
+  test("references: the places that name the subject, each in its enclosing subject", async () => {
     const state = await relations.references(parseDate);
     expect(
       state.edges.map((edge) => [edge.from.path, edge.from.span.start.line, edge.from.name]),

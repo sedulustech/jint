@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { toPosition, toSpan } from "./position.ts";
 import type { Span } from "../types.ts";
 
-// "a𐐀b": a = 1 byte, 𐐀 (U+10400) = 4 bytes and 2 UTF-16 code units, b = 1 byte. The b sits at
+// "a𐐀b": a = 1 byte, 𐐀 (U+10400) = 4 bytes and 2 UTF-16 code subjects, b = 1 byte. The b sits at
 // byte 5, at UTF-16 character 3, at UTF-8 character 5.
 const SOURCE = "a𐐀b";
 const B: Span = {

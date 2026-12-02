@@ -7,7 +7,7 @@ import { startMockDecisions } from "./helpers/mock-provider.ts";
 // (60s), so the framework clock cannot undercut a healthy run on a slow runner
 jest.setTimeout(60_000);
 
-// Piped-stdin units: the kind is DECLARED by a noun — the str noun carries one str unit, the
+// Piped-stdin subjects: the kind is DECLARED by a noun — the str noun carries one str subject, the
 // paths noun a path list. The provider adapter is pointed at a local mock of POST /v1/decisions so the
 // runs classify for real.
 
@@ -81,7 +81,7 @@ describe("cli: the declared path-list read (jint paths -) fails loud, with named
   });
 });
 
-describe("cli: piped stdin str unit", async () => {
+describe("cli: piped stdin str subject", async () => {
   test("snippet | jint --json: parses, classifications present", async () => {
     const r = await runWithStdin(SNIPPET, [
       "run",
@@ -118,7 +118,7 @@ describe("cli: piped stdin str unit", async () => {
         (m: { element?: { kind?: string } }) => m.element?.kind === "function",
       ),
     ).toBe(true);
-    // an element of the str unit is addressed the way a file element is: path#id
+    // an element of the str subject is addressed the way a file element is: path#id
     expect(
       report.classifications.every((m: { input: string }) => m.input.startsWith("str:stdin#")),
     ).toBe(true);
@@ -134,7 +134,7 @@ describe("cli: piped stdin str unit", async () => {
 
   test("default raw-line stdout: clean run prints nothing on stdout, totals on stderr", async () => {
     const r = await runWithStdin(SNIPPET, ["run", "str", "-", "--rule", "is_greppable"]);
-    // the str unit is its own inventory: classified whole, nothing failed, mock reading clean
+    // the str subject is its own inventory: classified whole, nothing failed, mock reading clean
     expectContract(r, { exit: 0, stdout: "lines" });
     expect(r.stdout).toBe(""); // clean run: no findings, no lines
     expect(r.stderr).toContain("jint: 0 problems (0 errors, 0 warnings)");
@@ -181,7 +181,7 @@ describe("cli: piped stdin str unit", async () => {
     );
   });
 
-  test("stdin beats config.input: piped snippet classifies as the str unit, config ignored", async () => {
+  test("stdin beats config.input: piped snippet classifies as the str subject, config ignored", async () => {
     const configPath = await writeProbeConfig({ input: "tests/fixtures/sample-file.ts" });
     const r = await runWithStdin(SNIPPET, [
       "run",
@@ -196,7 +196,7 @@ describe("cli: piped stdin str unit", async () => {
     expect(r.code).toBeLessThan(2); // classified whole; nothing failed to map
     const report = JSON.parse(r.stdout);
     const inputs = report.classifications.map((m: { input: string }) => m.input);
-    expect(inputs).toEqual(["str:stdin"]); // the stdin str unit, not the config file
+    expect(inputs).toEqual(["str:stdin"]); // the stdin str subject, not the config file
   });
 
   test("jint paths - reads the stdin path list (never a str snippet)", async () => {
@@ -269,13 +269,13 @@ describe("cli: piped stdin str unit", async () => {
     const body = seen[seen.length - 1]!;
     const state = body.state;
     expect(state.source).toBe(SNIPPET); // the element's source, never the arg string
-    expect(state.content).toBeUndefined(); // a walked str states an element, not a whole unit
+    expect(state.content).toBeUndefined(); // a walked str states an element, not a whole subject
     expect(state.path).toBeUndefined(); // is_greppable does not include the path
     expect(body.questions).toHaveLength(1);
     expect(body.questions[0]).toMatchObject({ type: "predicate", name: "q0" });
   });
 
-  test("no --language: the str unit classifies whole, zero errors, clean exit", async () => {
+  test("no --language: the str subject classifies whole, zero errors, clean exit", async () => {
     // is_greppable alone: one file-stage classification, mock 0.8 is clean under its high-good
     // handle (warn 0.75 / error 0.6); a WALK_FAILED would exit 3
     const r = await runWithStdin(SNIPPET, ["run", "str", "-", "--json", "--rule", "is_greppable"]);
@@ -295,7 +295,7 @@ describe("cli: piped stdin str unit", async () => {
   });
 
   test("str - with a files-target config rule measures deterministically (20/20 spawns)", async () => {
-    // a files-target config rule must not route the str unit through grammar mapping (that is
+    // a files-target config rule must not route the str subject through grammar mapping (that is
     // WALK_FAILED, exit 3): the rule's target is not the input kind. 20 identical spawns must all
     // measure the piped text.
     const configPath = await writeProbeConfig({
@@ -304,7 +304,7 @@ describe("cli: piped stdin str unit", async () => {
         use: [
           {
             name: "is_noul_documented",
-            instructions: "Does the unit document the noul value?",
+            instructions: "Does the subject document the noul value?",
             criteria: { true: "documents a noul value", false: "it does not" },
             target: "files",
             handle: { warn: { greater_than: 0.5 }, error: { greater_than: 0.7 } },
@@ -327,7 +327,7 @@ describe("cli: piped stdin str unit", async () => {
       expect(report.classifications[0]!.input).toBe("str:stdin");
       expect(report.classifications[0]!.rule).toBe("is_noul_documented");
     }
-    // one whole-unit call per spawn, each carrying the exact piped text as the state
+    // one whole-subject call per spawn, each carrying the exact piped text as the state
     const seen = provider.requests.slice(before);
     expect(seen).toHaveLength(20);
     for (const body of seen) {

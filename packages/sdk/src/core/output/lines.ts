@@ -59,7 +59,7 @@ export function renderLines(report: LintReport): LinesRender {
   }
 
   const err: string[] = [];
-  // Run errors — a ClassifyError is a unit the linter could not classify, not a lint finding.
+  // Run errors — a ClassifyError is a subject the linter could not classify, not a lint finding.
   for (const e of report.errors)
     err.push(`error ${e.code}${e.input === "" ? "" : ` ${e.input}`}: ${e.message}`);
   // Degradation notes (oversized skips, scope exclusions): in-band, never silent. The note marker

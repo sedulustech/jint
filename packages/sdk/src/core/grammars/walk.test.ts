@@ -87,7 +87,7 @@ export default function bare() {}
     expect(inv.definitions.map((e) => e.name)).toEqual(["exported", "Klass", "factory", "bare"]);
   });
 
-  test("a nested function is a unit of its own: it surfaces as a child", async () => {
+  test("a nested function is a subject of its own: it surfaces as a child", async () => {
     const inv = await decomposeTS(`
 function outer() {
   function inner() {}

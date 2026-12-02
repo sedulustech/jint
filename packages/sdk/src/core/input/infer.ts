@@ -2,9 +2,9 @@
  * Input inference and resolution (design §3, §4): the kind is inferred by path shape, never by
  * content —
  *
- * On-disk directory -> dir (walked into file units); on-disk file -> file (even a patch file: a
+ * On-disk directory -> dir (walked into file subjects); on-disk file -> file (even a patch file: a
  * file is just a file — jint never parses a VCS; a non-source extension fails MISSING_GRAMMAR in
- * the file unit); missing path -> ENTRYPOINT_NOT_FOUND
+ * the file subject); missing path -> ENTRYPOINT_NOT_FOUND
  *
  * The only input whose kind cannot be inferred is piped stdin; the CLI declares it with a noun
  * (jint str - for source, jint paths - for a path list). Both the CLI and the SDK go through
@@ -14,9 +14,9 @@
 
 import { stat } from "node:fs/promises";
 import { knownLanguages, EMBEDDED, type GrammarRegistry } from "../grammars/walk.ts";
-import { SetupError, type InputKind, type Unit } from "../types.ts";
+import { SetupError, type InputKind, type Subject } from "../types.ts";
 import { walkDir, type OwnedScope } from "./dir.ts";
-import { fileUnit } from "./file.ts";
+import { fileSubject } from "./file.ts";
 import type { InputStats } from "./stats.ts";
 
 export interface InputOptions {
@@ -43,9 +43,9 @@ export interface InputOptions {
    */
   stats?: InputStats;
   /**
-   * The registry the input's grammar routing reads: the file unit's unknown-language check and its
-   * "valid" detail come from HERE, not from any module state. Absent = the embedded base (no run in
-   * hand).
+   * The registry the input's grammar routing reads: the file subject's unknown-language check and
+   * its "valid" detail come from HERE, not from any module state. Absent = the embedded base (no
+   * run in hand).
    */
   registry?: GrammarRegistry;
   /**
@@ -58,36 +58,38 @@ export interface InputOptions {
 
 /** Path-shape inference only: directory -> dir, file -> file, anything else is not found. */
 export async function inferKind(input: string): Promise<InputKind> {
-  const info = await stat(input).catch(() => null);
+  const info = await stat(input).catch((cause: unknown) => {
+    throw new SetupError("ENTRYPOINT_NOT_FOUND", `input not found: ${input}`, { cause });
+  });
   if (info?.isDirectory()) return "dir";
   if (info?.isFile()) return "file";
   throw new SetupError("ENTRYPOINT_NOT_FOUND", `input not found: ${input}`);
 }
 
-export function resolveInput(options: InputOptions): AsyncIterable<Unit> {
+export function resolveInput(options: InputOptions): AsyncIterable<Subject> {
   const { input, inputType, exclude, include } = options;
   return (async function* () {
     if (Array.isArray(input)) {
       for (const path of input) {
-        const unit = await fileUnit(path, {
+        const subject = await fileSubject(path, {
           requireGrammar: options.requireGrammarFor?.(path) ?? true,
           registry: options.registry,
         });
         options.stats?.markDiscovered();
         options.stats?.markIncluded();
-        yield unit;
+        yield subject;
       }
       return;
     }
     const kind = inputType ?? (await inferKind(input));
     if (kind === "file") {
-      const unit = await fileUnit(input, {
+      const subject = await fileSubject(input, {
         requireGrammar: options.requireGrammarFor?.(input) ?? true,
         registry: options.registry,
       });
       options.stats?.markDiscovered();
       options.stats?.markIncluded();
-      yield unit;
+      yield subject;
       return;
     }
     if (kind === "dir") {

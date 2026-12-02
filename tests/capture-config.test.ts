@@ -131,7 +131,7 @@ describe("captureFor - the config scope, run parity (sdk surface)", () => {
       const identities = new Set(capturedIdentities(elements));
       for (const id of measuredIdentities(report)) expect(identities.has(id)).toBe(true);
       // the pair-frame case itself, pinned: a.ts's owned leading comment is captured, its
-      // definition is the measured unit (the preview test pins the exact marked population)
+      // definition is the measured subject (the preview test pins the exact marked population)
       expect(
         elements
           .filter((e) => e.input === "a.ts")

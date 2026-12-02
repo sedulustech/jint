@@ -109,8 +109,8 @@ export function renderTargetsTable(): string {
       target: "files",
       namespace: FILE_NAMESPACE,
       singular: "file",
-      resolves: "the whole unit as source text (no walk)",
-      frame: "the unit's raw content under its path",
+      resolves: "the whole subject as source text (no walk)",
+      frame: "the subject's raw content under its path",
       scope: "yes",
     },
     {
@@ -125,7 +125,7 @@ export function renderTargetsTable(): string {
       target: "classes",
       namespace: CAPTURE_NAMESPACE,
       singular: "class",
-      resolves: "elements captured as classes (the @class capture: class-like units)",
+      resolves: "elements captured as classes (the @class capture: class-like subjects)",
       frame: "attached run + inline comments + code (the pair frame)",
       scope: "yes",
     },
@@ -646,7 +646,7 @@ function renderReferenceTable({ columns, rows }: RefTable): string[] {
 /**
  * One page as markdown, for the repo and the agent: a real heading for every entry, with its
  * description, its badges as one line and its example. A heading is a section to a reader of the
- * file and to jint, so each entry is a unit that carries its own name.
+ * file and to jint, so each entry is a subject that carries its own name.
  */
 export function renderReferenceMarkdown(sections: readonly RefSection[]): string {
   const pill = (p: string | readonly [string, string]) => (typeof p === "string" ? p : p.join(" "));

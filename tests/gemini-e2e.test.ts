@@ -71,7 +71,7 @@ describe("jint run against a Gemini server", () => {
     const dir = scratchDir(`jint-gemini-${Math.random().toString(36).slice(2)}`);
     scratch.push(dir);
     const config = join(dir, "jint.config.json");
-    const source = join(dir, "unit.ts");
+    const source = join(dir, "subject.ts");
     writeFileSync(config, JSON.stringify({ rules: { use: [RULE] } }));
     writeFileSync(source, "export const one = 1;\n");
     const server = startGemini();

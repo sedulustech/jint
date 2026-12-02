@@ -31,7 +31,7 @@ function writeFixture(rule: object = CHOICE_RULE): { config: string; source: str
   // concurrent tests run in the same millisecond: a random suffix keeps their fixtures apart
   const dir = scratchDir(`jint-choice-kind-${Math.random().toString(36).slice(2)}`);
   const config = join(dir, "jint.config.json");
-  const source = join(dir, "unit.ts");
+  const source = join(dir, "subject.ts");
   writeFileSync(config, JSON.stringify({ rules: { use: [rule] } }));
   writeFileSync(source, "// returns two\nexport const one = 1;\n");
   return { config, source };

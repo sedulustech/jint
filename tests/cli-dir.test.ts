@@ -93,7 +93,7 @@ describe("cli: dir walk ignores", () => {
   }, 30000);
   test.concurrent("ignored files never reach the report; resolver excludes them pre-provider", async () => {
     // No reachable provider: transport errors abort before classifications exist, but the report still
-    // lists the units it attempted. Ignored files must not even be attempted.
+    // lists the subjects it attempted. Ignored files must not even be attempted.
     const r = await run(["run", "tests/fixtures/sample-dir", "--json"]);
     expect(r.code).toBe(3);
     const report = JSON.parse(r.stdout);
@@ -145,7 +145,7 @@ describe("cli: dir walk ignores", () => {
         rules: { exclude: ["**/fixtures/**"], use: ["is_greppable"] },
       }),
     );
-    // No key: the run reaches input resolution and the units (PROVIDER_AUTH, exit 3), not
+    // No key: the run reaches input resolution and the subjects (PROVIDER_AUTH, exit 3), not
     // CONFIG_INVALID (exit 2): input is optional in a rules-only config.
     const r = await run(["run", "tests/fixtures/sample-dir", "--json", "--config", configPath]);
     expect(r.code).toBe(3);

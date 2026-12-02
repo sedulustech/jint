@@ -44,7 +44,7 @@ describe("cli verbs e2e — resolution: the first positional IS the command", ()
     const dir = scratchDir(`jint-reserved-${Math.random().toString(36).slice(2)}`);
     const wordDir = join(dir, "reclassify");
     mkdirSync(wordDir, { recursive: true });
-    writeFileSync(join(wordDir, "unit.ts"), "export const one = 1;\n");
+    writeFileSync(join(wordDir, "subject.ts"), "export const one = 1;\n");
     try {
       // the word is read as the word: no operands, so its own usage error
       const asWord = await runCli(["run", "reclassify"], { cwd: dir, timeout: 60_000 });

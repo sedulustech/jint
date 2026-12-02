@@ -62,7 +62,7 @@ describe("jint run against a System One server", () => {
   test("asks /v1/systemone with the named model and no key, and reports the classification", async () => {
     const dir = scratchDir(`jint-systemone-${Math.random().toString(36).slice(2)}`);
     const config = join(dir, "jint.config.json");
-    const source = join(dir, "unit.ts");
+    const source = join(dir, "subject.ts");
     writeFileSync(config, JSON.stringify({ rules: { use: [RULE] } }));
     writeFileSync(source, "// returns two\nexport const one = 1;\n");
     const server = startSystemOne();
@@ -109,7 +109,7 @@ describe("jint run against a System One server", () => {
   test("the run header names --no-header, and --no-header hides it", async () => {
     const dir = scratchDir(`jint-systemone-${Math.random().toString(36).slice(2)}`);
     const config = join(dir, "jint.config.json");
-    const source = join(dir, "unit.ts");
+    const source = join(dir, "subject.ts");
     writeFileSync(config, JSON.stringify({ rules: { use: [RULE] } }));
     writeFileSync(source, "export const one = 1;\n");
     const server = startSystemOne();
@@ -132,7 +132,7 @@ describe("jint run against a System One server", () => {
   test("a server with several models and no model named fails at setup, saying what to set", async () => {
     const dir = scratchDir(`jint-systemone-${Math.random().toString(36).slice(2)}`);
     const config = join(dir, "jint.config.json");
-    const source = join(dir, "unit.ts");
+    const source = join(dir, "subject.ts");
     writeFileSync(config, JSON.stringify({ rules: { use: [RULE] } }));
     writeFileSync(source, "export const one = 1;\n");
     const server = startSystemOne();

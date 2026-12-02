@@ -4,8 +4,8 @@
  * that crashes or hangs is abandoned and replaced, its file is retried once in the fresh worker,
  * and a second failure marks the file like any other failed parse. The run continues.
  *
- * The result of a walk is identical to calling walkUnit in-process: the worker runs the same code
- * over the same registry value.
+ * The result of a walk is identical to calling walkSubject in-process: the worker runs the same
+ * code over the same registry value.
  *
  * The pool never awaits Worker.terminate(): on Bun a worker stuck in a wasm loop ignores it, keeps
  * its thread and keeps the process alive. A hung worker is therefore abandoned, counted, and
@@ -14,9 +14,9 @@
  */
 
 import { availableParallelism } from "node:os";
-import { walkUnit, type WalkedUnit, type WalkUnitOptions } from "./rules/walk-unit.ts";
+import { walkSubject, type WalkedSubject, type WalkSubjectOptions } from "./rules/walk-subject.ts";
 import type { GrammarRegistry } from "./grammars/grammars.ts";
-import type { Unit } from "./types.ts";
+import type { Subject } from "./types.ts";
 import type { WalkRequest } from "./walk-worker.ts";
 
 declare const JINT_WALK_WORKER: string | undefined;
@@ -75,9 +75,9 @@ export class WalkPoolBroken extends Error {
 }
 
 interface Task {
-  readonly unit: Unit;
-  readonly options: Omit<WalkUnitOptions, "registry">;
-  readonly resolve: (walked: WalkedUnit) => void;
+  readonly subject: Subject;
+  readonly options: Omit<WalkSubjectOptions, "registry">;
+  readonly resolve: (walked: WalkedSubject) => void;
   readonly reject: (error: Error) => void;
   attempts: number;
 }
@@ -85,11 +85,11 @@ interface Task {
 /** What a slot reports to its pool. */
 interface SlotEvents {
   ready(slot: WorkerSlot): void;
-  walked(slot: WorkerSlot, walked: WalkedUnit): void;
+  walked(slot: WorkerSlot, walked: WalkedSubject): void;
   failed(slot: WorkerSlot, reason: string, cause?: unknown): void;
 }
 
-type WorkerReply = { t: "ready" } | { t: "walked"; id: number; walked: WalkedUnit };
+type WorkerReply = { t: "ready" } | { t: "walked"; id: number; walked: WalkedSubject };
 
 /** One worker thread with the file it is walking and the timer that bounds the walk. */
 class WorkerSlot {
@@ -127,7 +127,7 @@ class WorkerSlot {
     this.worker.postMessage({
       t: "walk",
       id,
-      unit: task.unit,
+      subject: task.subject,
       options: task.options,
     } satisfies WalkRequest);
   }
@@ -203,16 +203,18 @@ export class WalkPool {
     this.workerUrl = options.workerUrl ?? walkWorkerUrl();
   }
 
-  /** Workers this pool abandoned (hung past the timeout, or crashed). */
   get abandonedCount(): number {
     return this.abandoned;
   }
 
-  walk(unit: Unit, options: Omit<WalkUnitOptions, "registry"> = {}): Promise<WalkedUnit> {
+  walk(
+    subject: Subject,
+    options: Omit<WalkSubjectOptions, "registry"> = {},
+  ): Promise<WalkedSubject> {
     if (this.closed) return Promise.reject(new Error("walk pool is closed"));
     if (this.broken()) return Promise.reject(new WalkPoolBroken());
     return new Promise((resolve, reject) => {
-      this.queue.push({ unit, options, resolve, reject, attempts: 0 });
+      this.queue.push({ subject, options, resolve, reject, attempts: 0 });
       const busy = this.slots.filter((slot) => slot.task !== null).length;
       while (this.slots.length < Math.min(this.size, this.queue.length + busy)) {
         this.slots.push(this.spawn(null));
@@ -268,7 +270,6 @@ export class WalkPool {
     this.slots[index] = this.spawn(retry);
   }
 
-  /** Retire every worker, then settle the files still waiting or in flight. */
   private settleAll(error: () => Error): void {
     for (const slot of this.slots) {
       slot.retire();
@@ -330,8 +331,8 @@ function unsettle<T>(settled: Settled<T>): T {
 /** The walks started and not yet yielded, oldest first, with the limits on how many there may be. */
 class ReadAhead {
   private readonly started: {
-    readonly unit: Unit;
-    readonly settled: Promise<Settled<WalkedUnit>>;
+    readonly subject: Subject;
+    readonly settled: Promise<Settled<WalkedSubject>>;
   }[] = [];
   private bytes = 0;
 
@@ -344,19 +345,19 @@ class ReadAhead {
     return this.started.length;
   }
 
-  start(unit: Unit, walked: Promise<WalkedUnit>): void {
-    this.started.push({ unit, settled: settle(walked) });
-    this.bytes += sourceBytes(unit);
+  start(subject: Subject, walked: Promise<WalkedSubject>): void {
+    this.started.push({ subject, settled: settle(walked) });
+    this.bytes += sourceBytes(subject);
   }
 
   full(): boolean {
     return this.started.length >= this.maxFiles || this.bytes >= this.maxBytes;
   }
 
-  async takeOldest(): Promise<{ readonly unit: Unit; readonly walked: WalkedUnit }> {
+  async takeOldest(): Promise<{ readonly subject: Subject; readonly walked: WalkedSubject }> {
     const oldest = this.started.shift()!;
-    this.bytes -= sourceBytes(oldest.unit);
-    return { unit: oldest.unit, walked: unsettle(await oldest.settled) };
+    this.bytes -= sourceBytes(oldest.subject);
+    return { subject: oldest.subject, walked: unsettle(await oldest.settled) };
   }
 
   /** Resolves once every started walk has finished, however it ended. */
@@ -365,20 +366,23 @@ class ReadAhead {
   }
 }
 
-const sourceBytes = (unit: Unit): number => (unit.kind === "file" ? unit.state.content.length : 0);
+const sourceBytes = (subject: Subject): number =>
+  subject.kind === "file" ? subject.state.content.length : 0;
 
-/** The first `want` units of a source: enough to tell how large the walk is. */
-async function peek(units: AsyncIterator<Unit>, want: number): Promise<Unit[]> {
-  const head: Unit[] = [];
+async function peek(subjects: AsyncIterator<Subject>, want: number): Promise<Subject[]> {
+  const head: Subject[] = [];
   while (head.length < want) {
-    const next = await units.next();
+    const next = await subjects.next();
     if (next.done === true) break;
     head.push(next.value);
   }
   return head;
 }
 
-async function* arrivals(head: readonly Unit[], rest: AsyncIterator<Unit>): AsyncGenerator<Unit> {
+async function* arrivals(
+  head: readonly Subject[],
+  rest: AsyncIterator<Subject>,
+): AsyncGenerator<Subject> {
   yield* head;
   for (;;) {
     const next = await rest.next();
@@ -389,38 +393,38 @@ async function* arrivals(head: readonly Unit[], rest: AsyncIterator<Unit>): Asyn
 
 /** One file in the pool, or on this thread when there is no pool or the pool broke. */
 async function walkOne(
-  unit: Unit,
+  subject: Subject,
   pool: WalkPool | null,
   registry: GrammarRegistry,
-  options: Omit<WalkUnitOptions, "registry">,
+  options: Omit<WalkSubjectOptions, "registry">,
   onPoolFailed: (() => void) | undefined,
-): Promise<WalkedUnit> {
-  if (pool === null) return walkUnit(unit, { ...options, registry });
+): Promise<WalkedSubject> {
+  if (pool === null) return walkSubject(subject, { ...options, registry });
   try {
-    return await pool.walk(unit, options);
+    return await pool.walk(subject, options);
   } catch (thrown) {
     if (!(thrown instanceof WalkPoolBroken)) throw thrown;
     onPoolFailed?.();
-    return walkUnit(unit, { ...options, registry });
+    return walkSubject(subject, { ...options, registry });
   }
 }
 
 /**
- * Walk units as they arrive, in the pool when the walk is large enough and in-process otherwise,
- * and yield each result in unit order. The files and bytes in flight are bounded, so a source of
+ * Walk subjects as they arrive, in the pool when the walk is large enough and in-process otherwise,
+ * and yield each result in subject order. The files and bytes in flight are bounded, so a source of
  * any length walks in bounded memory.
  */
 export async function* walkEach(
-  source: AsyncIterable<Unit> | Iterable<Unit>,
+  source: AsyncIterable<Subject> | Iterable<Subject>,
   registry: GrammarRegistry,
-  options: Omit<WalkUnitOptions, "registry">,
+  options: Omit<WalkSubjectOptions, "registry">,
   limits: WalkEachOptions = {},
-): AsyncGenerator<{ readonly unit: Unit; readonly walked: WalkedUnit }> {
-  const units = (async function* () {
-    for await (const unit of source) yield unit;
+): AsyncGenerator<{ readonly subject: Subject; readonly walked: WalkedSubject }> {
+  const subjects = (async function* () {
+    for await (const subject of source) yield subject;
   })();
   const requested = requestedWorkers(limits.workers);
-  const head = await peek(units, requested ?? POOL_MIN_FILES);
+  const head = await peek(subjects, requested ?? POOL_MIN_FILES);
   const size =
     requested !== undefined
       ? Math.min(requested, head.length)
@@ -434,8 +438,8 @@ export async function* walkEach(
     limits.inFlightBytes ?? IN_FLIGHT_BYTES,
   );
   try {
-    for await (const unit of arrivals(head, units)) {
-      ahead.start(unit, walkOne(unit, pool, registry, options, limits.onPoolFailed));
+    for await (const subject of arrivals(head, subjects)) {
+      ahead.start(subject, walkOne(subject, pool, registry, options, limits.onPoolFailed));
       if (ahead.full()) yield await ahead.takeOldest();
     }
     while (ahead.length > 0) yield await ahead.takeOldest();
@@ -446,14 +450,14 @@ export async function* walkEach(
 }
 
 export async function walkAll(
-  units: readonly Unit[],
+  subjects: readonly Subject[],
   registry: GrammarRegistry,
-  options: Omit<WalkUnitOptions, "registry">,
+  options: Omit<WalkSubjectOptions, "registry">,
   workers?: number,
-): Promise<{ results: WalkedUnit[]; poolFailed: boolean }> {
+): Promise<{ results: WalkedSubject[]; poolFailed: boolean }> {
   let poolFailed = false;
-  const results: WalkedUnit[] = [];
-  for await (const { walked } of walkEach(units, registry, options, {
+  const results: WalkedSubject[] = [];
+  for await (const { walked } of walkEach(subjects, registry, options, {
     workers,
     onPoolFailed: () => {
       poolFailed = true;
@@ -465,6 +469,6 @@ export async function walkAll(
 }
 
 /** A file no worker could walk: the same shape a failed parse has in-process. */
-function failedWalk(reason: string, cause: unknown): WalkedUnit {
+function failedWalk(reason: string, cause: unknown): WalkedSubject {
   return { inventory: [], failed: "parse failed", failedCause: new Error(reason, { cause }) };
 }

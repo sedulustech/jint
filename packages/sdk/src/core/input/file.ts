@@ -1,12 +1,12 @@
 import { stat } from "node:fs/promises";
 import { knownLanguages, languageOf, EMBEDDED, type GrammarRegistry } from "../grammars/walk.ts";
 import { classifiedState } from "../rules/classify.ts";
-import { SetupError, type Unit } from "../types.ts";
+import { SetupError, type Subject } from "../types.ts";
 
-export async function fileUnit(
+export async function fileSubject(
   path: string,
   options: { requireGrammar?: boolean; registry?: GrammarRegistry } = {},
-): Promise<Unit> {
+): Promise<Subject> {
   const info = await stat(path).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") {
       throw new SetupError("ENTRYPOINT_NOT_FOUND", `file not found: ${path}`);

@@ -1,6 +1,6 @@
 /**
  * The verdict of a report: pass, warn or fail, for the run and for each input file. It follows the
- * exit code, so a script reads the same answer from either: an error finding or a unit the model
+ * exit code, so a script reads the same answer from either: an error finding or a subject the model
  * never judged fails, a warning warns, and nothing else passes.
  */
 

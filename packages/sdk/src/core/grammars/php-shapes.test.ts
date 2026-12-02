@@ -76,7 +76,7 @@ const INVENTORY: readonly Row[] = [
     owner: ["method", "documented"],
   },
   { kind: "method", start: [59, 4], end: [62, 5], name: "documented", parent: "Impl_49" },
-  // an anonymous class is not a unit: the assignment is a binding, the class and its method are hidden
+  // an anonymous class is not a subject: the assignment is a binding, the class and its method are hidden
   { kind: "binding", start: [64, 0], end: [64, 45], name: "anon" },
   // a blank row splits comment runs into two elements
   { kind: "comment", start: [69, 0], end: [69, 29] },

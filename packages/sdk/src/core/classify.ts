@@ -2,14 +2,14 @@
  * Classify — the one-shot, one-state classification scope (SDK surface, design §2): call jint with
  * ANY str and ANY rules, get classifications. No files, no config.
  *
- * The state IS the thing judged: the whole source is one unit, and the REGRESSION BAN holds here
+ * The state IS the thing judged: the whole source is one subject, and the REGRESSION BAN holds here
  * exactly as in classifyFile — the array/matrix state (many elements x many questions in one call)
  * is forbidden, because the provider answers every question from the file's average, not the
  * element. One element per call, that element's rules batched inside the call.
  *
  * This is the CLASSIFICATION-ONLY lane: handles are never applied here. Interpretation —
  * thresholds, severities, findings — is lint's job (design §4.5); classify() returns raw readings
- * and in-band ClassifyErrors, and never throws for per-unit failures.
+ * and in-band ClassifyErrors, and never throws for per-subject failures.
  *
  * Shares classifyFile's single code path: question construction, inventory derivation via
  * decompose, and per-element fan-out are the same code lint runs — nothing duplicated here.
@@ -36,7 +36,7 @@ import {
   type Classifier,
   type Classification,
   type Rule,
-  type Unit,
+  type Subject,
 } from "./types.ts";
 import type { Inventory } from "./grammars/walk.ts";
 
@@ -58,7 +58,7 @@ export interface ClassifyOptions {
   readonly charsPerToken?: number;
 }
 
-/** The raw outcome of one classify() call: readings and per-unit errors, never handles. */
+/** The raw outcome of one classify() call: readings and per-subject errors, never handles. */
 export interface ClassifyOutcome {
   readonly classifications: Classification[];
   readonly errors: ClassifyError[];
@@ -95,7 +95,7 @@ export async function classify(
       { detail: { kind: "unknown-language", valid: knownLanguages(registry) } },
     );
   }
-  const unit: Unit = {
+  const subject: Subject = {
     kind: "file",
     state: classifiedState({ path, content: str }),
   };
@@ -103,7 +103,7 @@ export async function classify(
   if (options.maxInputTokens !== undefined) fileOptions.maxInputTokens = options.maxInputTokens;
   if (options.charsPerToken !== undefined) fileOptions.charsPerToken = options.charsPerToken;
   const result = await classifyFile(
-    unit,
+    subject,
     rules,
     withLimit(
       withTimeout(options.classifier ?? createClassifier({ timeout }), timeout),

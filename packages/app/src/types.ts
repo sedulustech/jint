@@ -51,7 +51,7 @@ interface CellBase {
   file: string;
   /** Full classification input: the file path, or path#uuid for an element. */
   input: string;
-  /** The measured subject, from the report's Element projection. Absent = whole-unit (file). */
+  /** The measured subject, from the report's Element projection. Absent = whole-subject (file). */
   element?: Element;
   /** The request file this cell's classification came from; direct fetch on click. */
   requestFile?: string;
@@ -86,7 +86,7 @@ export interface RequestItem {
   file: string;
   seq: number;
   ts: string;
-  /** True when the request is a one-element call (state carries source); false = whole-unit. */
+  /** True when the request is a one-element call (state carries source); false = whole-subject. */
   element: boolean;
   path: string | null;
   elementId: string | null;

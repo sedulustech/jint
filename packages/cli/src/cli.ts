@@ -8,7 +8,7 @@
  * half-classified run)
  *
  * Stream discipline (clig): stdout carries findings — the report and its summary; stderr carries
- * the run's own errors and diagnostics — setup failures, failed units — plus structured logs
+ * the run's own errors and diagnostics — setup failures, failed subjects — plus structured logs
  * (default silent; --debug). Every stderr line routes through emit(), the one writer of the `jint:
  * ` prefix; the SDK's strings arrive unprefixed. Either stream stays usable with the other
  * discarded.
@@ -467,7 +467,7 @@ export const NOUNS = {
   str: {
     payload: "-",
     example: "cat snippet.ts | jint run str -",
-    blurb: "piped stdin as one unit",
+    blurb: "piped stdin as one subject",
   },
   paths: {
     payload: "-",
@@ -506,9 +506,12 @@ const READING_ROWS = Object.values(READING_SUBCOMMANDS).map((sub) => ({
 /** The Usage section's noun rows, derived from the same table dispatch reads. */
 const NOUN_ROWS = Object.values(NOUNS).map((noun) => ({ left: noun.example, right: noun.blurb }));
 
-/** "jint run str - = piped stdin, one str unit; jint run paths - = a path LIST from piped stdin" */
+/** "jint run str - = piped stdin, one str subject; jint run paths - = a path LIST from piped stdin" */
 
-/** "jint run str - (piped stdin, one str unit) or jint run paths - (a path LIST from piped stdin)" */
+/**
+ * "jint run str - (piped stdin, one str subject) or jint run paths - (a path LIST from piped
+ * stdin)"
+ */
 const NOUN_FORMS = Object.entries(NOUNS)
   .map(([name, noun]) => `jint run ${name} ${noun.payload} (${noun.blurb})`)
   .join(" or ");
@@ -550,7 +553,7 @@ are never retyped:
 
 Nouns - str and paths are run's INPUT nouns; a noun is the FIRST operand of run when the next
 operand is exactly '-', and nothing follows the payload:
-  jint run str -                 one str unit from piped stdin
+  jint run str -                 one str subject from piped stdin
   jint run paths -               a path LIST from piped stdin (jint run paths - < list.txt)
   jint run src/a.ts              a path: dir if a directory, else file - never content-sniffed
   jint run -- --weird.ts         -- ends flag parsing for dash-paths
@@ -1419,8 +1422,8 @@ async function reclassifyReading(
 }
 
 /**
- * `run decompose`: derive the parts of the reading's unit, ask the rule's own claim once per part,
- * and rank them. The pointer is the product: a part and where it sits, best first. Nothing is
+ * `run decompose`: derive the parts of the reading's subject, ask the rule's own claim once per
+ * part, and rank them. The pointer is the product: a part and where it sits, best first. Nothing is
  * written to the store - the ranking is a reading of a reading, not a new classification.
  */
 async function decomposeReading(
@@ -1440,7 +1443,7 @@ async function decomposeReading(
     );
     for (const candidate of candidates.slice(0, width)) {
       const where =
-        candidate.unit === "line"
+        candidate.subject === "line"
           ? `L${candidate.span.start}-L${candidate.span.end}`
           : `chars ${candidate.span.start}-${candidate.span.end}`;
       const first = candidate.text.split("\n")[0]!.trim().slice(0, 72);
@@ -2000,9 +2003,9 @@ export function parseCliArgs(cliArgv: string[]): CliArgsParse {
 
 /**
  * Exit invariant: error-severity findings -> 1, the verdict. A run-level SCOPE_EMPTY or a run that
- * classified nothing -> 2 (nothing useful ran). Per-unit ClassifyErrors (provider, network, auth,
- * timeout) are streamed and printed on stderr, and any of them -> 3: a unit the linter could not
- * classify means the run is partial, and CI must never pass a half-classified input.
+ * classified nothing -> 2 (nothing useful ran). Per-subject ClassifyErrors (provider, network,
+ * auth, timeout) are streamed and printed on stderr, and any of them -> 3: a subject the linter
+ * could not classify means the run is partial, and CI must never pass a half-classified input.
  */
 export function computeExit(lintReport: LintReport): number {
   if (lintReport.findings.some((finding) => finding.severity === "error")) return EXIT.findings;

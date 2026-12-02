@@ -245,7 +245,7 @@ test("text filter matches cells: only parents with a matching child survive", as
       const rows = cellRows("is_name_purposeful@");
       if (rows.length === 0) throw new Error("children missing");
       expect(rows).toHaveLength(1);
-      // whole-unit cell: rendered as an explicit (file) row carrying its 0.08 value
+      // whole-subject cell: rendered as an explicit (file) row carrying its 0.08 value
       expect(rows[0]!.textContent).toContain("(file)");
       expect(rows[0]!.textContent).toContain("0.08");
     },

@@ -17,9 +17,9 @@ elements.
 
 | target           | resolves to                                                                                                                                                |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `files`          | the whole unit as source text (no walk)                                                                                                                    |
+| `files`          | the whole subject as source text (no walk)                                                                                                                 |
 | `functions`      | elements captured as functions                                                                                                                             |
-| `classes`        | elements captured as classes (the @class capture: class-like units)                                                                                        |
+| `classes`        | elements captured as classes (the @class capture: class-like subjects)                                                                                     |
 | `methods`        | elements captured as methods (the @method capture: member functions)                                                                                       |
 | `types`          | elements captured as types (interfaces, structs, enums, aliases)                                                                                           |
 | `bindings`       | elements captured as bindings (a name bound to a value)                                                                                                    |

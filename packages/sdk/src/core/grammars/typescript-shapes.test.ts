@@ -143,7 +143,7 @@ const INVENTORY: readonly Row[] = [
   // a blank row between comment and definition: loose, owned by nothing
   { kind: "comment", start: [139, 0], end: [139, 70] },
   { kind: "function", start: [141, 0], end: [141, 24], name: "afterGroup" },
-  // a default export may be anonymous: the unit is the export's value, with no name
+  // a default export may be anonymous: the element is the export's value, with no name
   { kind: "function", start: [143, 0], end: [143, 29] },
   { kind: "comment", start: [145, 0], end: [147, 24] },
   // a comment directly above an anonymous default class documents it
@@ -185,7 +185,7 @@ const ABSENCES: readonly Absence[] = [
     why: "a function inside a method is hidden because the method is a leaf",
     kinds: ["function"],
   },
-  { line: 102, why: "a binding inside a test case is its body, not a unit", kinds: ["binding"] },
+  { line: 102, why: "a binding inside a test case is its body, not a subject", kinds: ["binding"] },
   {
     line: 113,
     why: "a test call without a callback is no test and, by name, not a statement group",

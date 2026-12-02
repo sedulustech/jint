@@ -73,9 +73,9 @@ export function checkRunKnobs(knobs: {
 }
 
 /**
- * Wraps a classifier with a global in-flight cap (the wall-clock knob). The per-unit pools schedule
- * the fan-out; this semaphore makes concurrency the RUN's in-flight ceiling across units, not just
- * within one file. Identity when limit is absent.
+ * Wraps a classifier with a global in-flight cap (the wall-clock knob). The per-subject pools
+ * schedule the fan-out; this semaphore makes concurrency the RUN's in-flight ceiling across
+ * subjects, not just within one file. Identity when limit is absent.
  */
 export function withLimit(classifier: Classifier, limit: number | undefined): Classifier {
   if (limit === undefined) return classifier;

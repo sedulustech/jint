@@ -51,7 +51,7 @@ describe("cli: --dry-run prints the rules that would run, without classifying", 
     expect(err).toContain("will_comment_drift  [comments]");
     // The block carries each rule's boundary, not its question: a composed rule's question exists
     // only per subject, so one line in this block could not stand for all of them.
-    expect(err).toContain("The unit performs one cohesive responsibility");
+    expect(err).toContain("The subject performs one cohesive responsibility");
     expect(err).not.toContain("asks:");
     expect(err).not.toContain("is_greppable"); // third rule never declared, never printed
     expect(

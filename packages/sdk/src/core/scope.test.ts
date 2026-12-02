@@ -113,8 +113,8 @@ describe("compileRuleScope / ruleInScope — the scoping matrix", () => {
     try {
       for (const pattern of ["tests/", "tests/**", "*.test.ts", "src/a/b.ts"]) {
         const walked: string[] = [];
-        for await (const unit of walkDir(dir, [pattern])) {
-          if (unit.kind === "file") walked.push(unit.state.path);
+        for await (const subject of walkDir(dir, [pattern])) {
+          if (subject.kind === "file") walked.push(subject.state.path);
         }
         const scope = compileRuleScope({ exclude: [pattern] });
         const expected = files.filter((f) => scope!.matches(f));

@@ -80,7 +80,7 @@ async function runWith(
 ) {
   const dir = scratchDir(`jint-window-${Math.random().toString(36).slice(2)}`);
   const config = join(dir, "jint.config.json");
-  const source = join(dir, "unit.ts");
+  const source = join(dir, "subject.ts");
   const rules = Array.from({ length: ruleCount }, (_, i) => rule(i + 1));
   const body: Record<string, unknown> = { rules: { use: rules } };
   if (maxInputTokens !== undefined) body.maxInputTokens = maxInputTokens;

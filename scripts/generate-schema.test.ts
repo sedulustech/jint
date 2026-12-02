@@ -18,7 +18,7 @@ import {
   spliceGenerated,
 } from "./generate-schema.ts";
 
-// Unit tests for the generator's pure renderers. Freshness tests cannot catch a wrong-but-
+// Subject tests for the generator's pure renderers. Freshness tests cannot catch a wrong-but-
 // deterministic renderer (it regenerates the same wrong text), so the shapes are exercised here.
 
 describe("renderTargetsTable", () => {

@@ -10,8 +10,8 @@ import {
   type Classification,
   type Refusal,
   type Rule,
-  type Unit,
-  type UnitState,
+  type Subject,
+  type SubjectState,
 } from "../types.ts";
 import {
   classifyFile,
@@ -22,7 +22,7 @@ import {
   spanLabel,
   compileRuleQuestions,
   compileElementQuestions,
-  classifyUnit,
+  classifySubject,
   toClassifyError,
 } from "./classify.ts";
 
@@ -33,7 +33,7 @@ import {
  */
 const NOUL_DATA = {
   name: "probe_noul",
-  instructions: "Is this unit what its name promises?",
+  instructions: "Is this subject what its name promises?",
   criteria: { true: "It is what the name promises.", false: "It is something else." },
   target: "files",
 } as const;
@@ -41,7 +41,7 @@ const NOUL_DATA = {
 const SCORE_DATA = {
   name: "probe_score",
   kind: "score",
-  instructions: "Grade how clearly the unit reads.",
+  instructions: "Grade how clearly the subject reads.",
   criteria: [
     "Clear: reads without a pause.",
     "Mixed: one pause, then recovery.",
@@ -70,7 +70,7 @@ const scoreDefs = rule({
   handle: { map: ["pass", "warn", "error"] },
 } as never);
 
-const fileUnit: Unit = {
+const fileSubject: Subject = {
   kind: "file",
   state: {
     path: "src/a.ts",
@@ -82,12 +82,12 @@ const sensors: readonly Rule[] = [noulFile, scoreFn];
 
 const FILE_ID = spanLabel({ start: { line: 1 }, end: { line: 2 } });
 
-function classifierWith(values: Record<string, number>, calls: Unit[] = []): Classifier {
+function classifierWith(values: Record<string, number>, calls: Subject[] = []): Classifier {
   return async (state, questions) => {
-    calls.push({ kind: "file", state: state as UnitState });
+    calls.push({ kind: "file", state: state as SubjectState });
     const out: Record<string, ClassifiedAnswer> = {};
     for (const key of Object.keys(questions)) {
-      // keys are "<rule> in <unitId>" (multi-rule) or the bare unitId (single rule)
+      // keys are "<rule> in <subjectId>" (multi-rule) or the bare subjectId (single rule)
       const rule = key.includes(" in ")
         ? key.slice(0, key.indexOf(" in "))
         : Object.keys(values)[0]!;
@@ -102,7 +102,7 @@ function isClassification(event: Classification | ClassifyError): event is Class
 }
 
 describe("compileRuleQuestions", () => {
-  test("whole-file unit: criteria passthrough verbatim, question type follows kind", () => {
+  test("whole-file subject: criteria passthrough verbatim, question type follows kind", () => {
     const { questions, attribution } = compileRuleQuestions(sensors, FILE_ID);
     const noulQ = questions[`probe_noul in ${FILE_ID}`]!;
     expect(noulQ.type).toBe("noul");
@@ -118,7 +118,7 @@ describe("compileRuleQuestions", () => {
     });
   });
 
-  test("block-scoped: '<rule> in <unitId>' ids, same kind mapping", () => {
+  test("block-scoped: '<rule> in <subjectId>' ids, same kind mapping", () => {
     const { questions, attribution } = compileRuleQuestions([noulFile, scoreFn], "block-3");
     expect(questions["probe_noul in block-3"]!.type).toBe("noul");
     expect(questions["probe_score in block-3"]!.type).toBe("score");
@@ -136,12 +136,12 @@ describe("compileRuleQuestions", () => {
   });
 });
 
-describe("classifyUnit", () => {
-  test("ONE batched classifier call per unit; one classification per rule", async () => {
-    const calls: Unit[] = [];
+describe("classifySubject", () => {
+  test("ONE batched classifier call per subject; one classification per rule", async () => {
+    const calls: Subject[] = [];
     const classifier = classifierWith({ probe_noul: 0.7, probe_score: 2 }, calls);
     const events: (Classification | ClassifyError)[] = [];
-    for await (const event of classifyUnit(fileUnit, sensors, classifier)) events.push(event);
+    for await (const event of classifySubject(fileSubject, sensors, classifier)) events.push(event);
     expect(events).toHaveLength(2);
     expect(events.every(isClassification)).toBe(true);
     expect((events as Classification[]).map((m) => m.rule)).toEqual(["probe_noul", "probe_score"]);
@@ -149,11 +149,11 @@ describe("classifyUnit", () => {
   });
 
   test("the path reaches only the rules that include it: one call per group", async () => {
-    const calls: Unit[] = [];
+    const calls: Subject[] = [];
     const classifier = classifierWith({ probe_noul: 0.7, probe_score: 2 }, calls);
     const rules: Rule[] = [{ ...noulFile, includePath: true }, scoreFn];
     const events: (Classification | ClassifyError)[] = [];
-    for await (const event of classifyUnit(fileUnit, rules, classifier)) events.push(event);
+    for await (const event of classifySubject(fileSubject, rules, classifier)) events.push(event);
     expect((events as Classification[]).map((m) => m.rule).sort()).toEqual([
       "probe_noul",
       "probe_score",
@@ -166,7 +166,7 @@ describe("classifyUnit", () => {
 
   test("values pass through untouched", async () => {
     const classifier = classifierWith({ probe_noul: 0.5347219 });
-    for await (const event of classifyUnit(fileUnit, [noulFile], classifier)) {
+    for await (const event of classifySubject(fileSubject, [noulFile], classifier)) {
       expect(isClassification(event) && !event.refused && event.value).toBe(0.5347219);
     }
   });
@@ -174,7 +174,11 @@ describe("classifyUnit", () => {
   test("missing or non-finite answer -> PROVIDER_RESPONSE_INVALID error, siblings continue", async () => {
     const classifier = classifierWith({ probe_noul: 0.7, probe_score: Number.NaN });
     const events: (Classification | ClassifyError)[] = [];
-    for await (const event of classifyUnit(fileUnit, [noulFile, scoreFn, noulDefs], classifier)) {
+    for await (const event of classifySubject(
+      fileSubject,
+      [noulFile, scoreFn, noulDefs],
+      classifier,
+    )) {
       events.push(event);
     }
     const errors = events.filter((e): e is ClassifyError => !isClassification(e));
@@ -191,7 +195,7 @@ describe("classifyUnit", () => {
       throw new ClassifyError("PROVIDER_UNAVAILABLE", "src/a.ts", "provider unreachable: boom");
     };
     const events: (Classification | ClassifyError)[] = [];
-    for await (const event of classifyUnit(fileUnit, sensors, classifier)) events.push(event);
+    for await (const event of classifySubject(fileSubject, sensors, classifier)) events.push(event);
     expect(events).toHaveLength(1);
     expect((events[0] as ClassifyError).code).toBe("PROVIDER_UNAVAILABLE");
     expect((events[0] as ClassifyError).message).toContain("boom");
@@ -203,7 +207,7 @@ describe("classifyUnit", () => {
       throw new Error("surprise");
     };
     const events: (Classification | ClassifyError)[] = [];
-    for await (const event of classifyUnit(fileUnit, sensors, classifier)) events.push(event);
+    for await (const event of classifySubject(fileSubject, sensors, classifier)) events.push(event);
     expect((events[0] as ClassifyError).code).toBe("INTERNAL");
   });
 
@@ -214,7 +218,7 @@ describe("classifyUnit", () => {
       return {};
     };
     const events: (Classification | ClassifyError)[] = [];
-    for await (const event of classifyUnit(fileUnit, [], classifier)) {
+    for await (const event of classifySubject(fileSubject, [], classifier)) {
       events.push(event);
     }
     expect(called).toBe(false);
@@ -224,7 +228,7 @@ describe("classifyUnit", () => {
 
 describe("toClassifyError", () => {
   test("non-Error throwables become INTERNAL errors", () => {
-    const error = toClassifyError(fileUnit.state.path, "a string was thrown");
+    const error = toClassifyError(fileSubject.state.path, "a string was thrown");
     expect(error.code).toBe("INTERNAL");
     expect(error.message).toBe("a string was thrown");
     expect(error.input).toBe("src/a.ts");
@@ -247,7 +251,7 @@ describe("toClassifyError", () => {
 });
 
 describe("compileRuleQuestions — composite keys", () => {
-  test("one state x many questions: keys stay '<rule> in <unitId>'", () => {
+  test("one state x many questions: keys stay '<rule> in <subjectId>'", () => {
     const { questions } = compileRuleQuestions([noulFile, scoreFn], "a1b2c3d4");
     expect(Object.keys(questions).sort()).toEqual([
       "probe_noul in a1b2c3d4",
@@ -584,7 +588,7 @@ describe("selectElements - RANGE resolution: fully-enclosed only", () => {
     },
   ] as any[];
 
-  test("a range fully inside one unit selects exactly it", () => {
+  test("a range fully inside one subject selects exactly it", () => {
     expect(selectElements(inventory, { start: 1, end: 3 }).map((e) => e.label)).toEqual(["d0"]);
 
     expect(selectElements(inventory, { start: 2, end: 2 })).toEqual([]); // [2,2] does not enclose L1-L3
@@ -612,12 +616,12 @@ describe("selectElements - RANGE resolution: fully-enclosed only", () => {
   });
 });
 
-describe("classifyFile — the file-unit token backstop", () => {
+describe("classifyFile — the file-subject token backstop", () => {
   test("a file over the cap skips its file-scope calls with a note; element rules still measure", async () => {
     // a line of padding that stays over the 120k-char (30k estimated tokens) backstop
     const filler = "const pad = [" + "0,".repeat(60_000) + "];\n";
     const elementRule = noulDefs; // definitions-target: still measures the file's elements
-    const calls: Unit[] = [];
+    const calls: Subject[] = [];
     const classifier = classifierWith({ probe_noul: 0.5 }, calls);
     const { events, notes } = await classifyFile(
       {
@@ -631,7 +635,7 @@ describe("classifyFile — the file-unit token backstop", () => {
       [noulFile, elementRule],
       classifier,
     );
-    // no request ever carried the file unit (file state = {content}); the one call out is the
+    // no request ever carried the file subject (file state = {content}); the one call out is the
     // ELEMENT call - the file-scope call is skipped, not 400'd
     expect(calls.filter((c) => "content" in c.state)).toHaveLength(0);
     expect(calls).toHaveLength(1);
@@ -645,7 +649,7 @@ describe("classifyFile — the file-unit token backstop", () => {
 
   test("a file over the cap with NO file-scope rules measures normally, no note", async () => {
     const filler = "const pad = [" + "0,".repeat(60_000) + "];\n";
-    const calls: Unit[] = [];
+    const calls: Subject[] = [];
     const classifier = classifierWith({ probe_defs: 0.5 }, calls);
     const { notes } = await classifyFile(
       {
@@ -671,9 +675,9 @@ describe("THE TARGET CHAIN (single source, exhaustively pinned)", () => {
     bindings: "binding",
     imports: "import",
   };
-  test("every ruleTarget resolves true on its element shape (files is whole-unit, skipped)", () => {
+  test("every ruleTarget resolves true on its element shape (files is whole-subject, skipped)", () => {
     for (const target of RULE_TARGETS) {
-      if (target === "files") continue; // whole-unit: never element-addressable, by design
+      if (target === "files") continue; // whole-subject: never element-addressable, by design
       if (target in singular) {
         expect(matchesTarget(target, { capture: singular[target]!, grammar: "typescript" })).toBe(
           true,

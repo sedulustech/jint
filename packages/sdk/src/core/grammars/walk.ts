@@ -1,9 +1,10 @@
 /**
- * Tree-sitter mapping of a source file into a unit inventory: definitions, comments, and imports.
- * This module is the AST side of input: it parses, runs the grammar's compiled queries (query.ts),
- * and materializes the result - labels, comment attachment, the imports merge, the size backstop.
- * It holds no node-type names: the .scm assigns captures, the runtime sees only captures, and every
- * node no pattern captures passes through as nothing (unlisted nodes are legal and silent).
+ * Tree-sitter mapping of a source file into an element inventory: definitions, comments, and
+ * imports. This module is the AST side of input: it parses, runs the grammar's compiled queries
+ * (query.ts), and materializes the result - labels, comment attachment, the imports merge, the size
+ * backstop. It holds no node-type names: the .scm assigns captures, the runtime sees only captures,
+ * and every node no pattern captures passes through as nothing (unlisted nodes are legal and
+ * silent).
  *
  * Extraction is flag-independent: which files are acquired is decided elsewhere; the parse and the
  * inventory are identical always. The inventory is pure data - no linting, no classifier calls.
@@ -115,7 +116,7 @@ export interface InventoryElement {
    * The comment run attached to this definition: leading comments ending strictly above its first
    * row, within the grammar's attach.gap (default: the directly preceding row). The run travels
    * OUTSIDE the span; comment-target rules judge the run through this field, so a definition whose
-   * only comment is internal is still a comment unit via the count below.
+   * only comment is internal is still a comment subject via the count below.
    */
   readonly attachedComment?: readonly string[];
   /**
@@ -145,7 +146,7 @@ export interface InventoryElement {
   readonly oversized?: boolean;
 }
 
-/** The structured unit inventory for one file. */
+/** The structured element inventory for one file. */
 export interface Inventory {
   /** True when tree-sitter flagged the parse (partial syntax); the yielded elements are still exact. */
   readonly hasError: boolean;
@@ -170,9 +171,9 @@ export function charsToTokens(chars: number): number {
 }
 
 /**
- * The element size backstop, in TOKENS (the unit the provider's budget counts): any element whose
- * source exceeds this is emitted with oversized: true and skipped by the classifier - ordinary code
- * can never crash the run with an oversized judgment request. Chunking is rejected.
+ * The element size backstop, in TOKENS (the subject the provider's budget counts): any element
+ * whose source exceeds this is emitted with oversized: true and skipped by the classifier -
+ * ordinary code can never crash the run with an oversized judgment request. Chunking is rejected.
  *
  * Why 30k: measured against the live API (2026-10-05) on jev, the classifier before luna: it
  * accepted ~32k tokens and rejected ~48k with 400 max_tokens_exceeded - and that budget is SHARED
@@ -521,7 +522,7 @@ function parentLabelOf(
 // intervening source into a merged span. `contiguous` also ends it at a blank row, at any other
 // source between two members, and at a member that does not start its row (a trailing comment
 // never joins the comment on the next row); `adjacent`
-// lets blank rows and comments ride inside (a script's statements read as one unit across them);
+// lets blank rows and comments ride inside (a script's statements read as one element across them);
 // `none` keeps every member its own element.
 //
 // a blank row between: the text between the two nodes carries two newlines (row-only gaps

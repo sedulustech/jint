@@ -4,16 +4,16 @@
  * in this directory.
  *
  * Has_wrong_level, over every unit test in packages/ (typescript:test_case, 12 flagged of 673): all
- * 12 spawn a process or serve real requests, and the rest read 0.00. A planted control, a real unit
- * test with a spawn added, reads 0.9 or higher.
+ * 12 spawn a process or serve real requests, and the rest read 0.00. A planted control, a real
+ * subject test with a spawn added, reads 0.9 or higher.
  *
  * Other languages, with the rule on go:test_case and python:test_case (Go 4 test files with 10
  * tests, Python 5 files with 48): healthy tests read 0.00 in Go and 0.01 or lower in Python, and
  * every test that spawns a process or forks reads 0.93 or higher in Go and 1.00 in Python (execabs,
  * script_helper, wait3, select). The 0.6 threshold sits inside both gaps. A test that sends live
  * HTTP through a helper outside its own text still reads low (0.24 and 0.49 earlier): the model
- * sees only the unit. That miss, and one small corpus per language, keep the rule out of a default
- * set.
+ * sees only the subject. That miss, and one small corpus per language, keep the rule out of a
+ * default set.
  */
 
 import type { RuleSchema } from "jint:sdk";

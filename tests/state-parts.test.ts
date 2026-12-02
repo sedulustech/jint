@@ -11,7 +11,7 @@ import {
 import { rmScratchTree, scratchDir } from "./helpers/dir.ts";
 
 // The caller's named parts, e2e: the state a rule reads when the caller has its own text. The
-// claims are the ones the API promises - the parts join the unit's state, they join each
+// claims are the ones the API promises - the parts join the subject's state, they join each
 // element's state beside its own source, a part may not name a state key, and a path run refuses
 // them because it has one subject per file.
 
@@ -47,7 +47,7 @@ async function paragraphConfig(): Promise<ResolvedConfig> {
 }
 
 describe("stateParts — the caller's named parts", () => {
-  test("a str run carries the parts in the unit's state", async () => {
+  test("a str run carries the parts in the subject's state", async () => {
     const seen: Record<string, unknown>[] = [];
     const config = await loadConfig(
       configFile("file-rule.jint.config.json", [
@@ -66,7 +66,7 @@ describe("stateParts — the caller's named parts", () => {
     expect(seen[0]).toMatchObject({ path: "str:stdin", message: "one line\n" });
   }, 60_000);
 
-  test("each element carries the unit's parts beside its own source", async () => {
+  test("each element carries the subject's parts beside its own source", async () => {
     const seen: Record<string, unknown>[] = [];
     const config = await paragraphConfig();
     const message = "First paragraph.\n\nSecond paragraph.\n";

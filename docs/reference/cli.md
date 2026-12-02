@@ -25,7 +25,7 @@ jint run src/
 
 #### `str`
 
-piped stdin as one unit
+piped stdin as one subject
 
 ```sh
 cat snippet.ts | jint run str -

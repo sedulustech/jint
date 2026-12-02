@@ -210,7 +210,7 @@ export interface TsConfig {
 
 /**
  * The runtime does NOT typecheck, so the spec is validated here: a violation throws a plain
- * contract-violation Error, which the engine catches per call and streams as a named per-unit
+ * contract-violation Error, which the engine catches per call and streams as a named per-subject
  * failure (run-time, non-fatal).
  */
 export function validateStateSpec(spec: unknown, ruleName: string, element: string): StateSchema {

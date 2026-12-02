@@ -38,13 +38,13 @@ const INVENTORY: readonly Row[] = [
 ];
 
 const ABSENCES: readonly Absence[] = [
-  { line: 5, why: "an object is data, not a unit", kinds: ["binding", "type", "class"] },
+  { line: 5, why: "an object is data, not a subject", kinds: ["binding", "type", "class"] },
   {
     line: 7,
     why: "a pair is WAITING in the vocabulary: no capture",
     kinds: ["binding", "type", "class", "function", "method"],
   },
-  { line: 9, why: "an array is data, not a unit", kinds: ["binding", "type", "class"] },
+  { line: 9, why: "an array is data, not a subject", kinds: ["binding", "type", "class"] },
   { line: 22, why: "a scalar pair is no binding", kinds: ["binding"] },
 ];
 

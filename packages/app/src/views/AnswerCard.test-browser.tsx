@@ -49,7 +49,7 @@ const splitQA: QA = {
     type: "choice",
     criteria: {
       justified: "states what it does",
-      digression: "about another unit",
+      digression: "about another subject",
       provenance: "about the past",
     },
   },

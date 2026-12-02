@@ -1,9 +1,9 @@
 /** The content echo for element-scoped queries - stderr only; stdout stays finding data. */
 
 import { nameOrKey, type InventoryElement } from "../grammars/walk.ts";
-import { fileUnit } from "../input/file.ts";
-import { spanLabel, selectElement, selectElements, walkUnit } from "../rules/classify.ts";
-import type { Finding, Rule, Span, Unit } from "../types.ts";
+import { fileSubject } from "../input/file.ts";
+import { spanLabel, selectElement, selectElements, walkSubject } from "../rules/classify.ts";
+import type { Finding, Rule, Span, Subject } from "../types.ts";
 
 const NL = String.fromCharCode(10);
 
@@ -119,8 +119,8 @@ export function selectedOf(path: string, elements: readonly InventoryElement[]):
  * against it - the SDK exposes the fact, the client owns the rendering.
  */
 export async function selectedElements(selection: EchoSelection): Promise<SelectedElement[]> {
-  const unit: Unit = await fileUnit(selection.path);
-  const inventory: InventoryElement[] = (await walkUnit(unit)).inventory;
+  const subject: Subject = await fileSubject(selection.path);
+  const inventory: InventoryElement[] = (await walkSubject(subject)).inventory;
   if (inventory.length === 0) return [];
   const picked: InventoryElement[] = pickElements(selection, inventory).flatMap((i) => i.elements);
   return selectedOf(selection.path, picked);
@@ -134,8 +134,8 @@ export async function selectionEcho(
   selection: EchoSelection,
   findings: readonly Finding[],
 ): Promise<EchoRender> {
-  const unit: Unit = await fileUnit(selection.path);
-  const inventory: InventoryElement[] = (await walkUnit(unit)).inventory;
+  const subject: Subject = await fileSubject(selection.path);
+  const inventory: InventoryElement[] = (await walkSubject(subject)).inventory;
   if (inventory.length === 0) return { headers: [], body: "" };
   const items = pickElements(selection, inventory).map((item) => ({
     label: item.label,
@@ -154,7 +154,7 @@ export async function selectionEcho(
     const v = verdicts(findings, element.span);
     const verdict = v.length > 0 ? " - " + v.join(", ") : "";
     const lineCount = element.span.end.line - element.span.start.line + 1;
-    const unitLine = lineCount === 1 ? "1 line" : lineCount + " lines";
+    const subjectLine = lineCount === 1 ? "1 line" : lineCount + " lines";
     blocks.push(
       NL +
         "--- " +
@@ -162,7 +162,7 @@ export async function selectionEcho(
         "@" +
         id +
         " (" +
-        unitLine +
+        subjectLine +
         ")" +
         verdict +
         " ---" +

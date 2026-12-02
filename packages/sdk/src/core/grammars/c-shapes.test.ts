@@ -25,7 +25,7 @@ const INVENTORY: readonly Row[] = [
   { kind: "comment", start: [14, 2], end: [14, 37], parent: "add_13", owner: ["function", "add"] },
   // a trailing comment after code: its own element, parented by the enclosing function
   { kind: "comment", start: [15, 16], end: [15, 46], parent: "add_13", owner: ["function", "add"] },
-  // a prototype is a function unit, definition or not
+  // a prototype is a function subject, definition or not
   { kind: "function", start: [17, 0], end: [17, 24], name: "helper" },
   { kind: "function", start: [18, 0], end: [18, 21], name: "ptr_proto" },
   // a pointer declarator does not hide the name

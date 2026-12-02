@@ -56,9 +56,9 @@ export interface InputStats {
   markDiscovered(): void;
   markIncluded(): void;
   /**
-   * Take back one inclusion: the walker counts a yielded unit as included, and a scope that drops
-   * the unit AFTER the walk (capture's no-grammar skip) retracts it - `included` means MEASURED by
-   * this scope, not merely yielded by the walker.
+   * Take back one inclusion: the walker counts a yielded subject as included, and a scope that
+   * drops the subject AFTER the walk (capture's no-grammar skip) retracts it - `included` means
+   * MEASURED by this scope, not merely yielded by the walker.
    */
   retractIncluded(): void;
   tallyExclude(glob: string): void;

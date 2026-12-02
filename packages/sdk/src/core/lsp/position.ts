@@ -1,11 +1,12 @@
 /**
  * Jint's own coordinates (byte offsets, 1-based lines, byte columns from tree-sitter) and LSP's
  * coordinates (0-based lines, characters in an encoding the server and client agreed on) differ in
- * both basis and unit. One conversion lives here, used in both directions: a rule hands over a
+ * both basis and subject. One conversion lives here, used in both directions: a rule hands over a
  * span, a language server hands back ranges.
  *
  * The encoding is a run's negotiation, never a constant: a server that only counts UTF-16 code
- * units and a server that counts UTF-8 bytes see a different character for the same byte offset.
+ * subjects and a server that counts UTF-8 bytes see a different character for the same byte
+ * offset.
  */
 
 import type { Span } from "../types.ts";
@@ -42,8 +43,8 @@ function lineStart(starts: readonly number[], line: number, where: string): numb
 }
 
 /**
- * Characters as the negotiated encoding counts them: UTF-16 code units, or UTF-8 bytes (LSP's UTF-8
- * positions are byte offsets, not code-point offsets).
+ * Characters as the negotiated encoding counts them: UTF-16 code subjects, or UTF-8 bytes (LSP's
+ * UTF-8 positions are byte offsets, not code-point offsets).
  */
 function encodedLength(text: string, encoding: PositionEncoding): number {
   return encoding === "utf-16" ? text.length : encoder.encode(text).length;
@@ -51,13 +52,13 @@ function encodedLength(text: string, encoding: PositionEncoding): number {
 
 /** How many bytes of `text` the first `characters` encoded characters span. */
 function bytePrefix(text: string, characters: number, encoding: PositionEncoding): number {
-  let units = 0;
+  let subjects = 0;
   let bytes = 0;
   for (const character of text) {
     const width = encoder.encode(character).length;
-    const unitsOfChar = encoding === "utf-16" ? character.length : width;
-    if (units + unitsOfChar > characters) break;
-    units += unitsOfChar;
+    const subjectsOfChar = encoding === "utf-16" ? character.length : width;
+    if (subjects + subjectsOfChar > characters) break;
+    subjects += subjectsOfChar;
     bytes += width;
   }
   return bytes;

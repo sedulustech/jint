@@ -23,7 +23,7 @@ const RULE = {
 async function recordedRun() {
   const dir = scratchDir(`jint-reclassify-${Math.random().toString(36).slice(2)}`);
   const config = join(dir, "jint.config.json");
-  const source = join(dir, "unit.ts");
+  const source = join(dir, "subject.ts");
   writeFileSync(config, JSON.stringify({ rules: { use: [RULE] } }));
   writeFileSync(source, "// returns two\nexport const one = 1;\n");
   const store = join(dir, "runs");

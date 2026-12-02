@@ -4,11 +4,11 @@ import {
   ClassifyError,
   type ClassifiedAnswer,
   type QuestionSchema,
-  type UnitState,
+  type SubjectState,
 } from "../types.ts";
 import { createClassifier } from "./client.ts";
 
-const state: UnitState = {
+const state: SubjectState = {
   path: "src/a.ts",
   content: "export const x = 1;\n",
   id: spanLabel({ start: { line: 1 }, end: { line: 2 } }),
@@ -17,7 +17,7 @@ const state: UnitState = {
 const questions: Record<string, QuestionSchema> = {
   is_name_purposeful: {
     type: "noul",
-    instructions: "Judge the syntax unit against the criteria.",
+    instructions: "Judge the syntax subject against the criteria.",
     criteria: { true: "the property holds", false: "the property does not hold" },
   },
 };

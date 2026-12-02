@@ -1,5 +1,5 @@
 /**
- * Decompose one recorded reading: derive the parts of the unit it judged, ask the rule's own
+ * Decompose one recorded reading: derive the parts of the subject it judged, ask the rule's own
  * question once per part, and rank the parts by how much each carries the defect. The parts are
  * derived mechanically — indentation blocks for code, word windows for prose — so a rule needs
  * nothing authored for this and any rule can be asked where its reading lives.
@@ -15,7 +15,7 @@ export interface Candidate {
   readonly index: number;
   readonly span: { readonly start: number; readonly end: number };
   /** What the range measures: `line` for a block, `char` for a word window. */
-  readonly unit: "line" | "char";
+  readonly subject: "line" | "char";
   readonly text: string;
   /** P(the part carries the defect), from the question's own level 1. */
   readonly carries: number;
@@ -46,7 +46,7 @@ const LEVELS: ScoreRubric = [
 
 /**
  * Blocks at one indent level: a line at exactly `depth` opens a block, a deeper line joins it. Line
- * numbers stay absolute, so a block's span is where it sits in the unit.
+ * numbers stay absolute, so a block's span is where it sits in the subject.
  */
 function blocksAt(lines: readonly string[], depth: number): Candidate[] {
   const indent = (line: string): number => line.match(/^ */)?.[0].length ?? 0;
@@ -61,7 +61,7 @@ function blocksAt(lines: readonly string[], depth: number): Candidate[] {
       out.push({
         index: out.length,
         span: { start: start + 1, end: start + body.length },
-        unit: "line",
+        subject: "line",
         text: body.join("\n"),
         carries: 0,
       });
@@ -98,7 +98,7 @@ function windowsOf(text: string): Candidate[] {
     out.push({
       index: out.length,
       span: { start, end },
-      unit: "char",
+      subject: "char",
       text: text.slice(start, end),
       carries: 0,
     });
@@ -108,9 +108,10 @@ function windowsOf(text: string): Candidate[] {
 }
 
 /**
- * The unit's parts. Indentation gives blocks: the shallowest depth that yields three or more of
- * them is the unit's own structure — a function's braces are one block at depth 0, its statements
- * are three at depth 2. A unit with no indentation to read (prose) gives word windows instead.
+ * The subject's parts. Indentation gives blocks: the shallowest depth that yields three or more of
+ * them is the subject's own structure — a function's braces are one block at depth 0, its
+ * statements are three at depth 2. A subject with no indentation to read (prose) gives word windows
+ * instead.
  */
 export function candidatesOf(text: string): Candidate[] {
   const lines = text.split("\n");

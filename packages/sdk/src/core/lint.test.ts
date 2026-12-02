@@ -24,13 +24,13 @@ import type { CustomElement } from "./rules/custom/schema.ts";
 
 /**
  * Synthetic rule data, one per kind: schema-shaped entries the engine tests compose from. The
- * engine's behavior (stream order, finding-follows-classification, aggregation, per-unit failures)
- * is inert to rule-data edits - a change in any rule domain cannot move these assertions, because
- * every fixture here derives from the data this file declares.
+ * engine's behavior (stream order, finding-follows-classification, aggregation, per-subject
+ * failures) is inert to rule-data edits - a change in any rule domain cannot move these assertions,
+ * because every fixture here derives from the data this file declares.
  */
 const NOUL_DATA = {
   name: "probe_noul",
-  instructions: "Is this unit what its name promises?",
+  instructions: "Is this subject what its name promises?",
   criteria: { true: "It is what the name promises.", false: "It is something else." },
   target: "files",
   handle: { warn: { greater_than: 0.9 } }, // fires only on near-1 readings
@@ -39,7 +39,7 @@ const NOUL_DATA = {
 const SCORE_DATA = {
   name: "probe_score",
   kind: "score",
-  instructions: "Grade how clearly the unit reads.",
+  instructions: "Grade how clearly the subject reads.",
   criteria: [
     "Clear: reads without a pause.",
     "Mixed: one pause, then recovery.",
@@ -112,7 +112,7 @@ describe("barrel files measure clean", () => {
       }),
     );
     const classifications = events.filter((e) => e.type === "classification");
-    // the import lane carries the file: the whole-unit files rule plus the element classification
+    // the import lane carries the file: the whole-subject files rule plus the element classification
     // for the merged re-export element
     expect(classifications.map((m) => m.classification.rule)).toEqual([
       "probe_files",
@@ -265,7 +265,7 @@ test("oversized element: skipped with one named note per skip, siblings still ju
     const report = await collectReport(
       lint({ config: baseConfig, input: file, classifier: loggingClassifier({}, log) }),
     );
-    // two notes: the oversized ELEMENT skip, plus the file-unit backstop note (the file carrying
+    // two notes: the oversized ELEMENT skip, plus the file-subject backstop note (the file carrying
     // a >120k element is itself over the file backstop, so its file-scope rules skip too)
     expect(report.notes).toHaveLength(2);
     expect(report.notes.some((n) => n.startsWith("file too large for file-scope rules"))).toBe(
@@ -314,7 +314,7 @@ test("element-scoped run: a function whose only comment is INTERNAL is measured 
       classifier: loggingClassifier({ [COMMENT_SENSOR]: 0.8 }, log),
     }),
   );
-  // the internal comment makes the definition a comment unit: the rule fires on it
+  // the internal comment makes the definition a comment subject: the rule fires on it
   const elementCalls = log.calls.filter((c) => isElementCall(c.state));
   expect(elementCalls).toHaveLength(1);
   expect(elementCalls[0]!.questions).toContain(COMMENT_SENSOR);
@@ -466,7 +466,7 @@ describe("lint — classification shape", () => {
       expect(log.calls).toHaveLength(1);
       expect(isElementCall(log.calls[0]!.state)).toBe(false);
       const classifications = events.filter((e) => e.type === "classification");
-      expect(classifications).toHaveLength(1); // whole-unit rules only: probe_files
+      expect(classifications).toHaveLength(1); // whole-subject rules only: probe_files
       const errors = events.filter(
         (e): e is Extract<LintEvent, { type: "error" }> => e.type === "error",
       );
@@ -504,7 +504,7 @@ describe("lint — classification shape", () => {
           return {};
         },
       );
-      // whole-unit call only; classification is skipped entirely (no elements -> early return)
+      // whole-subject call only; classification is skipped entirely (no elements -> early return)
       expect(calls).toHaveLength(1);
       expect(result.fatal).toBe(false);
       const sweepCalls = calls.filter((c) => isElementCall((c as { state: AnyState }).state));
@@ -633,7 +633,7 @@ describe("lint", () => {
     expect(calls).toHaveLength(0);
     expect(report.classifications).toHaveLength(0);
     expect(report.findings).toHaveLength(0);
-    // the gap is signal, not silence: ONE aggregated note per unit names the rule and the count
+    // the gap is signal, not silence: ONE aggregated note per subject names the rule and the count
     expect(report.notes).toHaveLength(1);
     expect(report.notes[0]).toContain("scope excluded");
     expect(report.notes[0]).toContain("rule 'is_scope_probe' scope excluded 2 element(s)");
@@ -705,7 +705,7 @@ describe("lint", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("streams classification per (rule, unit), finding only when the handle fires", async () => {
+  test("streams classification per (rule, subject), finding only when the handle fires", async () => {
     const events = await drain(
       lint({
         config: baseConfig,
@@ -1003,8 +1003,8 @@ describe("lint", () => {
     // functions level 2 (error) fires on both definitions; comments warn (>0.7) fires ONCE, on
     // the pair frame d0 - narration fires exactly once per documented function (2 + 1)
     expect(events.filter((e) => e.type === "finding")).toHaveLength(3);
-    // every classified unit was measured against every in-scope rule (the files rule judged the
-    // whole unit once; the three definitions drew their target-matched questions)
+    // every classified subject was measured against every in-scope rule (the files rule judged the
+    // whole subject once; the three definitions drew their target-matched questions)
     expect(events.filter((e) => e.type === "classification")).toHaveLength(6);
     // findings and classifications name the same rule, adjacent in the stream
     for (let i = 0; i < events.length; i++) {
@@ -1098,10 +1098,10 @@ describe("lint", () => {
     ).toBe(true);
   });
 
-  test("per-unit failure becomes a streamed error; the run continues", async () => {
+  test("per-subject failure becomes a streamed error; the run continues", async () => {
     const classifier: Classifier = async (state, questions) => {
       if (state.path === FILE)
-        throw new ClassifyError("PROVIDER_UNAVAILABLE", state.path, "first unit hiccup");
+        throw new ClassifyError("PROVIDER_UNAVAILABLE", state.path, "first subject hiccup");
       return classifierWith({})(state, questions);
     };
     const events = await drain(
@@ -1118,7 +1118,7 @@ describe("lint", () => {
     // attached comment rides d0's frame) surface an error each
     expect(errors).toHaveLength(3);
     expect(errors[0]!.error.code).toBe("PROVIDER_UNAVAILABLE");
-    // second unit: 1 whole-file + 2 element question batches (the comment-carrying binding
+    // second subject: 1 whole-file + 2 element question batches (the comment-carrying binding
     // draws bindings + definitions + comments; the bare function draws functions + definitions)
     expect(events.filter((e) => e.type === "classification")).toHaveLength(6);
   });
@@ -1550,15 +1550,15 @@ describe("lint — walk-first yield ordering (pure JSON)", () => {
   const FILES_RULE = mkRule("noul", { name: "is_files_order_probe", target: "files" });
 
   test("an element-free file under files-target rules is healthy: measured in order, no WALK_FAILED", async () => {
-    // the walk is a dependency of inventory-scoped rules only; a files-target unit measures from
+    // the walk is a dependency of inventory-scoped rules only; a files-target subject measures from
     // raw source, so zero elements is its healthy state (the walk is never even taken)
     mkdirSync(ORDER_DIR, { recursive: true });
     writeFileSync(BROKEN, ";");
     const events = await drain(
       lint({
         config: { ...baseConfig, rules: [FILES_RULE] },
-        // The element-free unit is FIRST: its whole-file classification still yields before the
-        // next unit's classification events (per-wave, per-unit order).
+        // The element-free subject is FIRST: its whole-file classification still yields before the
+        // next subject's classification events (per-wave, per-subject order).
         input: [BROKEN, FILE],
         classifier: classifierWith({ is_files_order_probe: 0.9 }),
       }),
@@ -1578,12 +1578,12 @@ describe("lint — walk-first yield ordering (pure JSON)", () => {
   });
 });
 
-describe("lint — str unit is its own inventory", () => {
+describe("lint — str subject is its own inventory", () => {
   const classifier: Classifier = async (_state, questions) =>
     Object.fromEntries(Object.keys(questions).map((k) => [k, { value: 0.5 }]));
 
-  test("any rule judges the str unit whole, no grammar, no WALK_FAILED", async () => {
-    // an element-target rule over a str unit: the whole input is the element, no mapping
+  test("any rule judges the str subject whole, no grammar, no WALK_FAILED", async () => {
+    // an element-target rule over a str subject: the whole input is the element, no mapping
     const events = await drain(
       lint({
         config: baseConfig,
@@ -1613,7 +1613,7 @@ describe("lint — str unit is its own inventory", () => {
     );
     expect(strEvents.filter((e) => e.type === "error")).toHaveLength(0);
     // an extensionless FILE is not a WALK_FAILED path at all: it is rejected as not-source
-    // before any unit exists (the remedy names the str noun for raw text)
+    // before any subject exists (the remedy names the str noun for raw text)
     const dir = `/tmp/jint-extless-${Date.now()}`;
     await Bun.write(`${dir}/snippet`, "const x = 1;\n");
     await expect(
@@ -1657,7 +1657,7 @@ describe("walk-union discovery (config include ∪ rule includes)", () => {
         e.type === "classification" && e.classification.rule === "probe_files",
     );
     expect(files.map((f) => f.classification.input)).toEqual(["wu-code.ts"]);
-    // the finding fires on the md file's whole-unit input
+    // the finding fires on the md file's whole-subject input
     const finding = events.find(
       (e): e is Extract<LintEvent, { type: "finding" }> => e.type === "finding",
     );
@@ -1906,7 +1906,7 @@ describe("review fixes: one claim test, the operand scope knobs", () => {
         (e): e is Extract<LintEvent, { type: "note" }> =>
           e.type === "note" &&
           e.note ===
-            "tmp/rv1/rv-notes.md: scope excluded - rule 'probe_names_and_drops' scope excluded the whole unit",
+            "tmp/rv1/rv-notes.md: scope excluded - rule 'probe_names_and_drops' scope excluded the whole subject",
       ),
     ).toBe(true);
     // walk side: same rule, same config, dir walk - the unclaimed md falls to the config exclude

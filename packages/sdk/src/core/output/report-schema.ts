@@ -139,7 +139,7 @@ export const REPORT_SCHEMA = Type.Object({
   tool: Type.Literal("jint"),
   version: Type.String(),
   // The verdict of the run, and of each input file. It follows the exit code: an error finding or
-  // an unjudged unit fails, a warning warns, nothing else passes. Optional: older reports lack it.
+  // an unjudged subject fails, a warning warns, nothing else passes. Optional: older reports lack it.
   status: Type.Optional(
     Type.Union([Type.Literal("pass"), Type.Literal("warn"), Type.Literal("fail")]),
   ),
