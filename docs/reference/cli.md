@@ -39,6 +39,26 @@ a path list from piped stdin
 git diff --name-only HEAD~1 | jint run paths -
 ```
 
+#### `reclassify`
+
+classify one recorded reading again, filed as the agent's
+
+_`<run-id> <classification-id>`_
+
+```sh
+jint run reclassify <run-id> <classification-id> -
+```
+
+#### `decompose`
+
+rank the parts where the defect sits
+
+_`<run-id> <classification-id>`_
+
+```sh
+jint run decompose <run-id> <classification-id>
+```
+
 #### `--language`
 
 grammar for piped or extensionless input
@@ -259,32 +279,6 @@ print the report as JSON
 
 ```sh
 jint capture doc.md --json
-```
-
-### `reclassify`
-
-classify one rule at one input of a recorded run again
-
-```sh
-jint reclassify <run-id> src/a.ts --rule <name> -
-```
-
-#### `--rule`
-
-the rule to classify again
-
-_`<name>`_
-
-```sh
-jint reclassify <run-id> src/a.ts --rule <name>
-```
-
-#### `--json`
-
-print the report as JSON
-
-```sh
-jint reclassify <run-id> src/a.ts --rule <name> --json
 ```
 
 ### `skills`

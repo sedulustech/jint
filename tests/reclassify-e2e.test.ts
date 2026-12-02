@@ -7,8 +7,9 @@ import { startMockDecisions } from "./helpers/mock-provider.ts";
 
 jest.setTimeout(60_000);
 
-// reclassify end to end: a real run records a classification, then the verb asks that rule at that input again through the
-// SDK's one reclassify and files it under the same run as the agent's #N.
+// run reclassify end to end: a real run records a classification, then the word asks that reading
+// again through the SDK's one reclassify and files it under the same run as the agent's #N. The
+// address is the classification id, so the rule, input and element are never retyped.
 const RULE = {
   name: "is_comment_justified",
   kind: "choice",
@@ -36,20 +37,21 @@ async function recordedRun() {
       store,
       runId: readdirSync(store)[0]!,
       input: report.classifications[0].input as string,
+      classificationId: report.classifications[0].id as string,
     };
   } finally {
     provider.stop();
   }
 }
 
-describe("jint reclassify", () => {
+describe("jint run reclassify", () => {
   test("files the edit under the run as the agent's next #N, and reads it back", async () => {
-    const { store, runId, input } = await recordedRun();
+    const { store, runId, input, classificationId } = await recordedRun();
     const provider = startMockDecisions({ choice: "justified" });
     try {
       const env = { ...mockDecisionsEnv(provider.baseUrl), JINT_RUNS_DIR: store };
       const edit = JSON.stringify({ instructions: "Which option fits best?" });
-      const r = await runCli(["reclassify", runId, input, "--rule", RULE.name, "--json", "-"], {
+      const r = await runCli(["run", "reclassify", runId, classificationId, "--json", "-"], {
         env,
         stdin: edit,
       });
@@ -64,7 +66,7 @@ describe("jint reclassify", () => {
       expect(readdirSync(join(store, runId, "classifications"))).toEqual(["0001.json"]);
 
       // no edit: the original question again, filed as #2, in the human form
-      const again = await runCli(["reclassify", runId, input, "--rule", RULE.name], { env });
+      const again = await runCli(["run", "reclassify", runId, classificationId], { env });
       expect(again.code).toBe(0);
       expect(again.stdout).toContain("#2 justified");
       expect(
@@ -77,40 +79,41 @@ describe("jint reclassify", () => {
   });
 
   test("usage errors exit 2 and file nothing", async () => {
-    const { store, runId, input } = await recordedRun();
+    const { store, runId, classificationId } = await recordedRun();
     const env = { ...mockDecisionsEnv("http://127.0.0.1:9"), JINT_RUNS_DIR: store };
-    const noRule = await runCli(["reclassify", runId, input], { env });
-    expect(noRule.code).toBe(2);
-    expect(noRule.stderr).toContain("jint reclassify takes");
+    const noOperands = await runCli(["run", "reclassify", runId], { env });
+    expect(noOperands.code).toBe(2);
+    expect(noOperands.stderr).toContain("jint run reclassify takes");
 
-    const unknownAddress = await runCli(["reclassify", runId, "nope.ts", "--rule", RULE.name], {
+    const unknownReading = await runCli(["run", "reclassify", runId, "no-such-id"], { env });
+    expect(unknownReading.code).toBe(2);
+    expect(unknownReading.stderr).toContain("no such classification");
+
+    const withRule = await runCli(["run", "reclassify", runId, classificationId, "--rule", "x"], {
       env,
     });
-    expect(unknownAddress.code).toBe(2);
-    expect(unknownAddress.stderr).toContain("no recorded request");
+    expect(withRule.code).toBe(2);
+    expect(withRule.stderr).toContain("drop --rule");
 
-    const notJson = await runCli(["reclassify", runId, input, "--rule", RULE.name, "-"], {
+    const notJson = await runCli(["run", "reclassify", runId, classificationId, "-"], {
       env,
       stdin: "not json",
     });
     expect(notJson.code).toBe(2);
     expect(notJson.stderr).toContain("not JSON");
 
-    const badCriteria = await runCli(["reclassify", runId, input, "--rule", RULE.name, "-"], {
+    const badCriteria = await runCli(["run", "reclassify", runId, classificationId, "-"], {
       env,
       stdin: JSON.stringify({ criteria: { maybe: "?" } }),
     });
     expect(badCriteria.code).toBe(2);
     expect(badCriteria.stderr).toContain("no such criteria: maybe");
 
-    const badFlag = await runCli(
-      ["reclassify", runId, input, "--rule", RULE.name, "--disable", "x"],
-      {
-        env,
-      },
-    );
+    const badFlag = await runCli(["run", "reclassify", runId, classificationId, "--disable", "x"], {
+      env,
+    });
     expect(badFlag.code).toBe(2);
-    expect(badFlag.stderr).toContain("--disable does not apply to reclassify");
+    expect(badFlag.stderr).toContain("--disable does not apply to run reclassify");
     expect(readdirSync(join(store, runId)).includes("classifications")).toBe(false);
   });
 });

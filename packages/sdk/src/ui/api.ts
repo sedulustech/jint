@@ -526,17 +526,50 @@ export async function readOriginal(
  * question and state, asks the classifier once, and files the answer under the run as that
  * address's next classification, recording who filed it.
  */
+/** The reading a classification id names, from the run's written report; null when it holds none. */
+export async function readClassification(
+  runId: string,
+  classificationId: string,
+  options: ApiOptions = {},
+): Promise<{ rule: string; input: string; element?: Element } | null> {
+  const root = requestsRoot(options);
+  const runDir = resolveRunDir(root, runId.split("/"));
+  if (runDir === null) throw new AddressError(INVALID_RUN_ID, 400);
+  const report = await readStoredReport(runDir);
+  const readings = (report.classifications ?? []) as {
+    id?: unknown;
+    rule?: unknown;
+    input?: unknown;
+    element?: Element;
+  }[];
+  const found = readings.find((reading) => reading.id === classificationId);
+  if (found === undefined || typeof found.rule !== "string" || typeof found.input !== "string")
+    return null;
+  return { rule: found.rule, input: found.input, element: found.element };
+}
+
+/**
+ * Reclassify one reading. The address is the reading's id where one is known, so the rule, the
+ * input and the element come from the report and never from a caller retyping them.
+ */
 export async function reclassify(
   runId: string,
-  address: { rule: string; input: string },
+  address: { rule: string; input: string } | { classification: string },
   edit: ClassificationEdit,
   options: ApiOptions & { by: NonNullable<ClassificationRecord["by"]> },
 ): Promise<ClassificationRecord> {
-  const { request, classification: recorded } = await readOriginal(runId, address, options);
+  const resolved =
+    "classification" in address
+      ? await readClassification(runId, address.classification, options)
+      : null;
+  if ("classification" in address && resolved === null)
+    throw new AddressError(`no such classification: ${address.classification}`, HTTP_NOT_FOUND);
+  const at = resolved ?? (address as { rule: string; input: string });
+  const { request, classification: recorded } = await readOriginal(runId, at, options);
   const state = request.request?.state;
   if (recorded === null || state === undefined)
     throw new AddressError(
-      `no recorded classification for ${address.rule} at ${address.input}`,
+      `no recorded classification for ${at.rule} at ${at.input}`,
       HTTP_NOT_FOUND,
     );
   const original: ClassifyRequest = {
@@ -547,7 +580,7 @@ export async function reclassify(
   if (typeof edited === "string") throw new AddressError(edited, 400);
   const { answer, sent } = await classifyEdited(edited, options);
   const runDir = resolveRunDir(requestsRoot(options), runId.split("/"))!;
-  return recordClassification(runDir, { ...edited, ...address, answer, sent, by: options.by });
+  return recordClassification(runDir, { ...edited, ...at, answer, sent, by: options.by });
 }
 
 const jsonResponse = (body: unknown, status = 200) =>

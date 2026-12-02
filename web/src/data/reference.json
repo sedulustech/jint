@@ -666,6 +666,22 @@
           "example": "git diff --name-only HEAD~1 | jint run paths -"
         },
         {
+          "id": "run-reclassify",
+          "level": 4,
+          "name": "reclassify",
+          "pills": ["`<run-id> <classification-id>`"],
+          "body": "classify one recorded reading again, filed as the agent's",
+          "example": "jint run reclassify <run-id> <classification-id> -"
+        },
+        {
+          "id": "run-decompose",
+          "level": 4,
+          "name": "decompose",
+          "pills": ["`<run-id> <classification-id>`"],
+          "body": "rank the parts where the defect sits",
+          "example": "jint run decompose <run-id> <classification-id>"
+        },
+        {
           "id": "flag-run-language",
           "level": 4,
           "name": "--language",
@@ -856,30 +872,6 @@
           "pills": [],
           "body": "print the report as JSON",
           "example": "jint capture doc.md --json"
-        },
-        {
-          "id": "verb-reclassify",
-          "level": 3,
-          "name": "reclassify",
-          "pills": [],
-          "body": "classify one rule at one input of a recorded run again",
-          "example": "jint reclassify <run-id> src/a.ts --rule <name> -"
-        },
-        {
-          "id": "flag-reclassify-rule",
-          "level": 4,
-          "name": "--rule",
-          "pills": ["`<name>`"],
-          "body": "the rule to classify again",
-          "example": "jint reclassify <run-id> src/a.ts --rule <name>"
-        },
-        {
-          "id": "flag-reclassify-json",
-          "level": 4,
-          "name": "--json",
-          "pills": [],
-          "body": "print the report as JSON",
-          "example": "jint reclassify <run-id> src/a.ts --rule <name> --json"
         },
         {
           "id": "verb-skills",

@@ -27,6 +27,8 @@ export interface MockDecisionsOptions {
   predicate?: number;
   /** The level holding the score mass (0.8; its neighbours share the rest). Default 1. */
   level?: number;
+  /** Per-question level, by name, over `level`: a question asked per candidate answers its own. */
+  levelByQuestion?: Readonly<Record<string, number>>;
   /** Selected value for choice questions. Default: the first value. */
   choice?: string;
   /** The `confidence` answered to a score or choice question, by name (q0, q1 ...). Default: none. */
@@ -76,7 +78,7 @@ export function startMockDecisions(opts: MockDecisionsOptions = {}): MockDecisio
         if (opts.refuse?.includes(name)) return { type: "refusal", name };
         if (q.type === "score") {
           const levels = (q.levels as { label: string }[]).map((l) => l.label);
-          const at = opts.level ?? 1;
+          const at = opts.levelByQuestion?.[name] ?? opts.level ?? 1;
           const rest = levels.length > 1 ? 0.2 / (levels.length - 1) : 0;
           return {
             type: "score",

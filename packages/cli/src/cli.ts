@@ -59,6 +59,7 @@ import {
   type Run,
   type SelectedElement,
   parseEdit,
+  decompose,
   reclassify,
   AddressError,
   VERSION as version,
@@ -124,12 +125,11 @@ export const FLAGS = {
   "--rule": {
     type: "string[]",
     arg: "<name>",
-    blurb: "only this rule (repeatable); for reclassify, the rule to redo",
+    blurb: "only this rule (repeatable)",
     example: "--rule is_short",
     verbBlurb: {
       run: "run only these rules (repeatable)",
       capture: "mark the population of one rule",
-      reclassify: "the rule to classify again",
     },
   },
   "--concurrency": {
@@ -304,6 +304,7 @@ function helpRows(rows: readonly { left: string; right: string }[]): string {
     .join("\n");
 }
 
+/** Derived from FLAGS so a flag cannot exist in the parser and be missing from the help. */
 const OPTION_ROWS = Object.entries(FLAGS).map(([name, flag]) => ({
   left:
     ("aliases" in flag ? `${flag.aliases[0]}, ` : "") +
@@ -314,13 +315,13 @@ const OPTION_ROWS = Object.entries(FLAGS).map(([name, flag]) => ({
 
 /**
  * The verb table — the ONE source for the command vocabulary and the position rule: the FIRST
- * positional IS the command (run, ui, capture, reclassify, skills, docs); the rest are its
- * operands. There is no implicit verb: a missing or unknown first positional is a usage error
- * naming `jint run <operands>`. Only the first positional is a verb: after `run`, every operand is
- * a target, so a verb name there is a path. `flags` names the flags the verb accepts beyond the
- * global three (--help, --version, --debug); run takes every unmarked flag (a flag may carry its
- * own `verbs` marker in FLAGS — --queries and --grammar are capture's). `example`/`blurb` render
- * into the help Usage section.
+ * positional IS the command (run, ui, capture, skills, docs); the rest are its operands. There is
+ * no implicit verb: a missing or unknown first positional is a usage error naming `jint run
+ * <operands>`. Only the first positional is a verb: after `run`, every operand is a target, so a
+ * verb name there is a path. `flags` names the flags the verb accepts beyond the global three
+ * (--help, --version, --debug); run takes every unmarked flag (a flag may carry its own `verbs`
+ * marker in FLAGS — --queries and --grammar are capture's). `example`/`blurb` render into the help
+ * Usage section.
  */
 export const VERBS = {
   run: {
@@ -336,11 +337,6 @@ export const VERBS = {
     example: "jint capture doc.md",
     blurb: "print what jint extracts from a file, without classifying",
     flags: ["json", "queries", "grammar", "config", "exclude", "rule", "walk-workers"],
-  },
-  reclassify: {
-    example: "jint reclassify <run-id> src/a.ts --rule <name> -",
-    blurb: "classify one rule at one input of a recorded run again",
-    flags: ["json", "rule"],
   },
   skills: {
     example: "jint skills export .claude/skills",
@@ -474,6 +470,32 @@ export const NOUNS = {
   },
 } as const;
 
+/**
+ * The words `run` reserves for a RECORDED reading, where the nouns select the kind of new input.
+ * Each answers a classification already in a run and addresses it by its id: the rule, the input
+ * and the element come from the report. A path with one of these names needs its `./` prefix.
+ */
+export const READING_SUBCOMMANDS = {
+  reclassify: {
+    operands: "<run-id> <classification-id>",
+    example: "jint run reclassify <run-id> <classification-id> -",
+    blurb: "classify one recorded reading again, filed as the agent's",
+    flags: ["json"],
+  },
+  decompose: {
+    operands: "<run-id> <classification-id>",
+    example: "jint run decompose <run-id> <classification-id>",
+    blurb: "rank the parts where the defect sits",
+    flags: ["json"],
+  },
+} as const;
+
+/** The Usage section's rows for run's recorded-reading words, derived from the same table. */
+const READING_ROWS = Object.values(READING_SUBCOMMANDS).map((sub) => ({
+  left: sub.example,
+  right: `run ${sub.blurb}`,
+}));
+
 /** The Usage section's noun rows, derived from the same table dispatch reads. */
 const NOUN_ROWS = Object.values(NOUNS).map((noun) => ({ left: noun.example, right: noun.blurb }));
 
@@ -504,12 +526,20 @@ Usage:
 ${helpRows([
   ...VERB_ROWS,
   ...NOUN_ROWS,
+  ...READING_ROWS,
   { left: "jint run", right: "no operand: input comes from the discovered config" },
 ])}
 
-Verbs - the FIRST positional IS the command (run, ui, capture, reclassify, skills, docs); everything after it is the
+Verbs - the FIRST positional IS the command (run, ui, capture, skills, docs); everything after it is the
 verb's operands. There is no implicit verb: a missing or unknown first positional is a usage
-error naming the jint run form. After run, every operand is a target path, verb names included.
+error naming the jint run form. After run, an operand is a target path UNLESS it is one of the
+reserved words below (str, paths, reclassify, decompose); a path of that name takes a ./ prefix.
+
+Readings - run reclassify and run decompose answer a classification already recorded in a run.
+Both address it by the classification id in the report, so the rule, the input and the element
+are never retyped:
+  jint run reclassify <run-id> <classification-id> [-]   ask again; the edit is stdin behind -
+  jint run decompose <run-id> <classification-id>        rank the parts the defect sits in
 
 Nouns - str and paths are run's INPUT nouns; a noun is the FIRST operand of run when the next
 operand is exactly '-', and nothing follows the payload:
@@ -881,8 +911,8 @@ function dispatch(cliArgv: string[]): Dispatch {
     const operands = parsedCliArgs.positionals.join(" ");
     usageError(
       operands === ""
-        ? "a verb is required  - use: jint run (input from the discovered config), jint ui serve, jint capture <path>, jint reclassify <run-id> <input> --rule <name>, jint skills export <path> - see jint --help"
-        : `'${operands}' is not a verb  - use: jint run ${operands} (verbs: run, ui, capture, reclassify, skills, docs, rules - see jint --help)`,
+        ? "a verb is required  - use: jint run (input from the discovered config), jint ui serve, jint capture <path>, jint skills export <path> - see jint --help"
+        : `'${operands}' is not a verb  - use: jint run ${operands} (verbs: run, ui, capture, skills, docs, rules, relations - see jint --help)`,
     );
     return { exit: EXIT.unusable };
   }
@@ -1128,10 +1158,13 @@ function printDryRun(run: RunContext): void {
   else printRulesStdout(run.effective, customCount);
 }
 
-function otherVerb(cliArgs: CliArgs, verb: { name: string; rest: readonly string[] }) {
+async function otherVerb(
+  cliArgs: CliArgs,
+  verb: { name: string; rest: readonly string[] },
+): Promise<number | undefined> {
+  if (verb.name === "run") return runSubcommand(cliArgs, verb.rest);
   if (verb.name === "ui") return uiVerb(cliArgs, verb.rest);
   if (verb.name === "capture") return captureVerb(cliArgs, verb.rest);
-  if (verb.name === "reclassify") return reclassifyVerb(cliArgs, verb.rest);
   if (verb.name === "rules") return rulesVerb(cliArgs, verb.rest);
   if (verb.name === "relations") return relationsVerb(cliArgs, verb.rest);
   if (verb.name === "skills") return skillsVerb(verb.rest);
@@ -1169,7 +1202,7 @@ export async function runCli(cliArgv: string[]): Promise<number> {
   const dispatched = dispatch(cliArgv);
   if ("exit" in dispatched) return dispatched.exit;
   const { cliArgs, verb } = dispatched;
-  const other = otherVerb(cliArgs, verb);
+  const other = await otherVerb(cliArgs, verb);
   if (other !== undefined) return other;
   let run: Awaited<ReturnType<typeof prepareRun>>;
   try {
@@ -1253,45 +1286,147 @@ function readingText(answer: unknown): string {
   return a.choice ?? "?";
 }
 
-/**
- * The reclassify verb's tail: one rule at one input of a recorded run, asked again through the
- * SDK's one reclassify and filed as the agent's. The edit is the stdin payload behind a trailing
- * `-` (the same declared stdin read as run's nouns); without it the original question is asked
- * again.
- */
-async function reclassifyVerb(cliArgs: CliArgs, rest: readonly string[]): Promise<number> {
+type EditRead = { readonly edit: ClassificationEdit } | { readonly problem: string };
+
+async function readEditFromStdin(): Promise<EditRead> {
+  let body: unknown;
+  try {
+    body = JSON.parse(await Bun.stdin.text());
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    return { problem: `the edit on stdin is not JSON (${detail})  - e.g. {"instructions": "..."}` };
+  }
+  const parsed = parseEdit(body);
+  return typeof parsed === "string"
+    ? { problem: `the edit on stdin: ${parsed}` }
+    : { edit: parsed };
+}
+
+/** The two operands every reading subcommand takes: the run, and the reading inside it. */
+function readingOperands(
+  name: keyof typeof READING_SUBCOMMANDS,
+  rest: readonly string[],
+): { runId: string; classificationId: string; fromStdin: boolean } | number {
   const fromStdin = rest.at(-1) === "-";
-  const [runId, input, ...extra] = fromStdin ? rest.slice(0, -1) : rest;
-  const rules = cliArgs.rule ?? [];
-  if (runId === undefined || input === undefined || extra.length > 0 || rules.length !== 1) {
+  const [runId, classificationId, ...extra] = fromStdin ? rest.slice(0, -1) : rest;
+  if (runId === undefined || classificationId === undefined || extra.length > 0) {
     usageError(
-      "jint reclassify takes: <run-id> <input> --rule <name> [-]  - e.g. jint reclassify 1794012105018 src/a.ts --rule is_small -",
+      `jint run ${name} takes: ${READING_SUBCOMMANDS[name].operands}  - e.g. ${READING_SUBCOMMANDS[name].example}`,
     );
     return EXIT.unusable;
   }
+  return { runId, classificationId, fromStdin };
+}
+
+/**
+ * A flag a reading subcommand does not take, or null. run admits every unmarked flag, so the words
+ * under it check their own list: a flag that parses and does nothing is a failure mode, not a
+ * convenience.
+ */
+function subcommandFlagProblem(name: string, cliArgs: CliArgs): string | null {
+  const admitted = (READING_SUBCOMMANDS as Record<string, { flags?: readonly string[] }>)[name]
+    ?.flags;
+  for (const key of Object.keys(cliArgs) as (keyof CliArgs & string)[]) {
+    if (cliArgs[key] === undefined || GLOBAL_FLAGS.has(key)) continue;
+    if (admitted?.includes(key) === true) continue;
+    return `--${key} does not apply to run ${name}`;
+  }
+  return null;
+}
+
+/** `run`'s recorded-reading words; undefined leaves the operand to the input nouns. */
+async function runSubcommand(
+  cliArgs: CliArgs,
+  rest: readonly string[],
+): Promise<number | undefined> {
+  const name = rest[0];
+  if (name === undefined || !Object.hasOwn(READING_SUBCOMMANDS, name)) return undefined;
+  const reading = readingOperands(name as keyof typeof READING_SUBCOMMANDS, rest.slice(1));
+  if (typeof reading === "number") return reading;
+  // the rule comes from the reading, so a --rule here would silently filter nothing
+  if (cliArgs.rule !== undefined) {
+    usageError("a reading's rule comes from its classification id  - drop --rule");
+    return EXIT.unusable;
+  }
+  const refused = subcommandFlagProblem(name, cliArgs);
+  if (refused !== null) {
+    usageError(refused);
+    return EXIT.unusable;
+  }
+  return name === "reclassify"
+    ? reclassifyReading(cliArgs, reading)
+    : decomposeReading(cliArgs, reading);
+}
+
+/**
+ * `run reclassify`: one recorded reading asked again through the SDK, filed as the agent's. The id
+ * names the rule, the input and the element, so nothing is retyped. The edit is the stdin payload
+ * behind a trailing `-`; without it the original question is asked again.
+ */
+async function reclassifyReading(
+  cliArgs: CliArgs,
+  {
+    runId,
+    classificationId,
+    fromStdin,
+  }: { runId: string; classificationId: string; fromStdin: boolean },
+): Promise<number> {
   let edit: ClassificationEdit = {};
   if (fromStdin) {
-    let body: unknown;
-    try {
-      body = JSON.parse(await Bun.stdin.text());
-    } catch {
-      usageError('the edit on stdin is not JSON  - e.g. {"instructions": "..."}');
+    const read = await readEditFromStdin();
+    if ("problem" in read) {
+      usageError(read.problem);
       return EXIT.unusable;
     }
-    const parsed = parseEdit(body);
-    if (typeof parsed === "string") {
-      usageError(`the edit on stdin: ${parsed}`);
-      return EXIT.unusable;
-    }
-    edit = parsed;
+    edit = read.edit;
   }
   try {
-    const filed = await reclassify(runId, { rule: rules[0]!, input }, edit, { by: "agent" });
+    const filed = await reclassify(runId, { classification: classificationId }, edit, {
+      by: "agent",
+    });
     process.stdout.write(
       cliArgs.json === true
         ? `${JSON.stringify(filed)}\n`
         : `#${filed.n} ${readingText(filed.answer)}  ${filed.rule} @ ${filed.input}  (run ${runId})\n`,
     );
+    return EXIT.ok;
+  } catch (thrown) {
+    if (thrown instanceof AddressError && thrown.status < 500) {
+      usageError(thrown.message);
+      return EXIT.unusable;
+    }
+    return exitForThrown(thrown);
+  }
+}
+
+/**
+ * `run decompose`: derive the parts of the reading's unit, ask the rule's own claim once per part,
+ * and rank them. The pointer is the product: a part and where it sits, best first. Nothing is
+ * written to the store - the ranking is a reading of a reading, not a new classification.
+ */
+async function decomposeReading(
+  cliArgs: CliArgs,
+  { runId, classificationId }: { runId: string; classificationId: string; fromStdin: boolean },
+): Promise<number> {
+  try {
+    const decomposition = await decompose(runId, classificationId);
+    if (cliArgs.json === true) {
+      process.stdout.write(`${JSON.stringify(decomposition)}\n`);
+      return EXIT.ok;
+    }
+    const { candidates } = decomposition;
+    const width = Math.min(3, candidates.length);
+    process.stdout.write(
+      `${decomposition.rule} @ ${decomposition.input}  (run ${runId}, ${candidates.length} parts)\n`,
+    );
+    for (const candidate of candidates.slice(0, width)) {
+      const where =
+        candidate.unit === "line"
+          ? `L${candidate.span.start}-L${candidate.span.end}`
+          : `chars ${candidate.span.start}-${candidate.span.end}`;
+      const first = candidate.text.split("\n")[0]!.trim().slice(0, 72);
+      process.stdout.write(`${candidate.carries.toFixed(2)}  ${where}  ${first}\n`);
+    }
     return EXIT.ok;
   } catch (thrown) {
     if (thrown instanceof AddressError && thrown.status < 500) {

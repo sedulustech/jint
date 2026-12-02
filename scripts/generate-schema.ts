@@ -30,6 +30,7 @@ import {
   GLOBAL_FLAG_NAMES,
   NOUNS,
   VERBS,
+  READING_SUBCOMMANDS,
   flagBlurb,
   flagExample,
   flagsOfVerb,
@@ -561,16 +562,28 @@ export function cliSections(): RefSection[] {
       example: VERBS[name].example,
     },
     ...(name === "run"
-      ? Object.entries(NOUNS).map(
-          ([noun, spec]): RefEntry => ({
-            id: `noun-${noun}`,
-            level: 4,
-            name: noun,
-            pills: [],
-            body: spec.blurb,
-            example: spec.example,
-          }),
-        )
+      ? [
+          ...Object.entries(NOUNS).map(
+            ([noun, spec]): RefEntry => ({
+              id: `noun-${noun}`,
+              level: 4,
+              name: noun,
+              pills: [],
+              body: spec.blurb,
+              example: spec.example,
+            }),
+          ),
+          ...Object.entries(READING_SUBCOMMANDS).map(
+            ([word, spec]): RefEntry => ({
+              id: `run-${word}`,
+              level: 4,
+              name: word,
+              pills: [`\`${spec.operands}\``],
+              body: spec.blurb,
+              example: spec.example,
+            }),
+          ),
+        ]
       : []),
     ...flagsOfVerb(name).map((flagName) =>
       flagEntry(name, flagName, `flag-${name}-${flagName.replace(/^-+/, "")}`, 4),

@@ -114,9 +114,10 @@ confidence`).
    correctness.
 3. Set the thresholds inside the gap: the healthy minimum against the defective maximum. If they
    overlap, do not ship the rule.
-4. Reword on the units that read wrong: `jint reclassify <run.id> <input> --rule <name>`. Send
+4. Reword on the units that read wrong: `jint run reclassify <run-id> <classification-id>`. Send
    only what changed (`jint docs reference/cli`). Test the rewording on units that are not in the
-   sample.
+   sample. To find where a reading goes wrong, `jint run decompose <run-id> <classification-id>`
+   ranks the parts of the unit, best first.
 5. Read the fire rate on healthy code. A rule that fires on a third of it over-fires or finds real
    defects, and only labels say which.
 6. Aim for orthogonal rules. Merge or reword two rules that ask nearly the same question.

@@ -43,7 +43,20 @@ export {
 } from "./core/provider/debug.ts";
 export { checkRunKnobs } from "./core/provider/pacer.ts";
 export { runsBase } from "./core/provider/debug.ts";
-export { AddressError, readOriginal, reclassify, type OriginalRead } from "./ui/api.ts";
+export {
+  AddressError,
+  readClassification,
+  readOriginal,
+  reclassify,
+  type OriginalRead,
+} from "./ui/api.ts";
+export {
+  candidatesOf,
+  decompose,
+  type Candidate,
+  type DecomposeOptions,
+  type Decomposition,
+} from "./ui/decompose.ts";
 export { parseEdit, type ClassificationEdit } from "./ui/classify.ts";
 export type { ClassificationRecord } from "./ui/classifications.ts";
 export {
