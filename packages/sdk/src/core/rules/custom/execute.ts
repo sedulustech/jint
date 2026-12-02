@@ -9,6 +9,7 @@
  * bytes).
  */
 
+import { newClassificationId } from "../../classify-id.ts";
 import {
   charsToTokens,
   fileElement,
@@ -312,6 +313,7 @@ function classificationEvent(
   return {
     type: "classification",
     classification: {
+      id: newClassificationId(),
       rule: rule.name,
       input: inputOf(element),
       ...reading,

@@ -5,6 +5,7 @@
  */
 
 import { CAPTURE_ADDRESS } from "@jint/contract/schema";
+import { newClassificationId } from "../classify-id.ts";
 import {
   charsToTokens,
   fileElement,
@@ -203,7 +204,8 @@ function outcomeFor(
   input: string,
   answer: AskedAnswer,
 ): Classification | ClassifyError {
-  if (isRefusal(answer)) return { rule, input, refused: true, cached: answer.cached };
+  if (isRefusal(answer))
+    return { id: newClassificationId(), rule, input, refused: true, cached: answer.cached };
   if (answer === undefined || typeof answer.value !== "number" || !Number.isFinite(answer.value))
     return invalidAnswerError(input, rule, answer as ClassifiedAnswer | undefined);
   return classificationFields(rule, input, answer);
@@ -215,6 +217,7 @@ function classificationFields(
   answer: ClassifiedAnswer,
 ): Classification {
   return {
+    id: newClassificationId(),
     rule,
     input,
     value: answer.value,

@@ -122,6 +122,8 @@ export interface ClassifiedAnswer {
 
 /** The classification fields every classification carries, valued or refused. */
 interface ClassificationBase {
+  /** The classification's id: minted at creation, carried unchanged through every payload. */
+  readonly id: string;
   readonly rule: string;
   readonly input: string;
   /** The answer cache served this reading: nothing was asked for it in this run. */

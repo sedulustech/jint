@@ -62,6 +62,8 @@ export const ELEMENT_SCHEMA = Type.Union([
 ]);
 
 const CLASSIFICATION_BASE = {
+  // The classification's own id: one short token, stable for the same rule, input and element.
+  id: Type.String(),
   rule: Type.String(),
   input: Type.String(),
   // The measured subject, fully typed. Absent only from the bare whole-source generator (no

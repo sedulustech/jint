@@ -53,7 +53,7 @@ describe("classify", () => {
       classifier: fakeClassifier({ r_file: 0.7 }, states),
     });
     expect(outcome.errors).toEqual([]);
-    expect(outcome.classifications).toEqual([
+    expect(outcome.classifications.map(({ id: _id, ...rest }) => rest)).toEqual([
       {
         rule: "r_file",
         input: "input",
@@ -136,7 +136,7 @@ describe("classify", () => {
       language: "typescript",
       classifier: fakeClassifier({ r_file: 0.9, r_fn: 1 }),
     });
-    expect(outcome.classifications).toEqual([
+    expect(outcome.classifications.map(({ id: _id, ...rest }) => rest)).toEqual([
       {
         rule: "r_file",
         input: "input",

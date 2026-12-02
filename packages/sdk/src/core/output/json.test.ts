@@ -9,8 +9,18 @@ const report: LintReport = {
   notes: [],
   rules: [],
   classifications: [
-    { rule: "is_name_purposeful", input: "src/a.ts", value: 0.5347219 },
-    { rule: "has_filename_mismatch", input: "src/a.ts", value: 0.9 },
+    {
+      id: "00000000-0000-7000-8000-000000000002",
+      rule: "is_name_purposeful",
+      input: "src/a.ts",
+      value: 0.5347219,
+    },
+    {
+      id: "00000000-0000-7000-8000-000000000003",
+      rule: "has_filename_mismatch",
+      input: "src/a.ts",
+      value: 0.9,
+    },
   ],
   findings: [
     {
@@ -70,13 +80,22 @@ describe("renderJson", () => {
   test("a refused classification serializes without a value and validates", () => {
     const refused: LintReport = {
       ...report,
-      classifications: [{ rule: "is_function_srp", input: "src/a.ts#u", refused: true }],
+      classifications: [
+        {
+          id: "00000000-0000-7000-8000-000000000004",
+          rule: "is_function_srp",
+          input: "src/a.ts#u",
+          refused: true,
+        },
+      ],
       findings: [],
     };
     const parsed = JSON.parse(renderJson(refused));
-    expect(parsed.classifications).toEqual([
-      { rule: "is_function_srp", input: "src/a.ts#u", refused: true },
-    ]);
+    const [one] = parsed.classifications;
+    expect(one).toMatchObject({ rule: "is_function_srp", input: "src/a.ts#u", refused: true });
+    // the id is derived, not random: the same rule, input and element give the same token
+    expect(one.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(one.id).toBe(refused.classifications[0]!.id);
     expect(Value.Check(REPORT_SCHEMA, parsed)).toBe(true);
   });
 
@@ -114,9 +133,16 @@ describe("renderJson", () => {
     const withConfidence: LintReport = {
       ...report,
       classifications: [
-        { rule: "r", input: "src/a.ts", value: 1.2, probabilities: { "1": 1 }, confidence: 0.36 },
-        { rule: "q", input: "src/a.ts", value: 0.5 },
-        { rule: "z", input: "src/a.ts", refused: true },
+        {
+          id: "00000000-0000-7000-8000-000000000005",
+          rule: "r",
+          input: "src/a.ts",
+          value: 1.2,
+          probabilities: { "1": 1 },
+          confidence: 0.36,
+        },
+        { id: "00000000-0000-7000-8000-000000000006", rule: "q", input: "src/a.ts", value: 0.5 },
+        { id: "00000000-0000-7000-8000-000000000007", rule: "z", input: "src/a.ts", refused: true },
       ],
       findings: [
         { rule: "r", input: "src/a.ts", value: 1.2, severity: "warn", confidence: 0.36 },

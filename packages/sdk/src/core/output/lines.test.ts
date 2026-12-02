@@ -37,9 +37,14 @@ describe("renderLines", () => {
       ...report,
       findings: [],
       classifications: [
-        { rule: "is_function_srp", ...refused },
-        { rule: "will_error_lose_cause", ...refused },
-        { rule: "is_function_srp", ...refused, input: "src/b.ts#v" },
+        { id: "00000000-0000-7000-8000-000000000001", rule: "is_function_srp", ...refused },
+        { id: "00000000-0000-7000-8000-000000000002", rule: "will_error_lose_cause", ...refused },
+        {
+          id: "00000000-0000-7000-8000-000000000003",
+          rule: "is_function_srp",
+          ...refused,
+          input: "src/b.ts#v",
+        },
       ],
     });
     expect(stdout).toBe("");
@@ -137,7 +142,9 @@ describe("renderLines", () => {
 
   test("measured clean run: zero totals stay unqualified (a real pass reads as one)", () => {
     const { stderr } = renderLines({
-      classifications: [{ input: "src/x.ts#d0", rule: "r", value: 0.1 }],
+      classifications: [
+        { id: "00000000-0000-7000-8000-000000000004", input: "src/x.ts#d0", rule: "r", value: 0.1 },
+      ],
       findings: [],
       errors: [],
       rules: [],

@@ -21,7 +21,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000001"
     },
     {
       "rule": "is_name_purposeful",
@@ -42,7 +43,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000002"
     },
     {
       "rule": "is_name_purposeful",
@@ -63,7 +65,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000003"
     },
     {
       "rule": "is_name_purposeful",
@@ -84,7 +87,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000004"
     },
     {
       "rule": "is_name_purposeful",
@@ -105,7 +109,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000005"
     },
     {
       "rule": "has_nothing in mind",
@@ -126,7 +131,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000006"
     },
     {
       "rule": "has_nothing in mind",
@@ -147,7 +153,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000007"
     },
     {
       "rule": "has_nothing in mind",
@@ -168,7 +175,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000008"
     },
     {
       "rule": "will_comment_drift",
@@ -189,7 +197,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000009"
     },
     {
       "rule": "will_comment_drift",
@@ -210,7 +219,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000010"
     },
     {
       "rule": "will_error_lose_cause",
@@ -231,7 +241,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000011"
     },
     {
       "rule": "is_cognitively_complex",
@@ -252,7 +263,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000012"
     },
     {
       "rule": "is_cognitively_complex",
@@ -273,7 +285,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000013"
     },
     {
       "rule": "will_error_lose_cause",
@@ -294,7 +307,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000014"
     },
     {
       "rule": "is_noul_documented",
@@ -315,7 +329,8 @@
           "startByte": 0,
           "endByte": 96
         }
-      }
+      },
+      "id": "00000000-0000-7000-8000-000000000015"
     }
   ],
   "findings": [

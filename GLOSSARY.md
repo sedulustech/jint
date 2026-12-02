@@ -107,13 +107,14 @@ demands action.
 - **input** — what a run classifies: where the bytes come from, nothing more.
 - **input kind** — how the CLI interprets an input: file, dir, diff, or str. CLI perspective;
   not to be confused with target (rule perspective).
-- **identity** — every tracked entity carries one id: a uuidv4 minted at creation and
+- **identity** — every tracked entity carries one id: a uuid minted at creation and
   propagated unchanged through every payload (request record, classification input, finding, cell),
   never the state sent to the model: a fresh id each run would make identical code a different
   request. A label ("d0", "L10", a span string) is the renderable part of an entity, never its
   key, never a join target. The two never meet: ids are keys, labels are display. Positional
   strings shift on edits and collide across files; ids need neither stability nor readability
-  because the run scopes every address.
+  because the run scopes every address. An entity that a reader may want in time order (a run, a
+  classification) mints a uuidv7, whose first 48 bits are the millisecond; the rest mint a uuidv4.
 - **instructions** — the question stating the claim being judged; kind-stated (says what the
   element is). Criteria pins the boundary; editing either is a recalibration event.
 - **inventory** — every element in a file.

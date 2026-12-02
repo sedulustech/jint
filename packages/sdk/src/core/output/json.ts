@@ -39,6 +39,7 @@ export function renderJson(report: LintReport): string {
           (m): Classification =>
             m.refused
               ? {
+                  id: m.id,
                   rule: m.rule,
                   input: m.input,
                   refused: true,
@@ -46,6 +47,7 @@ export function renderJson(report: LintReport): string {
                   element: m.element,
                 }
               : {
+                  id: m.id,
                   rule: m.rule,
                   input: m.input,
                   value: m.value,

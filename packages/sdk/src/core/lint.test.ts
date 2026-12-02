@@ -558,12 +558,14 @@ describe("lint", () => {
         }),
       );
       expect(report.classifications.length).toBeGreaterThanOrEqual(8);
-      // Element ids are per-run uuids (element-identity design): normalize them out, compare
-      // everything else byte-for-byte — ordering included.
+      // Ids are per-run uuids (identity design): normalize them out, compare everything else
+      // byte-for-byte — ordering included.
       return JSON.stringify(report, (key, value) =>
-        key === "input" && typeof value === "string"
-          ? value.replace(/#[0-9a-f-]{36}$/, "#id")
-          : value,
+        key === "id"
+          ? "#id"
+          : key === "input" && typeof value === "string"
+            ? value.replace(/#[0-9a-f-]{36}$/, "#id")
+            : value,
       );
     };
     const first = await documentOf();
