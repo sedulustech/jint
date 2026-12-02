@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COVERAGE_ACTION_MESSAGE } from "../packages/cli/src/output.ts";
 import { capture } from "../packages/sdk/src/index.ts";
-import { runCli, CLI_SRC as CLI } from "./helpers/cli.ts";
+import { NO_KEY_ENV, runCli, CLI_SRC as CLI } from "./helpers/cli.ts";
 import { scratchDir } from "./helpers/dir.ts";
 import { LATER_RUN_ID, SEED_RUN_ID } from "./helpers/ui-serve.ts";
 
@@ -40,6 +40,31 @@ describe("cli verbs e2e — resolution: the first positional IS the command", ()
     expect(r.stderr).toContain("--disable does not apply to capture");
   });
 
+  test("a directory named reclassify takes a ./ prefix: the word wins in run's slot", async () => {
+    const dir = scratchDir(`jint-reserved-${Math.random().toString(36).slice(2)}`);
+    const wordDir = join(dir, "reclassify");
+    mkdirSync(wordDir, { recursive: true });
+    writeFileSync(join(wordDir, "unit.ts"), "export const one = 1;\n");
+    try {
+      // the word is read as the word: no operands, so its own usage error
+      const asWord = await runCli(["run", "reclassify"], { cwd: dir, timeout: 60_000 });
+      expect(asWord.code).toBe(2);
+      expect(asWord.stderr).toContain("jint run reclassify takes");
+      // a path of that name is written out, and then it is a path like any other: the run starts,
+      // and with no key it stops at the auth pre-flight instead of at a usage error
+      const asPath = await runCli(["run", "./reclassify", "--json"], {
+        cwd: dir,
+        env: NO_KEY_ENV,
+        timeout: 60_000,
+      });
+      expect(asPath.stderr).not.toContain("jint run reclassify takes");
+      // it got as far as looking for a config, which is what a run does with an input
+      expect(asPath.stderr).toContain("no jint config found");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("a bare '-' anywhere in run's operands names the input-noun forms", async () => {
     const r = await runCli(["run", "diff", "-"], { timeout: 60_000 });
     expect(r.code).toBe(2);
@@ -73,6 +98,9 @@ describe("cli verbs e2e — capture through the spawned binary", () => {
     }
   });
 
+  // the input column appears exactly when the run covers more than one file. A scratch tree: the
+  // fixture dirs hold uncovered extensions - Makefile, .txt - which a DIR run skips with the
+  // coverage note, while an explicit FILE fails loud MISSING_GRAMMAR.
   test("capture over a dir covering more than one file: every line carries the input column", async () => {
     const dir = scratchDir("jint-capture-multi");
     writeFileSync(join(dir, "one.ts"), "function one() {}\n");

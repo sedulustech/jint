@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { serveApiRequest, requestsRoot } from "./api.ts";
+import { AddressError, readClassification, requestsRoot, serveApiRequest } from "./api.ts";
 
 const STARTED = "2023-11-14T22:13:20.001Z";
 /** A run still recording: no manifest yet, so its start comes from its UUIDv7 id. */
@@ -186,6 +186,38 @@ describe("a classification at its own address", () => {
         },
       )) as Response;
       expect(res.status).toBe(404);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("readClassification returns the address the id names, from either report generation", async () => {
+    const root = rootWithReport();
+    try {
+      const reading = await readClassification("700", READING.id, { root });
+      expect(reading).toMatchObject({ rule: "r", input: "a.ts#u" });
+      expect(reading?.element).toEqual(READING.element as never);
+      // an id no reading holds, and an id against a run that does not exist
+      expect(await readClassification("700", "nope", { root })).toBeNull();
+      const badRun = readClassification("../escape", READING.id, { root });
+      await expect(badRun).rejects.toBeInstanceOf(AddressError);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("readClassification reads a report that still files its readings under measurements", async () => {
+    const root = mkdtempSync(join(tmpdir(), "jint-address-"));
+    mkdirSync(join(root, "700"), { recursive: true });
+    writeFileSync(
+      join(root, "700", "report.json"),
+      JSON.stringify({ measurements: [READING], findings: [] }),
+    );
+    try {
+      expect(await readClassification("700", READING.id, { root })).toMatchObject({
+        rule: "r",
+        input: "a.ts#u",
+      });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

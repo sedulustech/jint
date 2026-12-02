@@ -17,7 +17,9 @@ import {
   HELP,
   KNOWN_FLAGS,
   parseFileSelector,
+  READING_SUBCOMMANDS,
   resolveVerb,
+  subcommandFlagProblem,
   splitArgv,
   VALUED_FLAGS,
   verbFlagProblem,
@@ -132,6 +134,33 @@ describe("VERBS — the verb table and one-level resolution", () => {
     expect(resolveVerb(["./capture"])).toBeNull();
     expect(resolveVerb(["str", "-"])).toBeNull();
     expect(resolveVerb([])).toBeNull();
+  });
+
+  test("reclassify is a word of run, not a verb", () => {
+    // a reading is addressed by its classification id, so run owns the word and its operands
+    expect(resolveVerb(["reclassify", "run-id", "cls-id"])).toBeNull();
+    expect(resolveVerb(["run", "reclassify", "run-id", "cls-id"])).toEqual({
+      name: "run",
+      rest: ["reclassify", "run-id", "cls-id"],
+    });
+    expect(resolveVerb(["run", "decompose", "run-id", "cls-id"])).toEqual({
+      name: "run",
+      rest: ["decompose", "run-id", "cls-id"],
+    });
+    // and the help derives its rows from the same table, so the words cannot be undocumented
+    expect(HELP).toContain(READING_SUBCOMMANDS.reclassify.example);
+    expect(HELP).toContain(READING_SUBCOMMANDS.decompose.example);
+  });
+
+  test("a reading word scopes its own flags inside run, which admits every unmarked one", () => {
+    expect(subcommandFlagProblem("reclassify", { json: true })).toBeNull();
+    expect(subcommandFlagProblem("decompose", { debug: true })).toBeNull();
+    expect(subcommandFlagProblem("reclassify", { disable: ["x"] })).toBe(
+      "--disable does not apply to run reclassify",
+    );
+    expect(subcommandFlagProblem("decompose", { last: "3" })).toBe(
+      "--last does not apply to run decompose",
+    );
   });
 
   test("flag scope is table-driven both ways: a flag's verbs marker, a verb's flags list", () => {

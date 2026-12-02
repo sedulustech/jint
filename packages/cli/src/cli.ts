@@ -1323,7 +1323,7 @@ function readingOperands(
  * under it check their own list: a flag that parses and does nothing is a failure mode, not a
  * convenience.
  */
-function subcommandFlagProblem(name: string, cliArgs: CliArgs): string | null {
+export function subcommandFlagProblem(name: string, cliArgs: CliArgs): string | null {
   const admitted = (READING_SUBCOMMANDS as Record<string, { flags?: readonly string[] }>)[name]
     ?.flags;
   for (const key of Object.keys(cliArgs) as (keyof CliArgs & string)[]) {

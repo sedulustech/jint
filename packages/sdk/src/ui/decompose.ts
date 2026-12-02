@@ -54,11 +54,13 @@ function blocksAt(lines: readonly string[], depth: number): Candidate[] {
   let start = -1;
   const close = (end: number): void => {
     if (start === -1) return;
+    // blank lines between blocks belong to neither: a span ends on the block's last line
     const body = lines.slice(start, end);
+    while (body.length > 0 && body[body.length - 1]!.trim() === "") body.pop();
     if (body.join("").trim() !== "")
       out.push({
         index: out.length,
-        span: { start: start + 1, end },
+        span: { start: start + 1, end: start + body.length },
         unit: "line",
         text: body.join("\n"),
         carries: 0,
@@ -67,7 +69,13 @@ function blocksAt(lines: readonly string[], depth: number): Candidate[] {
   };
   lines.forEach((line, at) => {
     if (line.trim() === "") return;
-    if (indent(line) === depth) {
+    const level = indent(line);
+    // a dedent ends the block: a shallower line is not part of what this depth opened
+    if (level < depth) {
+      close(at);
+      return;
+    }
+    if (level === depth) {
       close(at);
       start = at;
     }
