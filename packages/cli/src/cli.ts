@@ -299,7 +299,6 @@ function helpRows(rows: readonly { left: string; right: string }[]): string {
     .join("\n");
 }
 
-/** The Options section, derived: alias + name + value placeholder in the left column, blurb right. */
 const OPTION_ROWS = Object.entries(FLAGS).map(([name, flag]) => ({
   left:
     ("aliases" in flag ? `${flag.aliases[0]}, ` : "") +
@@ -350,12 +349,11 @@ export const VERBS = {
   },
 } as const;
 
-/** Any verb name, for table-derived types. */
 export type Verb = keyof typeof VERBS;
 
 /**
- * The Usage section's verb example rows, derived from the same table dispatch reads. run carries no
- * `flags` list (the whole unmarked flag table applies); verbFlagProblem is the scope check.
+ * The usage rows come from the table dispatch reads, so the printed text cannot drift from the
+ * parse.
  */
 const VERB_ROWS = Object.values(VERBS).map((verb) => ({
   left: verb.example,
@@ -375,7 +373,6 @@ export function resolveVerb(positionals: readonly string[]): { name: Verb; rest:
   return null;
 }
 
-/** The flags every verb takes: help, version, debug. */
 const GLOBAL_FLAGS: ReadonlySet<string> = new Set(["help", "version", "debug"]);
 
 /**
@@ -1248,14 +1245,13 @@ const viewerUiFailure = (thrown: unknown): number => {
   return EXIT.unusable;
 };
 
-/**
- * The store has at least one run: a directory under runsBase(), named by its UUIDv7. A missing base
- * is the same answer - nothing to serve.
- */
 function storeHasRuns(): boolean {
   try {
     return readdirSync(runsBase(), { withFileTypes: true }).some((entry) => entry.isDirectory());
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      process.emitWarning(new Error("jint: could not read the run store", { cause: error }));
+    }
     return false;
   }
 }
@@ -1620,7 +1616,6 @@ function isFlagToken(token: string): boolean {
   return KNOWN_FLAGS.has(token.split("=")[0]!);
 }
 
-/** Flags that consume the next argv token as their value: every non-boolean entry in FLAGS. */
 export const VALUED_FLAGS: ReadonlySet<string> = new Set(
   Object.entries(FLAGS)
     .filter(([, flag]) => flag.type !== "boolean")

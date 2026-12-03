@@ -72,10 +72,6 @@ describe("cli verbs e2e — capture through the spawned binary", () => {
     }
   });
 
-  // promoted from the deleted capture-output unit describe: the input column appears exactly
-  // when the run covers more than one file. A scratch tree (the fixture dirs hold uncovered
-  // extensions - Makefile, .txt - which a DIR run skips with the coverage note; an explicit FILE
-  // still fails loud MISSING_GRAMMAR).
   test("capture over a dir covering more than one file: every line carries the input column", async () => {
     const dir = scratchDir("jint-capture-multi");
     writeFileSync(join(dir, "one.ts"), "function one() {}\n");
@@ -84,7 +80,7 @@ describe("cli verbs e2e — capture through the spawned binary", () => {
     expect(r.code).toBe(0);
     expect(r.stderr).toBe("");
     const lines = r.stdout.trimEnd().split("\n");
-    expect(lines.length).toBeGreaterThanOrEqual(2); // one element per file is enough - the set below proves both contributed
+    expect(lines.length).toBeGreaterThanOrEqual(2); // one element per file is enough; the input set proves both contributed
     const inputs = new Set<string>();
     for (const line of lines) {
       const cols = line.split(" ");

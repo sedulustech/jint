@@ -113,4 +113,6 @@ function makeClassifier(
 }
 
 const missingKey = (input: string, { unusable }: Endpoint): ClassifyError =>
-  new ClassifyError("PROVIDER_AUTH", input, `provider unavailable at startup: ${unusable}`);
+  new ClassifyError("PROVIDER_AUTH", input, `provider unavailable at startup: ${unusable}`, {
+    cause: unusable,
+  });

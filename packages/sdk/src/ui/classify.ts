@@ -42,7 +42,6 @@ export interface ClassificationEdit {
   code?: string;
 }
 
-/** The body as a ClassificationEdit, or the reason it is not one. */
 export function parseEdit(body: unknown): ClassificationEdit | string {
   if (typeof body !== "object" || body === null) return "body must be a JSON object";
   const { instructions, criteria, code } = body as Record<string, unknown>;
