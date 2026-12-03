@@ -14,9 +14,9 @@ import { compileRule } from "../config/load.ts";
 import { recentRuns, serveApiRequest } from "../ui/api.ts";
 import { lint, collectReport } from "./lint.ts";
 import { createClassifier } from "./provider/client.ts";
-import { setupRun, writeRun } from "./provider/debug.ts";
+import { setupRun, writeRun, type Run } from "./provider/debug.ts";
 import { newRunId } from "./provider/run-id.ts";
-import { run } from "./run.ts";
+import { guardInterrupt, run } from "./run.ts";
 import type { ResolvedConfig } from "../config/load.ts";
 import type { ClassifiedAnswer } from "./types.ts";
 
@@ -278,5 +278,37 @@ describe("run", () => {
       now.mockRestore();
       random.mockRestore();
     }
+  });
+});
+
+describe("guardInterrupt", () => {
+  test("an interrupt removes the staging directory and re-raises the same signal", () => {
+    const record: Run = {
+      id: "run-1",
+      staged: join(mkdtempSync(join(tmpdir(), "jint-guard-")), "run-1.partial"),
+      final: "",
+    } as Run;
+    mkdirSync(record.staged, { recursive: true });
+    writeFileSync(join(record.staged, "report.json"), "{}");
+    const heard: string[] = [];
+    const raised: string[] = [];
+    const listeners = new Map<string, () => void>();
+    const host = {
+      pid: 42,
+      once: (event: string, listener: () => void) => listeners.set(event, listener),
+      off: (event: string) => listeners.delete(event),
+      kill: (pid: number, signal: string) => {
+        raised.push(`${pid}:${signal}`);
+        return true;
+      },
+    };
+    const forget = guardInterrupt(record, host);
+    expect([...listeners.keys()].sort()).toEqual(["SIGINT", "SIGTERM"]);
+    listeners.get("SIGINT")!();
+    heard.length = 0;
+    expect(existsSync(record.staged)).toBe(false);
+    expect(raised).toEqual(["42:SIGINT"]);
+    forget();
+    expect(listeners.size).toBe(0);
   });
 });

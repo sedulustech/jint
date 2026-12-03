@@ -68,6 +68,39 @@ async function attachRunPointer(
   if (priorInput?.input !== undefined) report.run.input = priorInput.input;
 }
 
+const INTERRUPTS = ["SIGINT", "SIGTERM"] as const;
+
+/** What the guard needs from the process: listen, leave, and re-raise. */
+export interface SignalHost {
+  readonly pid: number;
+  once(event: string, listener: () => void): unknown;
+  off(event: string, listener: () => void): unknown;
+  kill(pid: number, signal: string): boolean;
+}
+
+/**
+ * Remove the in-flight run's staging directory when the process is interrupted, then let the
+ * default action end it. Returns the function that forgets the listeners.
+ */
+export function guardInterrupt(run: Run, host: SignalHost = process): () => void {
+  const listeners = INTERRUPTS.map((signal) => {
+    const onSignal = () => {
+      forget();
+      try {
+        rmSync(run.staged, { recursive: true, force: true });
+      } finally {
+        host.kill(host.pid, signal);
+      }
+    };
+    host.once(signal, onSignal);
+    return [signal, onSignal] as const;
+  });
+  function forget(): void {
+    for (const [signal, onSignal] of listeners) host.off(signal, onSignal);
+  }
+  return forget;
+}
+
 /**
  * Lint, record and finish one run. Returns the transaction's handle (its id, paths and sink) and
  * the report whose exact bytes report.json holds.
@@ -75,6 +108,7 @@ async function attachRunPointer(
 export async function run(options: RunOptions): Promise<{ run: Run; report: LintReport }> {
   const { configPath = null, cwd = process.cwd(), argv = process.argv, ...lintOptions } = options;
   const record = setupRun({ configPath, cwd, argv });
+  const forgetInterrupts = guardInterrupt(record);
   let report: LintReport;
   try {
     report = await collectReport(lint({ ...lintOptions, sink: record.sink }));
@@ -85,6 +119,8 @@ export async function run(options: RunOptions): Promise<{ run: Run; report: Lint
     // No record exists yet: the staging directory holds a half-run, and nothing else refers to it.
     rmSync(record.staged, { recursive: true, force: true });
     throw thrown;
+  } finally {
+    forgetInterrupts();
   }
   // Past this point the record IS the run: a failed rename throws, and the staged directory stays.
   finishRun(record);
