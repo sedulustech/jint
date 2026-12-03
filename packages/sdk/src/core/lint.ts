@@ -31,8 +31,8 @@ import {
   type InputStats,
   type InputSummary,
 } from "./input/stats.ts";
+import { selectedOf, type SelectedElement } from "./output/echo.ts";
 import { createClassifier } from "./provider/client.ts";
-import { recordSummary, runStats } from "./provider/debug.ts";
 import { assertEndpointKey, resolveEndpoint } from "./provider/endpoint.ts";
 import {
   checkRunKnobs,
@@ -77,10 +77,9 @@ import {
   type Rule,
   type Unit,
 } from "./types.ts";
-import { findUi } from "./ui-registry.ts";
 import { POOL_FAILED_NOTE, walkAll } from "./walk-pool.ts";
 import type { ResolvedConfig } from "../config/load.ts";
-import type { SelectedElement } from "./output/echo.ts";
+import type { RunSink } from "./provider/debug.ts";
 import type { RuleDigest } from "@jint/contract";
 
 /** Max files with an in-flight classifier pipeline at once (fan-out bound, design §7.4). */
@@ -116,6 +115,12 @@ export interface LintOptions {
    * true). Only reaches the default classifier.
    */
   cache?: boolean;
+  /**
+   * The run record the default classifier's exchanges go into (see setupRun). Absent or null: no
+   * run directory is written. Only reaches the default classifier (an explicit classifier carries
+   * its own recording).
+   */
+  sink?: RunSink | null;
   /**
    * One in-memory str unit (the CLI's piped-stdin form): judged whole under `path` (default
    * "str:stdin"); bypasses input resolution entirely. Its own inventory — every rule judges the
@@ -310,6 +315,7 @@ function pacedClassifier(
       log: options.log,
       cache: options.cache,
       timeout: knobs.timeout,
+      sink: options.sink,
     });
   // An injected classifier is not the endpoint's: no token budget applies to it.
   const budget = injected === undefined ? TOKENS_PER_MINUTE : undefined;
@@ -473,6 +479,9 @@ async function* walkUnits(
       failed: null,
       failedCause: undefined,
     });
+    // The selection this walk made IS the run's selection: the same scoped rules that judge the
+    // elements state which ones they are. A second walk would be a second authority.
+    yield { type: "selection", selected: selectedOf(options.element.path, selected) };
   }
   let customResolved: ResolvedCustomTargets | undefined;
   if (customRules.length > 0) {
@@ -1175,8 +1184,9 @@ export function validateRuleSelection(
 
 /**
  * The run pointer: the run-store dir this run's captures landed in, and its id (the dir name).
- * id/dir are present exactly when a classifier call started a run; run.input (the input accounting)
- * rides whenever a walk happened - a capture-less run reports input alone.
+ * run() sets id/dir for every run it owns; collectReport alone sets no run, since a bare event
+ * stream holds no transaction. run.input (the input accounting) rides whenever a walk happened - a
+ * capture-less run reports input alone.
  */
 export interface RunPointer {
   id?: string;
@@ -1203,15 +1213,16 @@ export interface LintReport {
   /** The self-description of every rule that ran (defaults + config-authored). */
   rules: RuleDigest[];
   /**
-   * The run pointer (recording is always on; absent only when no classifier call started a run — a
-   * report without captures). Consumers join findings to judged text via run.dir's captures
-   * (finding.input == capture state.id); identity itself comes from the URL/dir, never this field.
+   * The run pointer: the identity of the record run() owns, and the input accounting it carries.
+   * Absent when the event stream was collected outside a run transaction (collectReport alone).
+   * Consumers join findings to judged text via run.dir's captures (finding.input == capture
+   * state.id); identity itself comes from the URL/dir, never this field.
    */
   run?: RunPointer;
   /**
    * The element-scoped selection's resolved units (path@L runs): WHICH element each selector
-   * captured, as the report carries it. Absent on unscoped runs - a walk judges many units, none
-   * "selected".
+   * captured, as the run's own walk resolved it under the run's scoped rules. Absent on unscoped
+   * runs - a walk judges many units, none "selected".
    */
   selected?: SelectedElement[];
 }
@@ -1234,6 +1245,7 @@ async function gatherEvents(
     else if (event.type === "note") report.notes.push(event.note);
     else if (event.type === "rules") report.rules = event.rules;
     else if (event.type === "input") inputSummary = event.summary;
+    else if (event.type === "selection") report.selected = event.selected;
   }
   return { report, inputSummary };
 }
@@ -1271,29 +1283,17 @@ function sortReport(report: LintReport): void {
   report.notes.sort((a, b) => a.localeCompare(b));
 }
 
-async function attachRun(report: LintReport, inputSummary: InputSummary | null): Promise<void> {
-  const summary = recordSummary();
-  if (summary !== null) {
-    const stats = runStats();
-    const ui = await findUi(summary.dir.slice(0, summary.dir.lastIndexOf("/")));
-    report.run = {
-      id: summary.dir.split("/").pop()!,
-      dir: summary.dir,
-      model: stats.model,
-      durationMs: stats.durationMs,
-      usage: stats.usage,
-      url: ui === null ? undefined : new URL(`runs/${summary.dir.split("/").pop()}`, ui).href,
-    };
-  }
-  if (inputSummary !== null) {
-    report.run =
-      summary !== null ? { ...report.run!, input: inputSummary } : { input: inputSummary };
-  }
+/**
+ * The report's input accounting, and nothing more: identity and usage belong to the run transaction
+ * that owns the record (run() attaches them). A bare event stream knows neither.
+ */
+function attachInput(report: LintReport, inputSummary: InputSummary | null): void {
+  if (inputSummary !== null) report.run = { input: inputSummary };
 }
 
 export async function collectReport(events: AsyncIterable<LintEvent>): Promise<LintReport> {
   const { report, inputSummary } = await gatherEvents(events);
   sortReport(report);
-  await attachRun(report, inputSummary);
+  attachInput(report, inputSummary);
   return report;
 }

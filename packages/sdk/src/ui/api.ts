@@ -15,7 +15,7 @@ import {
   type HandlerLevel,
   type Severity,
 } from "@jint/contract";
-import { runsBase } from "../core/provider/debug.ts";
+import { runsBase, RUN_PARTIAL_SUFFIX } from "../core/provider/debug.ts";
 import { runCost } from "../core/provider/prices.ts";
 import { runIdStartMs } from "../core/provider/run-id.ts";
 import { findUi } from "../core/ui-registry.ts";
@@ -572,6 +572,8 @@ export async function collectRunDirsWithRequests(
   const runDirs: { id: string; dir: string }[] = [];
   await Promise.all(
     dirEntries.map(async (entryName) => {
+      // a staged run is not a run: it is never listed, however far its writes got
+      if (entryName.endsWith(RUN_PARTIAL_SUFFIX)) return;
       const dir = join(runsRoot, entryName);
       if ((await filesInRunDir(dir)).some(isRequestFile)) runDirs.push({ id: entryName, dir });
     }),
@@ -666,14 +668,20 @@ export interface RecentRun extends RunSummary {
 }
 
 /**
- * The store's newest `last` runs, newest first; each carries its view's url when a UI serves the
- * store.
+ * The store's newest `last` completed runs, newest first: a directory is a run only once it holds
+ * report.json. A staged `<id>.partial` never does (and is never listed), so a crashed run cannot
+ * present as an empty page. Each carries its view's url when a UI serves the store.
  */
 export async function recentRuns(last: number, options: ApiOptions = {}): Promise<RecentRun[]> {
   const root = requestsRoot(options);
   const { runs } = await listRuns(root);
+  const complete = await Promise.all(
+    runs.map(async (run) =>
+      (await filesInRunDir(join(root, run.id))).includes(REPORT_FILE) ? run : null,
+    ),
+  );
   const ui = await findUi(root);
-  const newest = runs.slice(0, last);
+  const newest = complete.filter((run): run is RunSummary => run !== null).slice(0, last);
   if (ui === null) return newest;
   return newest.map((run) => ({ ...run, url: new URL(`runs/${run.id}`, ui).href }));
 }

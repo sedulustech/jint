@@ -13,16 +13,10 @@
 
 import { ClassifyError, type Classifier } from "../types.ts";
 import { cacheDir, fileStore } from "./answer-cache.ts";
-import { inCall, inQuestions, recordCacheHit, recordRequests } from "./debug.ts";
-import { decisionsAdapter, MODEL } from "./decisions.ts";
-import {
-  resolveEndpoint,
-  urlHost,
-  urlIdentity,
-  type Endpoint,
-  type EndpointChoice,
-} from "./endpoint.ts";
-import { GEMINI_MODEL, geminiAdapter } from "./gemini.ts";
+import { inCall, inQuestions, recordCacheHit, recordingFetch, type RunSink } from "./debug.ts";
+import { decisionsAdapter } from "./decisions.ts";
+import { resolveEndpoint, urlIdentity, type Endpoint, type EndpointChoice } from "./endpoint.ts";
+import { geminiAdapter } from "./gemini.ts";
 import { normalize, normalizeQuestion } from "./protocol.ts";
 import { systemOneAdapter } from "./systemone.ts";
 import { limitsFor } from "./transport.ts";
@@ -42,11 +36,11 @@ export interface ClassifierConfig extends EndpointChoice {
    */
   cache?: boolean;
   /**
-   * Whether this classifier starts a recorded run in the run store (default true). A caller that
-   * records its own exchanges - the run UI's classifications, filed under the run they edit - turns
-   * it off, and the call leaves no run directory of its own.
+   * The run record this classifier's exchanges go into (see setupRun). Absent or null: the call
+   * leaves no run directory of its own - the run UI's classifications, filed under the run they
+   * edit, ask without a sink.
    */
-  record?: boolean;
+  sink?: RunSink | null;
   /**
    * The seconds one classifier call may take in all, the run's `timeout` setting. An attempt gets a
    * third of it. Absent keeps the default attempt limit.
@@ -73,16 +67,8 @@ function makeClassifier(
   if (endpoint.apiKey === undefined && endpoint.keyless !== true) throw missingKey(input, endpoint);
   const systemOne = endpoint.protocol === "systemone";
   const limits = limitsFor(config?.timeout);
-  const recording = config?.record !== false;
   const send = config?.fetch ?? ((input: string, init?: RequestInit) => fetch(input, init));
-  const recorded = recording
-    ? recordRequests(config, {
-        model:
-          endpoint.model ??
-          (systemOne ? "server default" : endpoint.protocol === "gemini" ? GEMINI_MODEL : MODEL),
-        host: urlHost(endpoint.url),
-      }).fetch!
-    : send;
+  const recorded = recordingFetch(config?.sink, send);
   const cache =
     config?.cache === false
       ? undefined
@@ -91,7 +77,7 @@ function makeClassifier(
           endpoint: urlIdentity(endpoint.url),
           scope: inQuestions,
           hit: (names: string[], exchange: { request: unknown; response: unknown }) => {
-            if (recording) recordCacheHit(endpoint.url, names, exchange);
+            recordCacheHit(config?.sink, endpoint.url, names, exchange);
           },
         };
   const adapter = systemOne

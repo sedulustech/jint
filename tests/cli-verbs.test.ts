@@ -144,6 +144,7 @@ describe("cli verbs e2e — serve: the store's UI, held", () => {
   const seeded = join(store, SEED_RUN_ID);
   mkdirSync(seeded, { recursive: true });
   writeFileSync(join(seeded, "1700000000001-files.json"), "{}");
+  writeFileSync(join(seeded, "report.json"), "{}");
   const dist = scratchDir("jint-serve-dist");
   writeFileSync(join(dist, "index.html"), "<html><body>jint ui</body></html>");
   const SERVE_ENV = { JINT_RUNS_DIR: store, JINT_UI_DIST: dist };
@@ -163,6 +164,7 @@ describe("cli verbs e2e — serve: the store's UI, held", () => {
   test("show lists the newest runs first, as many as --last asks", async () => {
     mkdirSync(join(store, LATER_RUN_ID), { recursive: true });
     writeFileSync(join(store, LATER_RUN_ID, "1700000000002-files.json"), "{}");
+    writeFileSync(join(store, LATER_RUN_ID, "report.json"), "{}");
     const r = await runCli(["ui", "show", "--last", "1"], { env: SERVE_ENV, timeout: 60_000 });
     expect(r.code).toBe(0);
     expect(r.stdout.trim().split("\n")).toHaveLength(1);

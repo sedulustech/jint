@@ -143,7 +143,6 @@ export async function classifyEdited(
   const classifier =
     options.classifier ??
     createClassifier({
-      record: false,
       fetch: async (input, init) => {
         const response = await fetch(input, init);
         sent = {

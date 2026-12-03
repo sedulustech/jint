@@ -50,7 +50,8 @@ export type SetupErrorCode =
   | "LIST_EMPTY"
   | "MISSING_GRAMMAR"
   | "RULE_INVALID"
-  | "ELEMENT_NOT_FOUND";
+  | "ELEMENT_NOT_FOUND"
+  | "RUN_NOT_FINISHED";
 
 /**
  * Structured data a SetupError may carry: WHAT was wrong, as data — never the prose a terminal
@@ -399,4 +400,10 @@ export type LintEvent =
   /** The run's rule self-descriptions: one digest per rule that ran, emitted once at run start. */
   | { type: "rules"; rules: import("@jint/contract").RuleDigest[] }
   /** The input accounting, emitted once after the walk resolves (run.input; the stderr line). */
-  | { type: "input"; summary: import("./input/stats.ts").InputSummary };
+  | { type: "input"; summary: import("./input/stats.ts").InputSummary }
+  /**
+   * The element-scoped selection the walk resolved, emitted once for a scoped run: the elements the
+   * selectors picked, under the run's own scoped rules. The walk that judges them states them, so
+   * no second reader decides which rules ran.
+   */
+  | { type: "selection"; selected: import("./output/echo.ts").SelectedElement[] };

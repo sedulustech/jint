@@ -22,15 +22,24 @@ export {
   type LintReport,
   type RunPointer,
 } from "./core/lint.ts";
+export { run, type RunOptions } from "./core/run.ts";
 export { knownLanguages } from "./core/grammars/walk.ts";
 export { VERSION } from "./core/version.ts";
 export { abandonedWalkWorkers } from "./core/walk-pool.ts";
 export { ENV_VARS, type EnvVar } from "./core/env.ts";
 export {
-  recordSummary,
-  recordRunManifest,
-  recordRunReport,
+  setupRun,
+  writeRun,
+  finishRun,
+  runRecord,
+  runStats,
+  RUN_PARTIAL_SUFFIX,
+  type Run,
+  type RunSink,
+  type RunStats,
+  type RequestRecord,
   type RequestRecordSummary,
+  type ManifestInput,
 } from "./core/provider/debug.ts";
 export { checkRunKnobs } from "./core/provider/pacer.ts";
 export { runsBase } from "./core/provider/debug.ts";
@@ -55,7 +64,7 @@ export {
 } from "./ui/serve.ts";
 export { renderJson } from "./core/output/json.ts";
 export { renderLines } from "./core/output/lines.ts";
-export { selectionEcho, selectedElements } from "./core/output/echo.ts";
+export { selectionEcho, selectedElements, selectedOf } from "./core/output/echo.ts";
 export type { EchoSelection, SelectedElement } from "./core/output/echo.ts";
 export { REPORT_SCHEMA, LINE_SCHEMA } from "./core/output/report-schema.ts";
 export { describeRule, describeRules } from "./core/output/rules.ts";

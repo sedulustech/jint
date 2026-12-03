@@ -101,7 +101,6 @@ describe("createClassifier", () => {
     };
     const ask = createClassifier({
       cache: false,
-      record: false,
       fetch: probe,
       url: "http://127.0.0.1:1/v1/decisions",
       apiKey: "k",

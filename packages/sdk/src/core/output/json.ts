@@ -20,8 +20,8 @@ export function renderJson(report: LintReport): string {
         // code, so a script reads one answer from either.
         status: verdict.status,
         inputs: verdict.inputs,
-        // The run pointer: the same recordSummary the stderr notice names. Absent only when no
-        // classifier call started a run (a report without captures). Direct optional properties:
+        // The run pointer: the identity of the record run() owns. Absent only when the report was
+        // collected outside a run transaction (a bare event stream). Direct optional properties:
         // this object feeds JSON.stringify only, which drops undefined - absent and
         // present-undefined serialize to the same bytes.
         run: report.run,

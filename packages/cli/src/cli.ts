@@ -24,9 +24,9 @@ import {
   noRulesAdvice,
   captureStreamFor,
   checkRunKnobs,
-  collectReport,
   recentRuns,
   runsBase,
+  RUN_PARTIAL_SUFFIX,
   selectRules,
   validateRuleSelection,
   assertEndpointKey,
@@ -34,18 +34,15 @@ import {
   listDocs,
   readDoc,
   knownLanguages,
-  lint,
   loadConfig,
   renderJson,
   renderInputSummary,
   walkScopes,
   renderLines,
-  recordSummary,
-  recordRunManifest,
-  recordRunReport,
+  run as runTransaction,
+  runRecord,
   findConfigFile,
   selectionEcho,
-  selectedElements,
   startUi,
   type CapturedElement,
   type ClassificationEdit,
@@ -53,6 +50,7 @@ import {
   type InputKind,
   type LintReport,
   type ResolvedConfig,
+  type Run,
   type SelectedElement,
   parseEdit,
   reclassify,
@@ -571,16 +569,15 @@ function ruleOriginLabel(args: CliArgs, config: ResolvedConfig): string | undefi
 
 /**
  * The end-of-run stderr notice for run recording: where the requests went and how many — the
- * UNPREFIXED emitter message (the prefix is emit's). Empty when nothing was recorded. Recording is
- * always on — JINT_RUNS_DIR only moves where run dirs land; the notice always reports, even zero
- * requests (the run may have failed before any classifier call).
+ * UNPREFIXED emitter message (the prefix is emit's). Recording is always on for a run() —
+ * JINT_RUNS_DIR only moves where run dirs land; the notice always reports, even zero requests (the
+ * run may have failed before any classifier call).
  */
-export function recordNotice(): string {
-  const record = recordSummary();
-  if (record === null) return "";
-  const override = record.override ? " (override: JINT_RUNS_DIR)" : "";
-  const cached = record.cached > 0 ? `, ${record.cached} answers from the cache` : "";
-  return `requests -> ${record.dir} (${record.count} calls${cached})${override}`;
+export function recordNotice(record: Run): string {
+  const summary = runRecord(record);
+  const override = summary.override ? " (override: JINT_RUNS_DIR)" : "";
+  const cached = summary.cached > 0 ? `, ${summary.cached} answers from the cache` : "";
+  return `requests -> ${summary.dir} (${summary.count} calls${cached})${override}`;
 }
 /**
  * Input resolution precedence: command noun > stdin > config.input > error. A positional path's
@@ -956,37 +953,16 @@ function printRunHeader(run: RunContext): void {
   );
 }
 
-/** The run's record on disk: its report and the manifest that says how it was invoked. */
-function recordRun(run: RunContext, reportJson: string): void {
-  recordRunReport(reportJson);
-  recordRunManifest({
-    configPath: run.configPath,
-    cwd: process.cwd(),
-    argv: process.argv,
-    handles: Object.fromEntries(
-      run.resolvedConfig.rules.flatMap((r) =>
-        r.handleData ? [[r.name, r.handleData] as const] : [],
-      ),
-    ),
-  });
-}
-
-/** Persist the report and write it: stdout in the format the flags pick, the run record always. */
-function emitReport(
-  run: RunContext,
-  lintReport: Awaited<ReturnType<typeof collectReport>>,
-  selected: readonly SelectedElement[],
-): void {
+/** Write the report: stdout in the format the flags pick. The run record is already finished. */
+function emitReport(run: RunContext, lintReport: LintReport): void {
   const { cliArgs } = run;
   // One canonical artifact: renderJson's bytes ARE report.json AND the --json stdout. The
   // default stdout is the raw-line projection of the same report (findings only); totals and
   // run errors stay on stderr. Persistence is NEVER gated on --json — the flag is a stdout
   // format choice (output-architecture design).
-  if (selected.length > 0) lintReport.selected = [...selected];
   const reportJson = renderJson(lintReport);
   const rendered =
     cliArgs.json === true ? { stdout: reportJson, stderr: "" } : renderLines(lintReport);
-  recordRun(run, reportJson);
   process.stdout.write(rendered.stdout);
   if (rendered.stderr !== "") emitLines(rendered.stderr);
   // --json keeps the report on stdout, but a run-level error (no input of its own, e.g.
@@ -996,21 +972,6 @@ function emitReport(
       if (e.input === "") emit({ message: `error ${e.code}: ${e.message}` });
     }
   }
-}
-
-/**
- * The element-scoped echo: WHICH element each selector captured, printed BEFORE any classification
- * - a line that drifted after edits selects a different unit silently, and nothing in a bare score
- * contradicts the wrong assumption. The SDK resolves the fact (selectedElements) under the run's
- * effective rules; the CLI owns the rendering. --json keeps stdout a single document: the same fact
- * rides the report as `selected`.
- */
-async function echoSelection(run: RunContext): Promise<SelectedElement[]> {
-  const { elementScope } = run.input;
-  if (elementScope === undefined) return [];
-  const selected = await selectedElements({ ...elementScope, rules: run.effective });
-  if (run.cliArgs.json !== true) printSelection(selected);
-  return selected;
 }
 
 /**
@@ -1028,37 +989,39 @@ async function echoContent(run: RunContext, findings: readonly Finding[]): Promi
 async function runLint(run: RunContext): Promise<number> {
   const { cliArgs, resolvedConfig, input } = run;
   const { elementScope, pathsContent } = input;
-  const selected = await echoSelection(run);
-  const lintReport = await collectReport(
-    lint({
-      config: resolvedConfig,
-      ...lintInputOptionsFor(run),
-      exclude: cliArgs.exclude,
-      cache: cliArgs["no-cache"] === true ? false : undefined,
-      unscoped: cliArgs.unscoped === true ? true : undefined,
-      disable: cliArgs.disable,
-      only: cliArgs.rule,
-      log: providerLog,
-      concurrency: run.concurrency,
-      timeout: run.timeout,
-      walkWorkers: run.walkWorkers,
-      paths: pathsContent !== undefined ? { content: pathsContent } : undefined,
-      element:
-        elementScope !== undefined
-          ? {
-              path: elementScope.path,
-              anchor: elementScope.anchor,
-              ranges: elementScope.ranges,
-            }
-          : undefined,
-    }),
-  );
-  emitReport(run, lintReport, selected);
-  await echoContent(run, lintReport.findings);
-  const exit = computeExit(lintReport);
-  const notice = recordNotice();
+  const { run: record, report } = await runTransaction({
+    config: resolvedConfig,
+    configPath: run.configPath,
+    ...lintInputOptionsFor(run),
+    exclude: cliArgs.exclude,
+    cache: cliArgs["no-cache"] === true ? false : undefined,
+    unscoped: cliArgs.unscoped === true ? true : undefined,
+    disable: cliArgs.disable,
+    only: cliArgs.rule,
+    log: providerLog,
+    concurrency: run.concurrency,
+    timeout: run.timeout,
+    walkWorkers: run.walkWorkers,
+    paths: pathsContent !== undefined ? { content: pathsContent } : undefined,
+    element:
+      elementScope !== undefined
+        ? {
+            path: elementScope.path,
+            anchor: elementScope.anchor,
+            ranges: elementScope.ranges,
+          }
+        : undefined,
+  });
+  // The selection echo: WHICH element each selector captured, before the findings read against
+  // it. The report carries the same fact as `selected`.
+  const selected: readonly SelectedElement[] = report.selected ?? [];
+  if (cliArgs.json !== true) printSelection(selected);
+  emitReport(run, report);
+  await echoContent(run, report.findings);
+  const exit = computeExit(report);
+  const notice = recordNotice(record);
   if (notice !== "") emit({ message: notice });
-  if (lintReport.run?.url !== undefined) emit({ message: `ui -> ${lintReport.run.url}` });
+  if (report.run?.url !== undefined) emit({ message: `ui -> ${report.run.url}` });
   return exit;
 }
 
@@ -1247,9 +1210,12 @@ const viewerUiFailure = (thrown: unknown): number => {
 
 function storeHasRuns(): boolean {
   try {
-    return readdirSync(runsBase(), { withFileTypes: true }).some((entry) => entry.isDirectory());
+    return readdirSync(runsBase(), { withFileTypes: true }).some(
+      (entry) => entry.isDirectory() && !entry.name.endsWith(RUN_PARTIAL_SUFFIX),
+    );
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT") {
       process.emitWarning(new Error("jint: could not read the run store", { cause: error }));
     }
     return false;

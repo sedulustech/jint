@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { ClassifyError, type Ask, type UnitState } from "../types.ts";
 import { hashOf, type AnswerStore } from "./answer-cache.ts";
 import { createClassifier } from "./client.ts";
+import { setupRun } from "./debug.ts";
 import { decisionsAdapter, decisionsParams, MODEL, cacheKey } from "./decisions.ts";
 import { urlIdentity, type Endpoint } from "./endpoint.ts";
 import type { Fetch } from "./protocol.ts";
@@ -323,17 +324,19 @@ const unit: UnitState = {
 const noul = { is_readable: { type: "noul", instructions: "Is it?" } } as const;
 
 describe("through createClassifier", () => {
-  /** Runs `body` with a scratch run dir and returns the text of every recorded file. */
-  async function recorded(body: () => Promise<void>): Promise<{ name: string; text: string }[]> {
+  /** Runs `body` with a started run and returns the text of every exchange it recorded. */
+  async function recorded(
+    body: (sink: ReturnType<typeof setupRun>["sink"]) => Promise<void>,
+  ): Promise<{ name: string; text: string }[]> {
     const dir = mkdtempSync(`${tmpdir()}/jint-decisions-`);
     const prior = process.env.JINT_RUNS_DIR;
     process.env.JINT_RUNS_DIR = dir;
     try {
-      await body();
-      const run = `${dir}/${readdirSync(dir)[0]}`;
-      return readdirSync(run).map((name) => ({
+      const run = setupRun({ configPath: null, cwd: ".", argv: [] });
+      await body(run.sink);
+      return readdirSync(run.staged).map((name) => ({
         name,
-        text: readFileSync(`${run}/${name}`, "utf8"),
+        text: readFileSync(`${run.staged}/${name}`, "utf8"),
       }));
     } finally {
       if (prior === undefined) delete process.env.JINT_RUNS_DIR;
@@ -401,10 +404,11 @@ describe("through createClassifier", () => {
       answers: [{ type: "predicate", name: "q0", probability: 0.2 }],
       usage: { input_tokens: 4, output_tokens: 0, input_tokens_details: { cached_tokens: 1 } },
     };
-    const files = await recorded(async () => {
+    const files = await recorded(async (sink) => {
       await createClassifier({
         cache: false,
         apiKey: "k",
+        sink,
         fetch: async (_url, init) => {
           sent.push({
             body: String(init?.body),
@@ -448,7 +452,7 @@ describe("through createClassifier", () => {
     expect(JSON.stringify(sent[0])).not.toContain("L1-L2");
     expect(Object.keys(sent[0]!.headers).some((h) => /jint/i.test(h))).toBe(false);
     const manifest = files.find((f) => f.name === "manifest.json");
-    expect(manifest).toBeUndefined(); // written by the CLI, not the classifier
+    expect(manifest).toBeUndefined(); // written by run(), not the classifier
   });
 });
 

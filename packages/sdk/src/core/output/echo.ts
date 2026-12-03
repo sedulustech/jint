@@ -1,7 +1,8 @@
 /** The content echo for element-scoped queries - stderr only; stdout stays finding data. */
+
+import { nameOrKey, type InventoryElement } from "../grammars/walk.ts";
 import { fileUnit } from "../input/file.ts";
 import { spanLabel, selectElement, selectElements } from "../rules/classify.ts";
-import type { InventoryElement } from "../grammars/walk.ts";
 import type { Finding, Rule, Span, Unit } from "../types.ts";
 
 const NL = String.fromCharCode(10);
@@ -97,26 +98,33 @@ function pickElements(
 }
 
 /**
- * The selection as the report carries it: one walk of the file, every element the selector picks,
- * in selector order. The run's consumer prints WHICH element was captured before trusting any score
- * against it - the SDK exposes the fact, the client owns the rendering.
+ * The inventory elements a selector picked, shaped as the report carries them: the walked element's
+ * own facts, no second walk and no second rule selection.
  */
-export async function selectedElements(selection: EchoSelection): Promise<SelectedElement[]> {
-  const unit: Unit = await fileUnit(selection.path);
-  const { nameOrKey } = await import("../grammars/walk.ts");
-  const { walkUnit } = await import("../rules/classify.ts");
-  const inventory: InventoryElement[] = (await walkUnit(unit)).inventory;
-  if (inventory.length === 0) return [];
-  const picked: InventoryElement[] = pickElements(selection, inventory).flatMap((i) => i.elements);
-  return picked.map((e) => ({
+export function selectedOf(path: string, elements: readonly InventoryElement[]): SelectedElement[] {
+  return elements.map((e) => ({
     id: spanLabel(e.span),
-    path: selection.path,
+    path,
     kind: e.capture,
     name: nameOrKey(e),
     spanStart: e.span.start.line,
     spanEnd: e.span.end.line,
     content: e.content,
   }));
+}
+
+/**
+ * The selection as the report carries it: one walk of the file, every element the selector picks,
+ * in selector order. The run's consumer prints WHICH element was captured before trusting any score
+ * against it - the SDK exposes the fact, the client owns the rendering.
+ */
+export async function selectedElements(selection: EchoSelection): Promise<SelectedElement[]> {
+  const unit: Unit = await fileUnit(selection.path);
+  const { walkUnit } = await import("../rules/classify.ts");
+  const inventory: InventoryElement[] = (await walkUnit(unit)).inventory;
+  if (inventory.length === 0) return [];
+  const picked: InventoryElement[] = pickElements(selection, inventory).flatMap((i) => i.elements);
+  return selectedOf(selection.path, picked);
 }
 
 /**
