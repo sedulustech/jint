@@ -21,6 +21,7 @@
  * vocabulary fails the run at setup, never parses into silence.
  */
 
+import { type Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -462,7 +463,7 @@ export async function loadCustomGrammars(
   dir: string = grammarsDir(),
   onNote?: (note: string) => void,
 ): Promise<GrammarRegistry> {
-  let entries: import("node:fs").Dirent[];
+  let entries: Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
   } catch (err) {

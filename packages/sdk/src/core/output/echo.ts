@@ -2,7 +2,7 @@
 
 import { nameOrKey, type InventoryElement } from "../grammars/walk.ts";
 import { fileUnit } from "../input/file.ts";
-import { spanLabel, selectElement, selectElements } from "../rules/classify.ts";
+import { spanLabel, selectElement, selectElements, walkUnit } from "../rules/classify.ts";
 import type { Finding, Rule, Span, Unit } from "../types.ts";
 
 const NL = String.fromCharCode(10);
@@ -120,7 +120,6 @@ export function selectedOf(path: string, elements: readonly InventoryElement[]):
  */
 export async function selectedElements(selection: EchoSelection): Promise<SelectedElement[]> {
   const unit: Unit = await fileUnit(selection.path);
-  const { walkUnit } = await import("../rules/classify.ts");
   const inventory: InventoryElement[] = (await walkUnit(unit)).inventory;
   if (inventory.length === 0) return [];
   const picked: InventoryElement[] = pickElements(selection, inventory).flatMap((i) => i.elements);
@@ -136,7 +135,6 @@ export async function selectionEcho(
   findings: readonly Finding[],
 ): Promise<EchoRender> {
   const unit: Unit = await fileUnit(selection.path);
-  const { walkUnit } = await import("../rules/classify.ts");
   const inventory: InventoryElement[] = (await walkUnit(unit)).inventory;
   if (inventory.length === 0) return { headers: [], body: "" };
   const items = pickElements(selection, inventory).map((item) => ({

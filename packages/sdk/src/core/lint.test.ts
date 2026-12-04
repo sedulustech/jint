@@ -10,6 +10,7 @@ import { emittedCaptures } from "./grammars/query.ts";
 import { assertCaptureAddress, scmCode } from "./grammars/query.ts";
 import { lint, collectReport } from "./lint.ts";
 import { renderJson } from "./output/json.ts";
+import { classifyFile } from "./rules/classify.ts";
 import {
   ClassifyError,
   SetupError,
@@ -488,7 +489,6 @@ describe("lint — classification shape", () => {
   });
 
   test("empty inventory (no elements) produces no questions and no crash", async () => {
-    const { classifyFile } = await import("./rules/classify.ts");
     const empty = "tests/fixtures/tmp-empty-funnel.ts";
     await Bun.write(empty, String.fromCharCode(10));
     try {

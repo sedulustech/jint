@@ -10,6 +10,8 @@
  * directives and the engine resolves them at walk time.
  */
 
+import type { DocstringOwner, Element } from "@jint/contract";
+
 export const SHARED_ELEMENT_CAPTURES = [
   "function",
   "method",
@@ -82,10 +84,10 @@ export function sharedPolicyDefault(capture: string): SuppressionShape {
 export type ProjectionEntry = (
   element: {
     readonly name?: string;
-    readonly docstringOf?: import("@jint/contract").DocstringOwner;
+    readonly docstringOf?: DocstringOwner;
   },
-  base: Omit<import("@jint/contract").Element, "kind">,
-) => import("@jint/contract").Element;
+  base: Omit<Element, "kind">,
+) => Element;
 
 export const SHARED_PROJECTION: Readonly<Record<string, ProjectionEntry>> = {
   comment: (e, base) => ({ kind: "comment", ...base, docstringOf: e.docstringOf }),

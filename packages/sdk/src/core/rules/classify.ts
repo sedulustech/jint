@@ -23,6 +23,7 @@ import {
   type ElementState,
   type FileState,
   type ClassifiedAnswer,
+  type DocstringOwner,
   type Refusal,
   type Element,
   type Classifier,
@@ -304,7 +305,7 @@ export interface TargetableElement {
    * definition's pair frame (never judged as a separate comments match); a module docstring has no
    * frame, so the element itself addresses comments-target rules.
    */
-  readonly docstringOf?: import("@jint/contract").DocstringOwner;
+  readonly docstringOf?: DocstringOwner;
 }
 
 export function matchesTarget(target: string, element: TargetableElement): boolean {

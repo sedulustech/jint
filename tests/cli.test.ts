@@ -1,5 +1,6 @@
 import { describe, test, jest, expect, afterEach, afterAll } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   runCli,
@@ -529,7 +530,6 @@ describe("cli: mocked provider twins (structural claims, always on)", () => {
   }
   afterAll(() => provider.stop());
   test.concurrent("recording persists report.json: the exact stdout --json bytes, next to the requests", async () => {
-    const { rmSync } = await import("node:fs");
     const dir = ROOT + "/tmp/cli-tap-report";
     rmSync(dir, { recursive: true, force: true }); // no stale run dirs from past invocations
     const r = await runMock(
@@ -550,13 +550,9 @@ describe("cli: mocked provider twins (structural claims, always on)", () => {
     // the stderr notice names THIS run's dir; report.json sits next to the requests
     const runDir = /requests -> (.+) \(\d+ calls\)/.exec(r.stderr)?.[1];
     expect(runDir).toBeTruthy();
-    const report = JSON.parse(
-      await (await import("node:fs/promises")).readFile(`${runDir}/report.json`, "utf8"),
-    );
+    const report = JSON.parse(await readFile(`${runDir}/report.json`, "utf8"));
     // the persisted document is BYTE-IDENTICAL to stdout --json: one serializer, one truth
-    const reportBytes = await (
-      await import("node:fs/promises")
-    ).readFile(`${runDir}/report.json`, "utf8");
+    const reportBytes = await readFile(`${runDir}/report.json`, "utf8");
     expect(reportBytes).toBe(r.stdout);
     expect(report).toEqual(JSON.parse(r.stdout));
     // The run pointer rides the same bytes: run.dir names THIS run's store dir, run.id its id;
@@ -625,9 +621,7 @@ describe("cli: mocked provider twins (structural claims, always on)", () => {
     expect(r.stderr).toMatch(/\(\d+ calls\) \(override: JINT_RUNS_DIR\)/);
     // the canonical artifact lands in the run dir even on raw-line runs
     const reportPath = [...new Bun.Glob("**/report.json").scanSync({ cwd: dir })][0]!;
-    const reportJson = await (
-      await import("node:fs/promises")
-    ).readFile(`${dir}/${reportPath}`, "utf8");
+    const reportJson = await readFile(`${dir}/${reportPath}`, "utf8");
     expect(() => JSON.parse(reportJson)).not.toThrow();
     const captures = [...new Bun.Glob("**/*.json").scanSync({ cwd: dir })];
     // report.json is written for EVERY recording run — persistence is not gated on --json

@@ -39,9 +39,9 @@ import {
 } from "./shared.ts";
 
 export type { SuppressionShape };
-import { Query, type QueryMatch } from "web-tree-sitter";
+import { Query, type Language, type QueryMatch } from "web-tree-sitter";
 import { SetupError, type Span } from "../types.ts";
-import { grammar, knownLanguages, type GrammarRegistry } from "./grammars.ts";
+import { grammar, knownLanguages, type GrammarEntry, type GrammarRegistry } from "./grammars.ts";
 
 export const BASE_MARKER = "; --- the grammar's own queries.scm, extended above ---";
 
@@ -806,19 +806,12 @@ function scmNodeTypes(scm: string): string[] {
 }
 
 /**
- * Compile and fully validate one .scm against its language. Uncached: a custom query may compile
- * several .scm files against one language in a process.
+ * Compile and validate one .scm against its language, uncached.
  *
- * Every node type the .scm names must exist in the grammar it compiles against: an .scm written for
- * another grammar fails naming every unknown type at once, before tree-sitter's compile error
- * (which names one). The loaded language object is the authority, so embedded and custom grammars
- * get the same check.
+ * Every node type the .scm names must exist in the grammar; an .scm for another grammar fails on
+ * every unknown type at once, before tree-sitter's compile error.
  */
-export async function compileQuery(
-  language: string,
-  scm: string,
-  lang: import("web-tree-sitter").Language,
-): Promise<Query> {
+export async function compileQuery(language: string, scm: string, lang: Language): Promise<Query> {
   const unknownNodeTypes = [
     ...new Set(scmNodeTypes(scm).filter((type) => lang.idForNodeType(type, true) === null)),
   ].sort();
@@ -876,11 +869,7 @@ export async function compileQuery(
 
 const compiled = new Map<string, Promise<Query>>();
 
-export function queryFor(
-  entry: import("./grammars.ts").GrammarEntry,
-  scm: string,
-  lang: import("web-tree-sitter").Language,
-): Promise<Query> {
+export function queryFor(entry: GrammarEntry, scm: string, lang: Language): Promise<Query> {
   // keyed by the SERVING WASM and the .scm content: registry values may serve different wasms
   // under one language id (a custom grammar overriding an embedded one), so the language id alone
   // could hand one grammar's compiled query to another's parse - the wasm path is the parse

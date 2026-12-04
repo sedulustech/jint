@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { RULE_TARGETS, type RuleTarget } from "@jint/contract";
 import { validateConfig } from "../../config/load.ts";
+import { classify } from "../classify.ts";
 import {
   ClassifyError,
   type ClassifiedAnswer,
@@ -11,8 +12,12 @@ import {
   type Unit,
   type UnitState,
 } from "../types.ts";
-import { classifiedState, matchesTarget, selectElement, selectElements } from "./classify.ts";
 import {
+  classifyFile,
+  classifiedState,
+  matchesTarget,
+  selectElement,
+  selectElements,
   spanLabel,
   compileRuleQuestions,
   compileElementQuestions,
@@ -285,9 +290,7 @@ describe("compileElementQuestions", () => {
 
 describe("classifyFile — element fan-out", () => {
   test("one element per call; the run-wide concurrency knob binds (matrix state banned)", async () => {
-    // classify() carries the run knobs at the classifier seam: the ceiling must actually bind
-    // when lowered (one knob, one behavior - the old per-file pool is gone).
-    const { classify } = await import("../classify.ts");
+    // The ceiling binds at the classifier seam when lowered.
     const lines = Array.from(
       { length: 12 },
       (_, i) => `export function f${i}(): number { return ${i}; }`,
@@ -319,7 +322,6 @@ describe("classifyFile — element fan-out", () => {
 
 describe("classifyFile - maxInputTokens", () => {
   test("a window smaller than the questions skips every element with a note, and calls nothing", async () => {
-    const { classifyFile } = await import("./classify.ts");
     let calls = 0;
     const classifier: Classifier = async () => {
       calls++;
@@ -346,7 +348,6 @@ describe("classifyFile — role routing", () => {
   const fnRule = scoreFn; // functions-target: judges callables only
 
   test("a binding const gets a definitions-target classification and zero functions-target ones", async () => {
-    const { classifyFile } = await import("./classify.ts");
     const defRule = noulDefs; // definitions-target: judges const names too
     const classifier: Classifier = async (_state, questions) =>
       Object.fromEntries(Object.keys(questions).map((k) => [k, { value: 0.5 }]));
@@ -364,7 +365,6 @@ describe("classifyFile — role routing", () => {
   });
 
   test("an element question the model never answered is an error, not a dropped reading", async () => {
-    const { classifyFile } = await import("./classify.ts");
     const answered: Rule = { ...scoreFn, name: "probe_answered" };
     // the model answers one of the element's two questions and declines the other
     const classifier: Classifier = async () => ({ probe_answered: { value: 1 } });
@@ -385,7 +385,6 @@ describe("classifyFile — role routing", () => {
   });
 
   test("a refusal is a refused classification: no error, siblings kept, malformed still errors", async () => {
-    const { classifyFile } = await import("./classify.ts");
     const kept: Rule = { ...scoreFn, name: "probe_kept" };
     const broken: Rule = { ...scoreFn, name: "probe_broken" };
     const classifier: Classifier = async () =>
@@ -414,7 +413,6 @@ describe("classifyFile — role routing", () => {
   });
 
   test("an arrow-function const still gets the functions-target classification", async () => {
-    const { classifyFile } = await import("./classify.ts");
     const classifier: Classifier = async (_state, questions) =>
       Object.fromEntries(Object.keys(questions).map((k) => [k, { value: 0.5 }]));
     const { events } = await classifyFile(
@@ -455,7 +453,6 @@ describe("classifyFile — imports routing", () => {
     Object.fromEntries(Object.keys(questions).map((k) => [k, { value: 0.5 }]));
 
   test("an imports-target rule classifies the import element when imports exist", async () => {
-    const { classifyFile } = await import("./classify.ts");
     const { events } = await classifyFile(
       { kind: "file", state: { path: "src/app.ts", content: withImports, id: "L1-L4" } },
       [importRule],
@@ -468,7 +465,6 @@ describe("classifyFile — imports routing", () => {
   });
 
   test("the import classification's input and span identify the import", async () => {
-    const { classifyFile } = await import("./classify.ts");
     const { events } = await classifyFile(
       { kind: "file", state: { path: "src/app.ts", content: withImports, id: "L1-L4" } },
       [importRule],
@@ -484,7 +480,6 @@ describe("classifyFile — imports routing", () => {
   });
 
   test("a functions-target rule's count is unchanged over the same fixture", async () => {
-    const { classifyFile } = await import("./classify.ts");
     const { events } = await classifyFile(
       { kind: "file", state: { path: "src/app.ts", content: withImports, id: "L1-L4" } },
       [fnRule],
@@ -496,7 +491,6 @@ describe("classifyFile — imports routing", () => {
   });
 
   test("an imports-target rule over code with no imports classifies nothing, no error", async () => {
-    const { classifyFile } = await import("./classify.ts");
     const { events } = await classifyFile(
       { kind: "file", state: { path: "src/app.ts", content: noImports, id: "L1" } },
       [importRule],
@@ -608,7 +602,6 @@ describe("selectElements - RANGE resolution: fully-enclosed only", () => {
 
 describe("classifyFile — the file-unit token backstop", () => {
   test("a file over the cap skips its file-scope calls with a note; element rules still measure", async () => {
-    const { classifyFile } = await import("./classify.ts");
     // a line of padding that stays over the 120k-char (30k estimated tokens) backstop
     const filler = "const pad = [" + "0,".repeat(60_000) + "];\n";
     const elementRule = noulDefs; // definitions-target: still measures the file's elements
@@ -639,7 +632,6 @@ describe("classifyFile — the file-unit token backstop", () => {
   });
 
   test("a file over the cap with NO file-scope rules measures normally, no note", async () => {
-    const { classifyFile } = await import("./classify.ts");
     const filler = "const pad = [" + "0,".repeat(60_000) + "];\n";
     const calls: Unit[] = [];
     const classifier = classifierWith({ probe_defs: 0.5 }, calls);

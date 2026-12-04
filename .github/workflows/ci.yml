@@ -90,4 +90,4 @@ jobs:
 
       - name: Run Rule Tests
         # the rules live under .oxlint/, which bun's discovery skips: run them by path.
-        run: bun test ./.oxlint/guards
+        run: bun test ./.oxlint

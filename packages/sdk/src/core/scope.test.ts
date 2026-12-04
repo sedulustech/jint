@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { walkDir } from "./input/dir.ts";
 import { checkRuleScope, compileRuleScope, ruleInScope, ruleMeasuresNothing } from "./scope.ts";
 
 describe("checkRuleScope", () => {
@@ -97,8 +99,6 @@ describe("compileRuleScope / ruleInScope — the scoping matrix", () => {
     // Behavioral, not just regex-level: the ground truth is what walkDir's global exclude
     // actually yields. The full file listing of the fixture is what a rule scope sees; whatever
     // the walk prunes, the scope must exclude, for all four pattern shapes.
-    const { mkdirSync, rmSync, writeFileSync } = await import("node:fs");
-    const { walkDir } = await import("./input/dir.ts");
     const dir = "tests/fixtures/scope-parity-fs";
     mkdirSync(`${dir}/tests/nested`, { recursive: true });
     mkdirSync(`${dir}/src/a`, { recursive: true });

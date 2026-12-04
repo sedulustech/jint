@@ -30,6 +30,7 @@ export default defineConfig({
     "guards/one-package-version": "deny",
     "guards/typesafe-types-only": "deny",
     "anti-slop/no-conditional-empty-object-spread": "deny",
+    "anti-slop/no-inline-import": "deny",
     "default-case": "deny",
 
     "typescript/no-floating-promises": "deny",
@@ -37,7 +38,7 @@ export default defineConfig({
     "typescript/no-meaningless-void-operator": "deny",
 
     "typescript/no-misused-promises": "deny",
-    "typescript/consistent-type-imports": "deny",
+    "typescript/consistent-type-imports": ["deny", { disallowTypeAnnotations: true }],
     "typescript/consistent-type-assertions": "deny",
     "typescript/no-inferrable-types": "deny",
     "typescript/prefer-return-this-type": "deny",

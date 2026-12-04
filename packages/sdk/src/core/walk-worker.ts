@@ -31,6 +31,7 @@ self.onmessage = async (event: MessageEvent<WalkRequest>) => {
     registry = request.registry;
     return;
   }
+  // oxlint-disable-next-line anti-slop/no-inline-import -- loads the classifier stack on the first job, so the worker's init stays cheap
   const { walkUnit } = await import("./rules/walk-unit.ts");
   const walked = await walkUnit(request.unit, { ...request.options, registry });
   self.postMessage({ t: "walked", id: request.id, walked });

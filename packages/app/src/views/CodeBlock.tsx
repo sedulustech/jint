@@ -15,6 +15,7 @@ import "highlight.js/styles/atom-one-dark.min.css";
 // markdown rendering (remark, rehype and its own highlight pack) loads only when a markdown
 // element is opened: it is most of the UI bundle, and most runs never show one
 const MarkdownBlock = lazy(() =>
+  // oxlint-disable-next-line anti-slop/no-inline-import -- a lazy chunk: markdown is most of the UI bundle and most runs never open one
   import("./MarkdownBlock").then((m) => ({ default: m.MarkdownBlock })),
 );
 
@@ -73,13 +74,11 @@ export function CodeBlock({ code, path }: { code: string; path: string }) {
   return <HighlightedCode code={code} path={path} />;
 }
 
-/** Highlights JSON text to HTML; an unhighlightable text falls back to escaped plain text. */
+const escapeHtml = (code: string): string => code.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
 export function highlightJson(code: string): string {
-  try {
-    return hljs.highlight(code, { language: "json" }).value;
-  } catch {
-    return code.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  }
+  const json = hljs.getLanguage("json");
+  return json ? hljs.highlight(code, { language: "json" }).value : escapeHtml(code);
 }
 
 function HighlightedCode({ code, path }: { code: string; path: string }) {

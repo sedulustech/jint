@@ -12,9 +12,19 @@
  * One verdict word list for the whole toolchain: defined beside the report schema it annotates,
  * re-exported here — never redefined locally.
  */
-export type { Severity } from "@jint/contract";
-import type { Classification, RuleTarget, Severity } from "@jint/contract";
-export type { RuleTarget };
+import type { InputSummary } from "./input/stats.ts";
+import type { SelectedElement } from "./output/echo.ts";
+import type {
+  ClassifiedAnswer,
+  Classification,
+  HandlerData,
+  Refusal,
+  RuleDigest,
+  RuleTarget,
+  Severity,
+  Span,
+} from "@jint/contract";
+export type { RuleTarget, Severity };
 /**
  * Values stay raw probabilities — whether one fires is the policy's decision, never baked into the
  * value.
@@ -156,12 +166,12 @@ interface RuleBase {
    */
   readonly target: RuleTarget | readonly RuleTarget[];
   /** Reads the full answer, decides whether it matters. */
-  readonly handle: (answer: import("@jint/contract").ClassifiedAnswer) => HandleResult;
+  readonly handle: (answer: ClassifiedAnswer) => HandleResult;
   /**
    * The declarative data the handle was compiled from; absent when the handle is null or the rule
    * is custom-tier (code policy). This is what the run manifest snapshots.
    */
-  readonly handleData?: import("@jint/contract").HandlerData;
+  readonly handleData?: HandlerData;
   /** Per-rule scoping: glob list; absent = the rule applies to all paths. */
   readonly include?: readonly string[];
   /** Per-rule scoping: glob list; ALWAYS wins over include. */
@@ -255,8 +265,8 @@ export interface Finding {
 }
 
 /** Exact location of an element: line+col points and byte offsets into the source. */
-export type Span = import("@jint/contract").Span;
-export type Element = import("@jint/contract").Element;
+export type { Span };
+export type { Element } from "@jint/contract";
 /**
  * An element's capture name: THE OPEN NAMESPACE - a shared capture (the lingua franca) or a
  * grammar-declared autonomous one (its kind in the report). Cannot derive from Element["kind"]
@@ -264,13 +274,15 @@ export type Element = import("@jint/contract").Element;
  * capture (files-target rules judge whole units, never walk elements).
  */
 export type ElementCapture = string;
-export type FileElement = import("@jint/contract").FileElement;
-export type FunctionElement = import("@jint/contract").FunctionElement;
-export type TypeElement = import("@jint/contract").TypeElement;
-export type BindingElement = import("@jint/contract").BindingElement;
-export type ImportElement = import("@jint/contract").ImportElement;
-export type CommentElement = import("@jint/contract").CommentElement;
-export type DocstringOwner = import("@jint/contract").DocstringOwner;
+export type {
+  BindingElement,
+  CommentElement,
+  DocstringOwner,
+  FileElement,
+  FunctionElement,
+  ImportElement,
+  TypeElement,
+} from "@jint/contract";
 
 /** State for file units — exactly the shape the model judges. */
 export interface FileState {
@@ -342,9 +354,7 @@ export type RuleResult = NoulResult | ScoreResult;
 export type Classifier = (
   state: AnyState,
   questions: Record<string, QuestionSchema>,
-) => Promise<
-  Record<string, import("@jint/contract").ClassifiedAnswer | import("@jint/contract").Refusal>
->;
+) => Promise<Record<string, ClassifiedAnswer | Refusal>>;
 
 /** What one question batch asks: the state the model judges (never its id) and the questions. */
 export interface Ask {
@@ -360,10 +370,7 @@ export interface Usage {
 }
 
 export interface Asked {
-  readonly answers: Record<
-    string,
-    import("@jint/contract").ClassifiedAnswer | import("@jint/contract").Refusal
-  >;
+  readonly answers: Record<string, ClassifiedAnswer | Refusal>;
   readonly usage: Usage;
   readonly model: string;
 }
@@ -398,12 +405,12 @@ export type LintEvent =
   /** In-band degradation note (e.g. oversized elements skipped): not silent, not an error. */
   | { type: "note"; note: string }
   /** The run's rule self-descriptions: one digest per rule that ran, emitted once at run start. */
-  | { type: "rules"; rules: import("@jint/contract").RuleDigest[] }
+  | { type: "rules"; rules: RuleDigest[] }
   /** The input accounting, emitted once after the walk resolves (run.input; the stderr line). */
-  | { type: "input"; summary: import("./input/stats.ts").InputSummary }
+  | { type: "input"; summary: InputSummary }
   /**
    * The element-scoped selection the walk resolved, emitted once for a scoped run: the elements the
    * selectors picked, under the run's own scoped rules. The walk that judges them states them, so
    * no second reader decides which rules ran.
    */
-  | { type: "selection"; selected: import("./output/echo.ts").SelectedElement[] };
+  | { type: "selection"; selected: SelectedElement[] };

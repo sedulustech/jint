@@ -6,7 +6,7 @@
  * enforcement (the editor types are DX only — the runtime does NOT typecheck).
  */
 
-import { RULE_TARGETS } from "@jint/contract";
+import { RULE_TARGETS, type NoulHandlerData } from "@jint/contract";
 import {
   CAPTURE_ADDRESS_SCHEMA,
   CONDITION_SCHEMA,
@@ -58,7 +58,7 @@ const DECISION_SCHEMA = Type.Object({
 /** One policy decision, positionally paired with the rule's results: what becomes a finding. */
 export interface CustomDecision extends Readonly<Static<typeof DECISION_SCHEMA>> {}
 
-export type CustomHandleData = import("@jint/contract").NoulHandlerData;
+export type CustomHandleData = NoulHandlerData;
 
 /** The part of a state a rule composes for one element; a part with no value is left out. */
 export type ComposeState = (target: CustomElement) => Readonly<Record<string, unknown>>;

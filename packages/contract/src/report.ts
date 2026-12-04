@@ -4,7 +4,7 @@
  * together, so this file cannot drift from the report schema).
  */
 
-import type { Severity } from "./handlers.ts";
+import type { HandlerData, Severity } from "./handlers.ts";
 
 export interface Span {
   readonly start: { readonly line: number; readonly column: number };
@@ -229,7 +229,7 @@ export interface RuleDigest {
     | { readonly true: string; readonly false: string }
     | Readonly<Record<string, string>>
     | null;
-  readonly handle: import("./handlers.ts").HandlerData | null;
+  readonly handle: HandlerData | null;
 }
 
 /** A classification that could not happen: acquisition or classification failed for one input. */
