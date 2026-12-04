@@ -87,6 +87,7 @@
         "@jint/rules-complexity": "workspace:*",
         "@jint/rules-errors": "workspace:*",
         "@jint/rules-naming": "workspace:*",
+        "@jint/rules-node": "workspace:*",
         "@jint/rules-react": "workspace:*",
         "@jint/rules-security": "workspace:*",
         "@jint/rules-seo": "workspace:*",
@@ -117,6 +118,13 @@
     },
     "packages/rules/naming": {
       "name": "@jint/rules-naming",
+      "version": "0.1.0",
+      "dependencies": {
+        "@jint/contract": "workspace:*",
+      },
+    },
+    "packages/rules/node": {
+      "name": "@jint/rules-node",
       "version": "0.1.0",
       "dependencies": {
         "@jint/contract": "workspace:*",
@@ -466,6 +474,8 @@
     "@jint/rules-errors": ["@jint/rules-errors@workspace:packages/rules/errors"],
 
     "@jint/rules-naming": ["@jint/rules-naming@workspace:packages/rules/naming"],
+
+    "@jint/rules-node": ["@jint/rules-node@workspace:packages/rules/node"],
 
     "@jint/rules-react": ["@jint/rules-react@workspace:packages/rules/react"],
 

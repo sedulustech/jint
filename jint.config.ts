@@ -2,6 +2,7 @@ import { rules as comments } from "jint:rules/comments";
 import { rules as complexity } from "jint:rules/complexity";
 import { rules as errors } from "jint:rules/errors";
 import { rules as naming } from "jint:rules/naming";
+import { rules as nodeRules } from "jint:rules/node";
 import { rules as reactHooks } from "jint:rules/react/hooks";
 import { has_sensitive_value } from "jint:rules/security";
 import { defineConfig, type CustomRule, type RuleSchema } from "jint:sdk";
@@ -223,6 +224,7 @@ export default defineConfig({
       ...complexity,
       ...errors,
       ...naming,
+      ...nodeRules,
       ...reactHooks,
       is_literal_shared,
       is_doc_stateful,

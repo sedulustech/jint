@@ -2,6 +2,7 @@ import { rules as comments } from "@jint/rules-comments";
 import { rules as complexity } from "@jint/rules-complexity";
 import { rules as errors } from "@jint/rules-errors";
 import { rules as naming } from "@jint/rules-naming";
+import { rules as node } from "@jint/rules-node";
 import { rules as reactHooks } from "@jint/rules-react/hooks";
 import { rules as security } from "@jint/rules-security";
 import { incompleteRules as seoIncomplete, rules as seo } from "@jint/rules-seo";
@@ -20,6 +21,7 @@ export const domains: Readonly<Record<string, readonly RuleSchema[]>> = {
   complexity,
   errors,
   naming,
+  node,
   security,
   seo,
   slop,
