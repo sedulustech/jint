@@ -62,6 +62,10 @@ export function describeRule(rule: Rule): string {
   const schema = rule.schema;
   if (schema?.instructions !== undefined) {
     lines.push("  asks: " + schema.instructions);
+  } else {
+    // A composed rule has one question per subject, so the block says where it comes from
+    // instead of printing nothing and leaving the reader to guess.
+    lines.push("  asks: composed from the element, per subject");
   }
   if (schema !== undefined && "criteria" in schema) {
     const c = schema.criteria;
