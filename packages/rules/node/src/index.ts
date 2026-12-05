@@ -4,9 +4,9 @@
  */
 
 import { version } from "node:process";
-import { defineRule, type RuleDeclaration } from "@jint/contract";
+import { defineRule } from "@jint/contract";
 
-export const should_use_stdlib: RuleDeclaration<"functions"> = defineRule({
+export const should_use_stdlib = defineRule({
   name: "should_use_stdlib",
   target: "functions",
   instructions: (fn) =>
