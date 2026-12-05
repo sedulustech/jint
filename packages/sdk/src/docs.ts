@@ -12,6 +12,7 @@ import docConfig from "../../../docs/config.md" with { type: "text" };
 import docDirectives from "../../../docs/directives.md" with { type: "text" };
 import docEndpoints from "../../../docs/endpoints.md" with { type: "text" };
 import docGrammars from "../../../docs/grammars.md" with { type: "text" };
+import docGuidesComposingRules from "../../../docs/guides/composing-rules.md" with { type: "text" };
 import docGuidesWritingRules from "../../../docs/guides/writing-rules.md" with { type: "text" };
 import docHowToUse from "../../../docs/how-to-use.md" with { type: "text" };
 import docInstall from "../../../docs/install.md" with { type: "text" };
@@ -53,6 +54,7 @@ export const DOC_FILES: Readonly<Record<string, string>> = {
   "reference/cli": docReferenceCli,
   "reference/config": docReferenceConfig,
   "reference/environment": docReferenceEnvironment,
+  "guides/composing-rules": docGuidesComposingRules,
   "guides/writing-rules": docGuidesWritingRules,
   "use-cases/bash/remove-stale-comments": docUseCasesBashRemoveStaleComments,
   "use-cases/css/use-palette-colors": docUseCasesCssUsePaletteColors,

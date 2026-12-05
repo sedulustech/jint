@@ -3,6 +3,7 @@
  * node modules, so it belongs to this domain rather than to a language domain.
  */
 
+import { version } from "node:process";
 import { defineRule, type RuleDeclaration } from "@jint/contract";
 
 export const should_use_stdlib: RuleDeclaration<"functions"> = defineRule({
@@ -10,7 +11,7 @@ export const should_use_stdlib: RuleDeclaration<"functions"> = defineRule({
   target: "functions",
   instructions: (fn) =>
     "This codebase must avoid reinventing the wheel and creating helpers for functions already present in the runtime's stdlib. " +
-    "This codebase uses node 26.1.0. The runtime stdlib includes modules such as path, fs, os, crypto, util, stream, timers and http, " +
+    `This codebase uses node ${version}. The runtime stdlib includes modules such as path, fs, os, crypto, util, stream, timers and http, ` +
     "and the language's own methods; the list is not exhaustive. " +
     `Does \`${fn.name}()\` reimplement a function already present in the runtime stdlib?`,
   criteria: {
