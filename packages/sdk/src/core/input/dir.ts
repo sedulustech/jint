@@ -16,7 +16,7 @@
 
 import { existsSync } from "node:fs";
 import { readdir, open, stat, type FileHandle } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { classifiedState } from "../rules/classify.ts";
 import { SetupError, type Unit } from "../types.ts";
 import { inputStats, SKIP_REASONS, type InputStats } from "./stats.ts";
@@ -188,17 +188,14 @@ export async function* walkDir(
   const deny = denyState(secretDenylist ?? SECRET_DENYLIST, onNote);
   // the denylist is the SHALLOWEST scope: deeper .gitignore scopes (and the list's own
   // negations) compose with ordinary last-match-wins semantics
-  yield* walkDirectory(
-    normalizedRoot,
-    "",
-    [deny.scope, ...ancestorScopes],
+  yield* walkDirectory(normalizedRoot, "", [deny.scope, ...ancestorScopes], {
     excludeRules,
-    exclude ?? [],
-    prefix,
+    excludeGlobs: exclude ?? [],
+    pathPrefix: prefix,
     scopes,
     deny,
     stats,
-  );
+  });
   flushDenyNotes(deny);
 }
 
@@ -235,16 +232,21 @@ function flushDenyNotes(deny: DenyState): void {
   }
 }
 
+/** What every step of a walk carries: the compiled excludes, the prefix, and the tallies. */
+interface WalkContext {
+  readonly excludeRules: IgnoreRule[];
+  readonly excludeGlobs: readonly string[];
+  readonly pathPrefix: string;
+  readonly scopes: readonly CompiledScope[];
+  readonly deny: DenyState;
+  readonly stats?: InputStats;
+}
+
 async function* walkDirectory(
   absDir: string,
   relDir: string,
   inheritedScopes: IgnoreScope[],
-  excludeRules: IgnoreRule[],
-  excludeGlobs: readonly string[],
-  pathPrefix: string,
-  scopes: readonly CompiledScope[],
-  deny: DenyState,
-  stats?: InputStats,
+  context: WalkContext,
 ): AsyncGenerator<Unit> {
   const currentScopes = await withGitignore(absDir, relDir, inheritedScopes);
   const entries = (
@@ -267,26 +269,10 @@ async function* walkDirectory(
         relativePath,
         inheritedScopes,
         currentScopes,
-        excludeRules,
-        excludeGlobs,
-        pathPrefix,
-        scopes,
-        deny,
-        stats,
+        context,
       );
     } else if (entry.isFile()) {
-      const unit = await readFileUnit(
-        entry,
-        absolutePath,
-        relativePath,
-        currentScopes,
-        excludeRules,
-        excludeGlobs,
-        pathPrefix,
-        scopes,
-        deny,
-        stats,
-      );
+      const unit = await readFileUnit(entry, absolutePath, relativePath, currentScopes, context);
       if (unit !== null) yield unit;
     }
   }
@@ -299,42 +285,87 @@ async function* descendIntoDirectory(
   relativePath: string,
   inheritedScopes: IgnoreScope[],
   currentScopes: IgnoreScope[],
-  excludeRules: IgnoreRule[],
-  excludeGlobs: readonly string[],
-  pathPrefix: string,
-  scopes: readonly CompiledScope[],
-  deny: DenyState,
-  stats?: InputStats,
+  context: WalkContext,
 ): AsyncGenerator<Unit> {
-  const scopePath = pathPrefix === "" ? relativePath : `${pathPrefix}/${relativePath}`;
+  const scopePath =
+    context.pathPrefix === "" ? relativePath : `${context.pathPrefix}/${relativePath}`;
   if (DEFAULT_SKIP_DIRS.has(entry.name)) return;
   // a pruned DIRECTORY owns one excluded tally (its glob, first match); the files within were
   // never discovered, so they are counted nowhere else
-  const dirExcludeMatch = firstExcludeMatch(excludeRules, scopePath, true);
+  const dirExcludeMatch = firstExcludeMatch(context.excludeRules, scopePath, true);
   if (dirExcludeMatch !== -1) {
-    stats?.tallyExclude(excludeGlobs[dirExcludeMatch] ?? "");
+    context.stats?.tallyExclude(context.excludeGlobs[dirExcludeMatch] ?? "");
     return;
   }
-  // the denylist scope rides the inherited scopes: a secret-shaped DIRECTORY prunes too
-  if (isSecretShaped(relativePath, true, inheritedScopes, deny)) {
-    stats?.tallySkip(SKIP_REASONS.denylist);
+  // the denylist scope rides the inherited context.scopes: a secret-shaped DIRECTORY prunes too
+  if (isSecretShaped(relativePath, true, inheritedScopes, context.deny)) {
+    context.stats?.tallySkip(SKIP_REASONS.denylist);
     return;
   }
   if (isGitignored(relativePath, true, inheritedScopes)) {
-    stats?.tallySkip(SKIP_REASONS.gitignore);
+    context.stats?.tallySkip(SKIP_REASONS.gitignore);
     return;
   }
-  yield* walkDirectory(
-    absolutePath,
-    relativePath,
-    currentScopes,
-    excludeRules,
-    excludeGlobs,
-    pathPrefix,
-    scopes,
-    deny,
-    stats,
-  );
+  yield* walkDirectory(absolutePath, relativePath, currentScopes, context);
+}
+
+function admitsFile(scopePath: string, relativePath: string, context: WalkContext): boolean {
+  const claim = context.scopes.find((scope) => scope.claims(scopePath));
+  const excludeMatch = firstExcludeMatch(context.excludeRules, scopePath, false);
+  // A rule scope that claims the file beats the config exclude (the deeper scope wins).
+  if (claim !== undefined && excludeMatch !== -1) {
+    context.stats?.tallyAdmit(claim.by);
+    return true;
+  }
+  if (excludeMatch !== -1) {
+    context.stats?.tallyExclude(context.excludeGlobs[excludeMatch] ?? "");
+    return false;
+  }
+  const admittingScope = firstAdmittingScope(context.scopes, scopePath);
+  if (context.scopes.length > 0 && admittingScope === null) {
+    context.stats?.tallySkip(SKIP_REASONS.notInInclude);
+    return false;
+  }
+  context.stats?.tallyAdmit(admittingScope === null ? "config" : admittingScope.by);
+  return true;
+}
+
+function isDenied(
+  relativePath: string,
+  currentScopes: IgnoreScope[],
+  context: WalkContext,
+): boolean {
+  if (isSecretShaped(relativePath, false, currentScopes, context.deny)) {
+    context.stats?.tallySkip(SKIP_REASONS.denylist);
+    return true;
+  }
+  if (isGitignored(relativePath, false, currentScopes)) {
+    context.stats?.tallySkip(SKIP_REASONS.gitignore);
+    return true;
+  }
+  return false;
+}
+
+async function isBinaryLike(
+  entry: Dirent,
+  absolutePath: string,
+  context: WalkContext,
+): Promise<boolean> {
+  if (BINARY_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
+    context.stats?.tallySkip(SKIP_REASONS.binary);
+    return true;
+  }
+  const sniff = await sniffHead(absolutePath);
+  if (sniff === null) {
+    context.stats?.tallySkip(SKIP_REASONS.binary);
+    return true;
+  }
+  if (sniff.startsWith(PEM_HEADER)) {
+    context.stats?.tallySkip(SKIP_REASONS.denylist);
+    context.deny.pem += 1;
+    return true;
+  }
+  return false;
 }
 
 async function readFileUnit(
@@ -342,69 +373,23 @@ async function readFileUnit(
   absolutePath: string,
   relativePath: string,
   currentScopes: IgnoreScope[],
-  excludeRules: IgnoreRule[],
-  excludeGlobs: readonly string[],
-  pathPrefix: string,
-  scopes: readonly CompiledScope[],
-  deny: DenyState,
-  stats?: InputStats,
+  context: WalkContext,
 ): Promise<Unit | null> {
   if (entry.name === GITIGNORE_FILENAME) return null;
-  stats?.markDiscovered();
-  const scopePath = pathPrefix === "" ? relativePath : `${pathPrefix}/${relativePath}`;
-  const claim = scopes.find((scope) => scope.claims(scopePath));
-  const excludeMatch = firstExcludeMatch(excludeRules, scopePath, false);
-  if (claim === undefined || excludeMatch === -1) {
-    if (excludeMatch !== -1) {
-      stats?.tallyExclude(excludeGlobs[excludeMatch] ?? "");
-      return null;
-    }
-    const admittingScope = firstAdmittingScope(scopes, scopePath);
-    if (scopes.length > 0 && admittingScope === null) {
-      stats?.tallySkip(SKIP_REASONS.notInInclude);
-      return null;
-    }
-    stats?.tallyAdmit(admittingScope === null ? "config" : admittingScope.by);
-  } else {
-    stats?.tallyAdmit(claim.by);
-  }
-  if (isSecretShaped(relativePath, false, currentScopes, deny)) {
-    stats?.tallySkip(SKIP_REASONS.denylist);
-    return null;
-  }
-  if (isGitignored(relativePath, false, currentScopes)) {
-    stats?.tallySkip(SKIP_REASONS.gitignore);
-    return null;
-  }
-  if (BINARY_EXTENSIONS.has(fileExtension(entry.name))) {
-    stats?.tallySkip(SKIP_REASONS.binary);
-    return null;
-  }
-  const sniff = await sniffHead(absolutePath);
-  if (sniff === null) {
-    stats?.tallySkip(SKIP_REASONS.binary);
-    return null;
-  }
-  if (sniff.startsWith(PEM_HEADER)) {
-    stats?.tallySkip(SKIP_REASONS.denylist);
-    deny.pem += 1;
-    return null;
-  }
-  stats?.markIncluded();
+  context.stats?.markDiscovered();
+  const path = context.pathPrefix === "" ? relativePath : `${context.pathPrefix}/${relativePath}`;
+  if (!admitsFile(path, relativePath, context)) return null;
+  if (isDenied(relativePath, currentScopes, context)) return null;
+  if (await isBinaryLike(entry, absolutePath, context)) return null;
+  context.stats?.markIncluded();
   const content = await readTextFile(absolutePath);
-  return {
-    kind: "file",
-    state: classifiedState({
-      path: pathPrefix === "" ? relativePath : `${pathPrefix}/${relativePath}`,
-      content,
-    }),
-  };
+  return { kind: "file", state: classifiedState({ path, content }) };
 }
 
 /**
- * Collect .gitignore scopes from the walk root ANCESTORS, up to and including the repo top (nearest
- * directory containing .git). Git applies those files to everything below; a walk rooted deeper
- * must inherit them, or the walk root's ignore rules leak into a deeper-rooted walk. Ordered
+ * Collect the .gitignore scopes from the walk root ANCESTORS, up to and including the repo top
+ * (nearest directory containing .git). Git applies those files to everything below; a walk rooted
+ * deeper must inherit them, or the walk root's ignore rules leak into a deeper-rooted walk. Ordered
  * shallow-to-deep: deeper scopes still win, like git.
  */
 async function ancestorGitignoreScopes(normalizedRoot: string): Promise<IgnoreScope[]> {
@@ -423,13 +408,11 @@ async function ancestorGitignoreScopes(normalizedRoot: string): Promise<IgnoreSc
   // no repo above the walk root: git applies nothing there, neither do we
   if (!ancestors.some((level) => existsSync(join(level.dir, ".git")))) return scopes;
   for (const level of ancestors.reverse()) {
-    try {
-      const text = await Bun.file(join(level.dir, GITIGNORE_FILENAME)).text();
-      const rules = parseGitignore(text);
-      if (rules.length > 0) scopes.push({ base: "", prefix: level.prefixFromRoot, rules });
-    } catch {
-      // no .gitignore at this level
-    }
+    const file = Bun.file(join(level.dir, GITIGNORE_FILENAME));
+    // A missing .gitignore is an answer, not a failure; an unreadable one must surface.
+    if (!(await file.exists())) continue;
+    const rules = parseGitignore(await file.text());
+    if (rules.length > 0) scopes.push({ base: "", prefix: level.prefixFromRoot, rules });
   }
   return scopes;
 }
@@ -438,14 +421,10 @@ async function withGitignore(
   relDir: string,
   inheritedScopes: IgnoreScope[],
 ): Promise<IgnoreScope[]> {
-  const path = join(absDir, GITIGNORE_FILENAME);
-  let text: string;
-  try {
-    text = await Bun.file(path).text();
-  } catch {
-    return inheritedScopes;
-  }
-  const rules = parseGitignore(text);
+  const file = Bun.file(join(absDir, GITIGNORE_FILENAME));
+  // A missing .gitignore is an answer, not a failure; an unreadable one must surface.
+  if (!(await file.exists())) return inheritedScopes;
+  const rules = parseGitignore(await file.text());
   if (rules.length === 0) return inheritedScopes;
   return [...inheritedScopes, { base: relDir, prefix: "", rules }];
 }
@@ -611,11 +590,6 @@ function globToRegExp(pattern: string): RegExp {
     }
   }
   return new RegExp(`^${regexSource}$`);
-}
-
-function fileExtension(name: string): string {
-  const lastDotIndex = name.lastIndexOf(".");
-  return lastDotIndex === -1 ? "" : name.slice(lastDotIndex).toLowerCase();
 }
 
 async function sniffHead(absolutePath: string): Promise<string | null> {
