@@ -65,8 +65,12 @@ export interface RuleDeclaration<
   readonly includePath?: boolean;
 }
 
-/** The widest declaration a resolver accepts; use the generic form when the target is known. */
-export type AnyRuleDeclaration = RuleDeclaration<Target, Kind>;
+/**
+ * The widest declaration a resolver accepts: one member per target, so a field's parameter keeps
+ * the element type of the target its declaration names. Use the generic form when the target is
+ * known at the call site.
+ */
+export type AnyRuleDeclaration = { [T in Target]: RuleDeclaration<T, Kind> }[Target];
 
 export const defineRule = <T extends Target, K extends Kind = "noul">(
   declaration: RuleDeclaration<T, K>,
