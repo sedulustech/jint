@@ -21,7 +21,8 @@ export const should_use_stdlib = {
   handle: {
     error: {
       greater_than: 0.75,
-      message: "Call the platform facility this function re-writes.",
+      message:
+        "Call the platform function this body recomputes. For an extension, node:path extname, lowercased if the code lowercases it.",
     },
   },
 } satisfies RuleDeclaration<"functions">;
