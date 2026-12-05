@@ -55,7 +55,8 @@ export interface RuleDeclaration<
 > extends DeclarationFields<T, K> {
   readonly name: string;
   readonly target: T;
-  readonly kind?: K;
+  /** The question kind; absent means noul, as in the schema. */
+  readonly kind?: RuleSchemaOf<K>["kind"];
   readonly include?: readonly string[];
   readonly exclude?: readonly string[];
   readonly includePath?: boolean;
@@ -66,7 +67,9 @@ export interface RuleDeclaration<
  * the element type of the target its declaration names. Use the generic form when the target is
  * known at the call site.
  */
-export type AnyRuleDeclaration = { [T in Target]: RuleDeclaration<T, Kind> }[Target];
+export type AnyRuleDeclaration = {
+  [T in Target]: { [K in Kind]: RuleDeclaration<T, K> }[Kind];
+}[Target];
 
 export const defineRule = <T extends Target, K extends Kind = "noul">(
   declaration: RuleDeclaration<T, K>,

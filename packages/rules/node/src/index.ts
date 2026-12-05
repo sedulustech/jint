@@ -3,9 +3,9 @@
  * node modules, so it belongs to this domain rather than to a language domain.
  */
 
-import type { AnyRuleDeclaration, RuleDeclaration } from "@jint/contract";
+import { defineRule, type RuleDeclaration } from "@jint/contract";
 
-export const should_use_stdlib = {
+export const should_use_stdlib: RuleDeclaration<"functions"> = defineRule({
   name: "should_use_stdlib",
   target: "functions",
   instructions: (fn) =>
@@ -25,6 +25,6 @@ export const should_use_stdlib = {
         "Call the platform function this body recomputes. For an extension, node:path extname, lowercased if the code lowercases it.",
     },
   },
-} satisfies RuleDeclaration<"functions">;
+});
 
-export const rules: readonly AnyRuleDeclaration[] = [should_use_stdlib];
+export const rules = [should_use_stdlib];
