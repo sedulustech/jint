@@ -4,7 +4,7 @@
  */
 
 import { version } from "node:process";
-import { defineRule, type RuleLike } from "@jint/contract";
+import { defineRule } from "@jint/contract";
 
 export const should_use_stdlib = defineRule({
   name: "should_use_stdlib",
@@ -28,4 +28,4 @@ export const should_use_stdlib = defineRule({
   },
 });
 
-export const rules: readonly RuleLike[] = [should_use_stdlib];
+export const rules = [should_use_stdlib];
