@@ -63,6 +63,7 @@ import {
   type ResolvedCustomTargets,
 } from "./rules/custom/execute.ts";
 import { targetNamesOf, type CustomRule } from "./rules/custom/schema.ts";
+import { compileDataHandle } from "./rules/handle.ts";
 import { judgesWholeUnit, ruleScopeClaims, ruleInScope, type ScopeKeys } from "./scope.ts";
 import {
   ClassifyError,
@@ -770,11 +771,34 @@ function oversizedSkipNote(path: string, skipped: OversizedElement): string {
   );
 }
 
+function criteriaLabels(schema: import("@jint/contract").RuleSchema): readonly string[] {
+  if (schema.kind === "score") return schema.criteria;
+  if (schema.kind === "choice") return Object.keys(schema.criteria);
+  return [];
+}
+
+function handleFor(
+  rule: Rule | undefined,
+  element: Element | undefined,
+): Rule["handle"] | undefined {
+  if (rule === undefined) return undefined;
+  if (rule.resolve === undefined || element === undefined) return rule.handle;
+  const schema = rule.resolve(element);
+  return compileDataHandle(
+    schema.handle,
+    rule.name,
+    "resolved rule",
+    schema.kind ?? "noul",
+    criteriaLabels(schema),
+  );
+}
+
 function findingFor(
   event: ValuedClassification,
   element: Element | undefined,
-  handle: Rule["handle"] | undefined,
+  rule: Rule | undefined,
 ): Finding | undefined {
+  const handle = handleFor(rule, element);
   if (handle === undefined) return undefined;
   const outcome = handle(event);
   if (outcome === null) return undefined;
@@ -818,7 +842,7 @@ function* unitOutcomeEvents(
     yield { type: "classification", classification: { ...event, element } };
     // A refused reading has no value: no handle reads it, no finding follows.
     if (event.refused) continue;
-    const finding = findingFor(event, element, byName.get(event.rule)?.handle);
+    const finding = findingFor(event, element, byName.get(event.rule));
     if (finding !== undefined) yield { type: "finding", finding };
   }
 }

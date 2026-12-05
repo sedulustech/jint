@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { SetupError } from "../../types.ts";
+import { defineRule, resolveRuleSpec } from "../spec.ts";
 import { defineConfig } from "./schema.ts";
 
 let sdkRegistered = false;
@@ -29,7 +30,7 @@ export function registerCustomRuleLoader(
     setup(build) {
       if (registerSdk) {
         build.module("jint:sdk", () => ({
-          exports: { defineConfig },
+          exports: { defineConfig, defineRule, resolveRuleSpec },
           loader: "object",
         }));
       }
