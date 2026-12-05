@@ -87,6 +87,24 @@ export type ProjectionEntry = (
   base: Omit<import("@jint/contract").Element, "kind">,
 ) => import("@jint/contract").Element;
 
+/**
+ * The capture kind behind each rule target (tier-1, beside the projection): a rule scoped to
+ * "functions" measures the "function" capture. A composed rule is checked against a synthetic
+ * element, and that element needs a kind before any unit exists.
+ */
+export const TARGET_KIND: Readonly<Record<string, string>> = {
+  files: "file",
+  functions: "function",
+  classes: "class",
+  methods: "method",
+  types: "type",
+  bindings: "binding",
+  definitions: "function",
+  comments: "comment",
+  "loose-comments": "comment",
+  imports: "import",
+};
+
 export const SHARED_PROJECTION: Readonly<Record<string, ProjectionEntry>> = {
   comment: (e, base) => ({ kind: "comment", ...base, docstringOf: e.docstringOf }),
   docstring: (e, base) => ({ kind: "comment", ...base, docstringOf: e.docstringOf }),
