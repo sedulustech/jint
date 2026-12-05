@@ -25,6 +25,34 @@ declare module "jint:sdk" {
   /** A declarative rule spec - what a jint:rules/<domain> export is, and what a config entry takes. */
   export type RuleSchema = import("@jint/contract").RuleSchema;
 
+  export type Composable<T, E> = import("./core/rules/spec.ts").Composable<T, E>;
+
+  /** One element shape per target the engine can produce; a plugin adds to it by augmentation. */
+  export type Elements = import("./core/rules/spec.ts").Elements;
+
+  /** A target the engine can route. */
+  export type Target = import("./core/rules/spec.ts").Target;
+
+  /** The three question kinds a rule can take; `kind` absent means noul. */
+  export type Kind = import("./core/rules/spec.ts").Kind;
+
+  /** A rule whose instructions, criteria and handle may be composed from its element. */
+  export type RuleSpec<
+    T extends Target,
+    K extends Kind = "noul",
+  > = import("./core/rules/spec.ts").RuleSpec<T, K>;
+
+  /** Attribute a rule's identity without changing its value. */
+  export function defineRule<T extends Target, K extends Kind = "noul">(
+    spec: RuleSpec<T, K>,
+  ): RuleSpec<T, K>;
+
+  /** Resolve a spec for one element: the single place a composable field is read. */
+  export function resolveRuleSpec<T extends Target, K extends Kind>(
+    spec: RuleSpec<T, K>,
+    element: Elements[T],
+  ): RuleSchema;
+
   /** The typed TS-config entry. */
   export function defineConfig(config: TsConfig): TsConfig;
 

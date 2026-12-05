@@ -35,6 +35,7 @@ import {
   type UnitKind,
   type RuleTarget,
 } from "../types.ts";
+import { syntheticElement } from "./spec.ts";
 
 /** Which rule and block (block span label or unit id) a question id belongs to. */
 export interface QuestionAttribution {
@@ -55,10 +56,20 @@ export function questionId(ruleName: string, blockId: string): string {
   return `${ruleName} in ${blockId}`;
 }
 
-function questionSpec(rule: Rule, instructions: string): QuestionSchema {
-  if (rule.kind === "score") return { type: "score", instructions, criteria: rule.criteria };
-  if (rule.kind === "choice") return { type: "choice", instructions, criteria: rule.criteria };
-  return { type: "noul", instructions, criteria: rule.criteria };
+function questionSpec(rule: Rule, element: Element): QuestionSchema {
+  const resolved = rule.resolve?.(element);
+  const instructions = resolved?.instructions ?? rule.instructions;
+  if (rule.kind === "score") {
+    const criteria = resolved === undefined ? rule.criteria : resolved.criteria;
+    return { type: "score", instructions, criteria: criteria as [string, string, ...string[]] };
+  }
+  if (rule.kind === "choice") {
+    const criteria = resolved === undefined ? rule.criteria : resolved.criteria;
+    return { type: "choice", instructions, criteria: criteria as Record<string, string> };
+  }
+  const criteria =
+    resolved === undefined ? rule.criteria : (resolved.criteria as { true: string; false: string });
+  return { type: "noul", instructions, criteria };
 }
 
 /**
@@ -67,12 +78,16 @@ function questionSpec(rule: Rule, instructions: string): QuestionSchema {
  * what the unit is, and rule authors self-describe). Question ids (record keys) are never sent —
  * the attribution map correlates answers.
  */
-export function compileRuleQuestions(rules: readonly Rule[], unitId: string): QuestionBatch {
+export function compileRuleQuestions(
+  rules: readonly Rule[],
+  unitId: string,
+  element: Element = fileElement(unitId, ""),
+): QuestionBatch {
   const questions: Record<string, QuestionSchema> = {};
   const attribution = new Map<string, QuestionAttribution>();
   for (const rule of rules) {
     const id = questionId(rule.name, unitId);
-    questions[id] = questionSpec(rule, rule.instructions);
+    questions[id] = questionSpec(rule, element);
     attribution.set(id, { rule: rule.name, blockId: unitId });
   }
   return { questions, attribution };
@@ -84,11 +99,12 @@ export function compileRuleQuestions(rules: readonly Rule[], unitId: string): Qu
  */
 export function compileElementQuestions(
   rules: readonly Rule[],
-  _capture: string,
+  subject: Element | string,
 ): Record<string, QuestionSchema> {
+  const element = typeof subject === "string" ? syntheticElement(subject) : subject;
   const questions: Record<string, QuestionSchema> = {};
   for (const rule of rules) {
-    questions[rule.name] = questionSpec(rule, rule.instructions);
+    questions[rule.name] = questionSpec(rule, element);
   }
   return questions;
 }
@@ -204,7 +220,8 @@ export async function* classifyUnit(
   const reply = await askByPath(
     unit.state,
     rules,
-    (group) => compileRuleQuestions(group, unitId).questions,
+    (group) =>
+      compileRuleQuestions(group, unitId, fileElement(unitId, unit.state.content)).questions,
     classifier,
     unit.state.path,
   );
@@ -692,7 +709,7 @@ function callTokens(job: ElementJob, statePath: string, charsPerToken?: number):
     const state = classifiedState({ path: statePath, source: job.source, id: job.id }, withPath);
     largest = Math.max(
       largest,
-      estimateTokens(state, compileElementQuestions(group, job.element.kind), charsPerToken),
+      estimateTokens(state, compileElementQuestions(group, job.element), charsPerToken),
     );
   }
   return largest;
@@ -709,11 +726,11 @@ async function classifyElementJob(
   events: ClassifyEvent[],
 ): Promise<boolean> {
   const input = `${statePath}#${job.id}`;
-  const questions = compileElementQuestions(job.rules, job.element.kind);
+  const questions = compileElementQuestions(job.rules, job.element);
   const elementReply = await askByPath(
     classifiedState({ path: statePath, source: job.source, id: job.id }),
     job.rules,
-    (group) => compileElementQuestions(group, job.element.kind),
+    (group) => compileElementQuestions(group, job.element),
     classifier,
     input,
   );
@@ -766,15 +783,15 @@ async function classifyWholeUnit(
   classifier: Classifier,
   events: ClassifyEvent[],
   configAdmits: boolean,
-): Promise<boolean> {
+): Promise<ClassifyError | null> {
   const state = unit.state;
   const wholeRules = wholeUnitRules(rules, state.path, unit.kind, configAdmits);
-  if (wholeRules.length === 0) return false;
+  if (wholeRules.length === 0) return null;
   const fileId = state.id;
   const unitReply = await askByPath(
     state,
     wholeRules,
-    (group) => compileRuleQuestions(group, fileId).questions,
+    (group) => compileRuleQuestions(group, fileId, fileElement(fileId, state.content)).questions,
     classifier,
     state.path,
   );
@@ -785,10 +802,11 @@ async function classifyWholeUnit(
     wholeRules.map((rule) => questionId(rule.name, fileId)),
     state.path,
   );
-  return events.some(
+  const failure = events.find(
     (streamed) =>
       streamed.event instanceof ClassifyError && streamed.event.code === "PROVIDER_AUTH",
   );
+  return failure?.event instanceof ClassifyError ? failure.event : null;
 }
 
 /**
@@ -853,7 +871,8 @@ export async function classifyFile(
       : wholeRules.length > 0 &&
         estimateTokens(
           state,
-          compileRuleQuestions(wholeRules, state.id).questions,
+          compileRuleQuestions(wholeRules, state.id, fileElement(state.id, state.content))
+            .questions,
           options.charsPerToken,
         ) > fileLimit);
   const fileOversizedNote =
@@ -862,7 +881,10 @@ export async function classifyFile(
           `file too large for file-scope rules - ${state.content.length} chars over the ${fileLimit}-token ${maxInputTokens === undefined ? "backstop" : "input window"}`,
         ]
       : [];
-  if (!fileOversized && (await classifyWholeUnit(unit, rules, classifier, events, configAdmits)))
+  if (
+    !fileOversized &&
+    (await classifyWholeUnit(unit, rules, classifier, events, configAdmits)) !== null
+  )
     return { events, fatal: true, oversized: [], notes: [] };
 
   const walkedUnit = walked ?? (await walkUnit(unit, options));

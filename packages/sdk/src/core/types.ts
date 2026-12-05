@@ -178,6 +178,13 @@ interface RuleBase {
   readonly exclude?: readonly string[];
   /** True: the model is handed the file's path with the source (see RuleSchema.includePath). */
   readonly includePath?: boolean;
+  /**
+   * Resolves this rule's fields for the measured element; absent for a static rule, whose fields
+   * never depend on the subject.
+   */
+  readonly resolve?: (
+    element: import("@jint/contract").Element,
+  ) => import("@jint/contract").RuleSchema;
 }
 
 /** A noul rule: one yes/no judgment; the value is the yes probability (0..1). */
