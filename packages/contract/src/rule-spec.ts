@@ -1,0 +1,77 @@
+/**
+ * The types a rule author writes against: the element shapes the engine can measure, keyed by the
+ * target name a rule scopes itself with, and the spec whose fields may be built from that element.
+ *
+ * `Elements` is open: a grammar or plugin package adds a target with `declare module
+ * "@jint/contract" { interface Elements { … } }`, and every rule that names it then infers its
+ * element type.
+ */
+
+import type {
+  BindingElement,
+  ClassElement,
+  CommentElement,
+  Element,
+  FileElement,
+  FunctionElement,
+  ImportElement,
+  MethodElement,
+  TypeElement,
+} from "./report.ts";
+import type { RuleSchema } from "./schema.ts";
+
+/** A field whose value may be composed from the measured element. */
+export type Composable<T, E> = T | ((element: E) => T);
+
+/** One element shape per target the engine can produce. */
+export interface Elements {
+  files: FileElement;
+  functions: FunctionElement;
+  classes: ClassElement;
+  methods: MethodElement;
+  types: TypeElement;
+  bindings: BindingElement;
+  definitions: FunctionElement | MethodElement | ClassElement | TypeElement | BindingElement;
+  comments: CommentElement;
+  "loose-comments": CommentElement;
+  imports: ImportElement;
+}
+
+/** A target the engine can route; a plugin adds one by declaring more of `Elements`. */
+export type Target = keyof Elements;
+
+/** The three question kinds a rule can take; `kind` absent means noul. */
+export type Kind = NonNullable<RuleSchema["kind"]>;
+
+export type RuleSchemaOf<K extends Kind> = K extends "noul"
+  ? Extract<RuleSchema, { kind?: "noul" }>
+  : Extract<RuleSchema, { kind: K }>;
+
+type SpecFields<T extends Target, K extends Kind> = {
+  [P in "instructions" | "criteria" | "handle"]: Composable<RuleSchemaOf<K>[P], Elements[T]>;
+};
+
+/** A rule whose fields may be composed from the element it measures. */
+export interface RuleSpec<T extends Target, K extends Kind = "noul"> extends SpecFields<T, K> {
+  readonly name: string;
+  readonly target: T;
+  readonly kind?: K;
+  readonly include?: readonly string[];
+  readonly exclude?: readonly string[];
+  readonly includePath?: boolean;
+}
+
+/**
+ * Any spec, one member per target: a union, not `RuleSpec<Target, …>`, so a function field's
+ * element parameter narrows to its own target instead of widening to every element.
+ */
+export type AnyRuleSpec = { [T in Target]: { [K in Kind]: RuleSpec<T, K> }[Kind] }[Target];
+
+/** A declarative rule as a config writes it, or one composed from the element. */
+export type RuleLike = RuleSchema | AnyRuleSpec;
+
+/** The element a target selects, for the parameter of a composing field. */
+export type ElementOf<T extends Target> = Elements[T];
+
+/** Every element shape the engine can produce. */
+export type MeasuredElement = Element;

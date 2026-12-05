@@ -6,63 +6,23 @@
 
 import { TARGET_KIND } from "../grammars/shared.ts";
 import type {
-  BindingElement,
-  ClassElement,
-  CommentElement,
+  AnyRuleSpec,
+  Composable,
   Element,
-  FileElement,
-  FunctionElement,
-  ImportElement,
-  MethodElement,
+  Elements,
+  Kind,
+  RuleLike,
   RuleSchema,
+  RuleSchemaOf,
+  RuleSpec,
   Span,
-  TypeElement,
+  Target,
 } from "@jint/contract";
 
-/** A field whose value may be composed from the measured element. */
-export type Composable<T, E> = T | ((element: E) => T);
+// The spec's field types live in the contract, where a domain package can reach them.
+export type { AnyRuleSpec, Composable, Elements, Kind, RuleLike, RuleSchemaOf, RuleSpec, Target };
 
-/** One element shape per target the engine can produce. */
-export interface Elements {
-  files: FileElement;
-  functions: FunctionElement;
-  classes: ClassElement;
-  methods: MethodElement;
-  types: TypeElement;
-  bindings: BindingElement;
-  definitions: FunctionElement | MethodElement | ClassElement | TypeElement | BindingElement;
-  comments: CommentElement;
-  "loose-comments": CommentElement;
-  imports: ImportElement;
-}
-
-/** A target the engine can route; a plugin adds one by declaring more of `Elements`. */
-export type Target = keyof Elements;
-
-/** The three question kinds a rule can take; `kind` absent means noul. */
-export type Kind = NonNullable<RuleSchema["kind"]>;
-
-type RuleSchemaOf<K extends Kind> = K extends "noul"
-  ? Extract<RuleSchema, { kind?: "noul" }>
-  : Extract<RuleSchema, { kind: K }>;
-
-type SpecFields<T extends Target, K extends Kind> = {
-  [P in "instructions" | "criteria" | "handle"]: Composable<RuleSchemaOf<K>[P], Elements[T]>;
-};
-
-/** A rule whose fields may be composed from the element it measures. */
-export interface RuleSpec<T extends Target, K extends Kind = "noul"> extends SpecFields<T, K> {
-  readonly name: string;
-  readonly target: T;
-  readonly kind?: K;
-  readonly include?: readonly string[];
-  readonly exclude?: readonly string[];
-  readonly includePath?: boolean;
-}
-
-/** The widest spec the resolver accepts; use the generic form when the target is known. */
-export type AnyRuleSpec = RuleSpec<Target, Kind>;
-
+/** A rule's identity, typed so `target` decides the element its fields receive. */
 export const defineRule = <T extends Target, K extends Kind = "noul">(
   spec: RuleSpec<T, K>,
 ): RuleSpec<T, K> => spec;
@@ -75,6 +35,7 @@ const SYNTHETIC_SPAN: Span = {
   endByte: 0,
 };
 
+/** One element of the target's shape, with no source: enough to call a composing function. */
 export function syntheticElement(target: Target | string): Element {
   const kind = TARGET_KIND[target] ?? target;
   const base = { kind, span: SYNTHETIC_SPAN, label: "synthetic" };

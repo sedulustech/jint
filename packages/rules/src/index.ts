@@ -8,15 +8,15 @@ import { rules as security } from "@jint/rules-security";
 import { incompleteRules as seoIncomplete, rules as seo } from "@jint/rules-seo";
 import { rules as slop } from "@jint/rules-slop";
 import { rules as x } from "@jint/rules-x";
-import type { RuleSchema } from "@jint/contract";
+import type { RuleLike } from "@jint/contract";
 
-export type { RuleSchema };
+export type { RuleLike, RuleSchema } from "@jint/contract";
 
 /**
  * Every domain, by the path a config imports it from: `jint:rules/<key>`. The one place that names
  * the domains - a new domain package is added here and nowhere else.
  */
-export const domains: Readonly<Record<string, readonly RuleSchema[]>> = {
+export const domains: Readonly<Record<string, readonly RuleLike[]>> = {
   comments,
   complexity,
   errors,
@@ -38,4 +38,4 @@ export const incompleteRules: Readonly<Record<string, readonly { readonly name: 
   seo: seoIncomplete,
 };
 
-export const allRules: readonly RuleSchema[] = Object.values(domains).flat();
+export const allRules: readonly RuleLike[] = Object.values(domains).flat();
