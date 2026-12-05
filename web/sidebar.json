@@ -5,7 +5,14 @@
   },
   {
     "label": "Rules",
-    "items": ["what-are-rules", "guides/writing-rules", "targets", "calibration", "confidence"]
+    "items": [
+      "what-are-rules",
+      "guides/writing-rules",
+      "guides/composing-rules",
+      "targets",
+      "calibration",
+      "confidence"
+    ]
   },
   {
     "label": "Capturing elements",
