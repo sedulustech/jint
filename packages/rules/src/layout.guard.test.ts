@@ -14,6 +14,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  symlinkSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -101,6 +102,13 @@ async function problemsAfter(mutate: (root: string) => void): Promise<string[]> 
   const root = mkdtempSync(join(tmpdir(), "jint-rules-layout-"));
   try {
     cpSync(RULES_DIR, root, { recursive: true, filter: (src) => !src.includes("node_modules") });
+    // A domain may import @jint/contract as a value; the copy needs the workspace links.
+    mkdirSync(join(root, "node_modules"));
+    symlinkSync(
+      join(RULES_DIR, "node_modules", "@jint"),
+      join(root, "node_modules", "@jint"),
+      "dir",
+    );
     mutate(root);
     return await layoutProblems(root);
   } finally {

@@ -70,7 +70,9 @@ export interface RuleDeclaration<
  * the element type of the target its declaration names. Use the generic form when the target is
  * known at the call site.
  */
-export type AnyRuleDeclaration = { [T in Target]: RuleDeclaration<T, Kind> }[Target];
+export type AnyRuleDeclaration = {
+  [T in Target]: { [K in Kind]: RuleDeclaration<T, K> }[Kind];
+}[Target];
 
 export const defineRule = <T extends Target, K extends Kind = "noul">(
   declaration: RuleDeclaration<T, K>,
