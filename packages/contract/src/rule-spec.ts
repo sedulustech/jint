@@ -75,3 +75,8 @@ export type ElementOf<T extends Target> = Elements[T];
 
 /** Every element shape the engine can produce. */
 export type MeasuredElement = Element;
+
+/** A rule's identity, typed so `target` decides the element its fields receive. */
+export const defineRule = <T extends Target, K extends Kind = "noul">(
+  spec: RuleSpec<T, K>,
+): RuleSpec<T, K> => spec;

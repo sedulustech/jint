@@ -4,6 +4,7 @@
  * already consumes; every function field is called in exactly one place here.
  */
 
+import { defineRule } from "@jint/contract";
 import { TARGET_KIND } from "../grammars/shared.ts";
 import type {
   AnyRuleSpec,
@@ -20,12 +21,8 @@ import type {
 } from "@jint/contract";
 
 // The spec's field types live in the contract, where a domain package can reach them.
+export { defineRule };
 export type { AnyRuleSpec, Composable, Elements, Kind, RuleLike, RuleSchemaOf, RuleSpec, Target };
-
-/** A rule's identity, typed so `target` decides the element its fields receive. */
-export const defineRule = <T extends Target, K extends Kind = "noul">(
-  spec: RuleSpec<T, K>,
-): RuleSpec<T, K> => spec;
 
 /** An element the load-time check can hand a composing function before any unit exists. */
 const SYNTHETIC_SPAN: Span = {
