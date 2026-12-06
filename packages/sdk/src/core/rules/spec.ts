@@ -20,7 +20,8 @@ import type {
 } from "@jint/contract";
 
 /** A field whose value may be composed from the measured element. */
-export type Composable<T, E> = T | ((element: E) => T);
+/** A field's value, or a function of the element and the text the classifier reads. */
+export type Composable<T, E> = T | ((element: E, text: string) => T);
 
 /** One element shape per target the engine can produce. */
 export interface Elements {
@@ -88,17 +89,23 @@ export function syntheticElement(target: Target | string): Element {
 export function resolveRuleSpec<T extends Target, K extends Kind>(
   spec: RuleSpec<T, K>,
   element: NoInfer<Elements[T]>,
+  text: string,
 ): RuleSchema;
-export function resolveRuleSpec(spec: RuleSchema, element: Element): RuleSchema;
-export function resolveRuleSpec(spec: AnyRuleSpec, element: Element): RuleSchema;
-export function resolveRuleSpec(spec: AnyRuleSpec | RuleSchema, element: Element): RuleSchema {
+export function resolveRuleSpec(spec: RuleSchema, element: Element, text: string): RuleSchema;
+export function resolveRuleSpec(spec: AnyRuleSpec, element: Element, text: string): RuleSchema;
+export function resolveRuleSpec(
+  spec: AnyRuleSpec | RuleSchema,
+  element: Element,
+  text: string,
+): RuleSchema {
   const instructions =
     typeof spec.instructions === "function"
-      ? spec.instructions(element as never)
+      ? spec.instructions(element as never, text)
       : spec.instructions;
   const criteria =
-    typeof spec.criteria === "function" ? spec.criteria(element as never) : spec.criteria;
-  const handle = typeof spec.handle === "function" ? spec.handle(element as never) : spec.handle;
+    typeof spec.criteria === "function" ? spec.criteria(element as never, text) : spec.criteria;
+  const handle =
+    typeof spec.handle === "function" ? spec.handle(element as never, text) : spec.handle;
   const resolved: Record<string, unknown> = { ...spec };
   if (instructions !== undefined || "instructions" in spec) resolved.instructions = instructions;
   if (criteria !== undefined || "criteria" in spec) resolved.criteria = criteria;
@@ -107,6 +114,6 @@ export function resolveRuleSpec(spec: AnyRuleSpec | RuleSchema, element: Element
 }
 
 /** The load-time resolver a compiled rule carries when its fields are composed from the element. */
-export function resolverForSpec(spec: AnyRuleSpec): (element: Element) => RuleSchema {
-  return (element) => resolveRuleSpec(spec, element);
+export function resolverForSpec(spec: AnyRuleSpec): (element: Element, text: string) => RuleSchema {
+  return (element, text) => resolveRuleSpec(spec, element, text);
 }

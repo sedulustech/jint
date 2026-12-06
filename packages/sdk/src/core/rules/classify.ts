@@ -55,8 +55,8 @@ export function questionId(ruleName: string, blockId: string): string {
   return `${ruleName} in ${blockId}`;
 }
 
-function questionSpec(rule: Rule, element: Element): QuestionSchema {
-  const resolved = rule.resolve?.(element);
+function questionSpec(rule: Rule, element: Element, text: string): QuestionSchema {
+  const resolved = rule.resolve?.(element, text);
   const instructions = resolved?.instructions ?? rule.instructions;
   if (rule.kind === "score") {
     const criteria = resolved === undefined ? rule.criteria : resolved.criteria;
@@ -81,12 +81,13 @@ export function compileRuleQuestions(
   rules: readonly Rule[],
   unitId: string,
   element: Element = fileElement(unitId, ""),
+  text = "",
 ): QuestionBatch {
   const questions: Record<string, QuestionSchema> = {};
   const attribution = new Map<string, QuestionAttribution>();
   for (const rule of rules) {
     const id = questionId(rule.name, unitId);
-    questions[id] = questionSpec(rule, element);
+    questions[id] = questionSpec(rule, element, text);
     attribution.set(id, { rule: rule.name, blockId: unitId });
   }
   return { questions, attribution };
@@ -99,11 +100,12 @@ export function compileRuleQuestions(
 export function compileElementQuestions(
   rules: readonly Rule[],
   subject: Element | string,
+  text = "",
 ): Record<string, QuestionSchema> {
   const element = typeof subject === "string" ? syntheticElement(subject) : subject;
   const questions: Record<string, QuestionSchema> = {};
   for (const rule of rules) {
-    questions[rule.name] = questionSpec(rule, element);
+    questions[rule.name] = questionSpec(rule, element, text);
   }
   return questions;
 }
@@ -220,7 +222,12 @@ export async function* classifyUnit(
     unit.state,
     rules,
     (group) =>
-      compileRuleQuestions(group, unitId, fileElement(unitId, unit.state.content)).questions,
+      compileRuleQuestions(
+        group,
+        unitId,
+        fileElement(unitId, unit.state.content),
+        unit.state.content,
+      ).questions,
     classifier,
     unit.state.path,
   );
@@ -708,7 +715,7 @@ function callTokens(job: ElementJob, statePath: string, charsPerToken?: number):
     const state = classifiedState({ path: statePath, source: job.source, id: job.id }, withPath);
     largest = Math.max(
       largest,
-      estimateTokens(state, compileElementQuestions(group, job.element), charsPerToken),
+      estimateTokens(state, compileElementQuestions(group, job.element, job.source), charsPerToken),
     );
   }
   return largest;
@@ -725,11 +732,11 @@ async function classifyElementJob(
   events: ClassifyEvent[],
 ): Promise<boolean> {
   const input = `${statePath}#${job.id}`;
-  const questions = compileElementQuestions(job.rules, job.element);
+  const questions = compileElementQuestions(job.rules, job.element, job.source);
   const elementReply = await askByPath(
     classifiedState({ path: statePath, source: job.source, id: job.id }),
     job.rules,
-    (group) => compileElementQuestions(group, job.element),
+    (group) => compileElementQuestions(group, job.element, job.source),
     classifier,
     input,
   );
@@ -790,7 +797,9 @@ async function classifyWholeUnit(
   const unitReply = await askByPath(
     state,
     wholeRules,
-    (group) => compileRuleQuestions(group, fileId, fileElement(fileId, state.content)).questions,
+    (group) =>
+      compileRuleQuestions(group, fileId, fileElement(fileId, state.content), state.content)
+        .questions,
     classifier,
     state.path,
   );
@@ -870,8 +879,12 @@ export async function classifyFile(
       : wholeRules.length > 0 &&
         estimateTokens(
           state,
-          compileRuleQuestions(wholeRules, state.id, fileElement(state.id, state.content))
-            .questions,
+          compileRuleQuestions(
+            wholeRules,
+            state.id,
+            fileElement(state.id, state.content),
+            state.content,
+          ).questions,
           options.charsPerToken,
         ) > fileLimit);
   const fileOversizedNote =

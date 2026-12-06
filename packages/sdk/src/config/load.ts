@@ -293,7 +293,7 @@ function prepareRuleEntry(entry: unknown, source: string, index: number): Prepar
   const spec = entry as AnyRuleSpec;
   let resolved: ReturnType<typeof resolveRuleSpec>;
   try {
-    resolved = resolveRuleSpec(spec, syntheticElement(target));
+    resolved = resolveRuleSpec(spec, syntheticElement(target), "");
   } catch (thrown) {
     const detail = thrown instanceof Error ? thrown.message : String(thrown);
     throw new SetupError(

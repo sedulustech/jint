@@ -174,6 +174,7 @@ interface RuleBase {
    */
   readonly resolve?: (
     element: import("@jint/contract").Element,
+    text: string,
   ) => import("@jint/contract").RuleSchema;
 }
 

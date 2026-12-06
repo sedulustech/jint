@@ -783,7 +783,7 @@ function handleFor(
 ): Rule["handle"] | undefined {
   if (rule === undefined) return undefined;
   if (rule.resolve === undefined || element === undefined) return rule.handle;
-  const schema = rule.resolve(element);
+  const schema = rule.resolve(element, "");
   return compileDataHandle(
     schema.handle,
     rule.name,
