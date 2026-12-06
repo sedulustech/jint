@@ -12,7 +12,6 @@ import type {
   Element,
   Elements,
   Kind,
-  RuleLike,
   RuleSchema,
   RuleSchemaOf,
   RuleSpec,
@@ -22,7 +21,7 @@ import type {
 
 // The spec's field types live in the contract, where a domain package can reach them.
 export { defineRule };
-export type { AnyRuleSpec, Composable, Elements, Kind, RuleLike, RuleSchemaOf, RuleSpec, Target };
+export type { AnyRuleSpec, Composable, Elements, Kind, RuleSchemaOf, RuleSpec, Target };
 
 /** An element the load-time check can hand a composing function before any unit exists. */
 const SYNTHETIC_SPAN: Span = {

@@ -9,7 +9,6 @@ export type {
   Elements,
   Kind,
   MeasuredElement,
-  RuleLike,
   RuleSchemaOf,
   RuleSpec,
   Target,

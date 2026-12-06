@@ -67,9 +67,6 @@ export interface RuleSpec<T extends Target, K extends Kind = "noul"> extends Spe
  */
 export type AnyRuleSpec = { [T in Target]: { [K in Kind]: RuleSpec<T, K> }[Kind] }[Target];
 
-/** A declarative rule as a config writes it, or one composed from the element. */
-export type RuleLike = RuleSchema | AnyRuleSpec;
-
 /** The element a target selects, for the parameter of a composing field. */
 export type ElementOf<T extends Target> = Elements[T];
 
