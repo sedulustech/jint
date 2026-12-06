@@ -5,8 +5,8 @@ import { REPO_BLOB } from "./consts";
 
 const DOCS_DIR = "docs";
 const DOCS_ROOT = fileURLToPath(new URL("../../../docs/", import.meta.url));
-// the docs the site renders: the top-level ones and the use cases, nested by technology; docs/designs
-// and the rest stay on GitHub
+// the docs the site renders: the top-level ones and the use cases, nested by technology; any other
+// nested doc stays on GitHub
 const PAGE = /^(?:[^/]+|guides\/[^/]+|use-cases\/.+|reference\/[^/]+)\.md$/;
 
 /**

@@ -8,7 +8,7 @@ const docsDir = new URL("../../../docs/", import.meta.url).pathname;
 function pagesUnder(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
     const path = join(dir, entry);
-    if (statSync(path).isDirectory()) return entry === "designs" ? [] : pagesUnder(path);
+    if (statSync(path).isDirectory()) return pagesUnder(path);
     return path.endsWith(".md") ? [relative(docsDir, path).slice(0, -".md".length)] : [];
   });
 }

@@ -13,7 +13,7 @@ const staticPages = ["web/src/pages/*.astro", "src/pages/*.astro"];
 const pages = [...staticPages, "docs/**/*.md"];
 // is_doc_title_vague and is_doc_description_complete read these parts of a doc
 const docsHaveTheirOwn = new Set(["is_title_informative", "is_description_complete"]);
-const unindexed = ["web/src/pages/404.astro", "src/pages/404.astro", "docs/designs/**"];
+const unindexed = ["web/src/pages/404.astro", "src/pages/404.astro"];
 const useCases = ["docs/use-cases/**/*.md", "docs/examples/**/*.md"];
 
 export default {
@@ -36,7 +36,7 @@ export default {
         if (rule.name === "lacks_rule_link" || rule.name === "has_code_comment") {
           return { ...rule, include: ["docs/use-cases/**/*.md"] };
         }
-        return { ...rule, include: ["docs/**/*.md"], exclude: ["docs/designs/**"] };
+        return { ...rule, include: ["docs/**/*.md"] };
       }),
     ],
     exclude: ["**/dist/**", "**/node_modules/**"],

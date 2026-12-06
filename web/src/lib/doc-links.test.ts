@@ -18,9 +18,9 @@ describe("docLink", () => {
     );
   });
 
-  test("a doc under designs/ stays on GitHub, as does any nested doc the site does not render", () => {
-    expect(docLink("designs/rule-domains.md")).toBe(
-      "https://github.com/sedulustech/jint/blob/main/docs/designs/rule-domains.md",
+  test("a nested doc the site does not render stays on GitHub", () => {
+    expect(docLink("notes/rule-domains.md")).toBe(
+      "https://github.com/sedulustech/jint/blob/main/docs/notes/rule-domains.md",
     );
   });
 

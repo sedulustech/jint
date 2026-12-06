@@ -20,14 +20,13 @@ const REMOVED =
   /JINT_PROVIDER|JINT_MODEL|JINT_OPENAI_API_KEY|JINT_AI_GATEWAY_API_KEY|decision-model|decisionModelAdapter|resolveProvider|assertProviderKey|ai-gateway\.vercel|startMockGateway|jint:defaults|@jint\/defaults|packages\/defaults|\bdefaultRules\b|is_filename_fitting/;
 
 const ALLOWED: string[] = [
-  "docs/designs/", // design notes record what was removed and why
-  "AGENTS.md", // names the rule's earlier name in the calibration precedent
-  "packages/rules/naming/src/index.ts", // the rename note on has_filename_mismatch
-  "packages/sdk/src/ui/request-file.ts", // the legacy/gateway-shape reader
-  "packages/sdk/src/ui/request-file.test.ts", // its tests
-  "packages/app/tests/fixtures/", // recorded runs, legacy shape included
-  "packages/sdk/src/core/provider/endpoint.test.ts", // proves the removed variables are ignored
-  "packages/sdk/src/core/provider/removed-names.guard.test.ts", // this guard
+  "AGENTS.md",
+  "packages/rules/naming/src/index.ts",
+  "packages/sdk/src/ui/request-file.ts",
+  "packages/sdk/src/ui/request-file.test.ts",
+  "packages/app/tests/fixtures/",
+  "packages/sdk/src/core/provider/endpoint.test.ts",
+  "packages/sdk/src/core/provider/removed-names.guard.test.ts",
 ];
 
 const allowed = (path: string): boolean => ALLOWED.some((a) => path === a || path.startsWith(a));

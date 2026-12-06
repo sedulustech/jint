@@ -1,8 +1,7 @@
 /**
  * The docs that ship with jint: the repo's docs/ pages, embedded in the package (and in the
- * compiled binary) as text, so an agent with only the CLI reads the same pages the site shows.
- * `docs/designs` stays out: those are notes, not pages. A guard test fails when a page is neither
- * embedded here nor left out on purpose.
+ * compiled binary) as text, so an agent with only the CLI reads the same pages the site shows. A
+ * guard test fails when a page is neither embedded here nor left out on purpose.
  */
 
 import docByog from "../../../docs/byog.md" with { type: "text" };
@@ -86,7 +85,6 @@ export function listDocs(): { name: string; description: string }[] {
   }));
 }
 
-/** One doc's body by name (`config`, `reference/cli`), or null when there is none. */
 export function readDoc(name: string): string | null {
   const markdown = DOC_FILES[name.replace(/\.md$/, "")];
   return markdown === undefined ? null : bodyOf(markdown);
