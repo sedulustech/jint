@@ -85,7 +85,7 @@ export interface ImportElement extends ElementBase {
   readonly kind: "import";
 }
 
-export interface AutonomousElement extends ElementBase {
+export interface GrammarElement extends ElementBase {
   readonly kind: string & {};
   readonly name?: string;
 }
@@ -110,7 +110,7 @@ export type Element =
   | BindingElement
   | ImportElement
   | CommentElement
-  | AutonomousElement;
+  | GrammarElement;
 
 export interface ClassifiedAnswer {
   readonly value: number;

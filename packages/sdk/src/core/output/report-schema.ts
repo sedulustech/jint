@@ -39,7 +39,7 @@ export const ELEMENT_SCHEMA = Type.Union([
     name: Type.Optional(Type.String()),
   }),
   Type.Object({ kind: Type.Literal("import"), ...ELEMENT_BASE }),
-  // the open namespace: an autonomous capture's element - kind is its capture name
+  // the open namespace: a grammar capture's element - kind is its capture name
   Type.Object({ kind: Type.String(), ...ELEMENT_BASE, name: Type.Optional(Type.String()) }),
   Type.Object({
     kind: Type.Literal("comment"),
