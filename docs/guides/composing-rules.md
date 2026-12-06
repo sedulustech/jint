@@ -24,7 +24,7 @@ The model answers about the thing it can name.
 `defineRule` takes a rule whose three judged fields may be functions of the element.
 
 ```ts
-import { defineRule, type RuleLike } from "@jint/contract";
+import { defineRule } from "@jint/contract";
 import { version } from "node:process";
 
 export const should_use_stdlib = defineRule({
@@ -49,7 +49,7 @@ export const should_use_stdlib = defineRule({
   },
 });
 
-export const rules: readonly RuleLike[] = [should_use_stdlib];
+export const rules = [should_use_stdlib];
 ```
 
 `target` decides the type of the parameter. With `target: "functions"` the parameter is a
