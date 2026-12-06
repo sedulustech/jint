@@ -30,7 +30,7 @@ const STATIC_RULE = defineRule({
 
 describe("resolveRuleSpec", () => {
   test("a static rule produces the same schema it always did", () => {
-    const resolved = resolveRuleSpec(STATIC_RULE, functionElement("one_job")) as unknown;
+    const resolved = resolveRuleSpec(STATIC_RULE, functionElement("one_job"), "") as unknown;
     expect(resolved).toEqual(STATIC_RULE);
   });
 
@@ -42,8 +42,8 @@ describe("resolveRuleSpec", () => {
       criteria: { true: "It does.", false: "It does not." },
       handle: { warn: { greater_than: 0.6 } },
     });
-    const first = resolveRuleSpec(rule, functionElement("fileExtension")).instructions;
-    const second = resolveRuleSpec(rule, functionElement("uniqueValues")).instructions;
+    const first = resolveRuleSpec(rule, functionElement("fileExtension"), "").instructions;
+    const second = resolveRuleSpec(rule, functionElement("uniqueValues"), "").instructions;
     expect(first).toContain("fileExtension()");
     expect(second).toContain("uniqueValues()");
     expect(first).not.toBe(second);
@@ -57,11 +57,27 @@ describe("resolveRuleSpec", () => {
       criteria: (fn) => ({ true: `${fn.name} does two jobs.`, false: `${fn.name} does one.` }),
       handle: () => ({ warn: { greater_than: 0.4 } }),
     });
-    expect(resolveRuleSpec(rule, functionElement("loadConfig"))).toMatchObject({
+    expect(resolveRuleSpec(rule, functionElement("loadConfig"), "")).toMatchObject({
       instructions: "Is loadConfig too broad?",
       criteria: { true: "loadConfig does two jobs.", false: "loadConfig does one." },
       handle: { warn: { greater_than: 0.4 } },
     });
+  });
+
+  test("a composed field reads the text the classifier will be given", () => {
+    const rule = defineRule({
+      name: "asks_about_the_document",
+      target: "files",
+      instructions: (_file, text) => `The document has ${text.split("\n\n").length} paragraphs.`,
+      criteria: { true: "t", false: "f" },
+      handle: { warn: { greater_than: 0.5 } },
+    });
+    const resolved = resolveRuleSpec(
+      rule,
+      syntheticElement("files") as never,
+      "one\n\ntwo\n\nthree",
+    );
+    expect(resolved.instructions).toBe("The document has 3 paragraphs.");
   });
 
   test("a target outside Elements does not typecheck", () => {
