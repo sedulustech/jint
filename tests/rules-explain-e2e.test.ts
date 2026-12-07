@@ -22,6 +22,38 @@ const FIXTURE = [
   "",
 ].join("\n");
 
+const KINDS_CONFIG = `
+import { defineRule } from "jint:sdk";
+
+const picks_a_shape = defineRule({
+  name: "picks_a_shape",
+  target: "functions",
+  kind: "choice",
+  instructions: (fn) => \`Which shape does \\\`\${fn.name}\\\` have?\`,
+  criteria: { single: "One expression.", block: "A body of statements." },
+  handle: { choices: { single: "pass", block: { level: "warn", message: "Split it." } } },
+});
+
+const grades_effort = defineRule({
+  name: "grades_effort",
+  target: "functions",
+  kind: "score",
+  instructions: "How much effort does a reader need?",
+  criteria: ["Easy.", "Moderate.", "Hard."],
+  handle: { map: ["pass", "warn", { level: "error", message: "Decompose it." }] },
+});
+
+const judges_the_file = defineRule({
+  name: "judges_the_file",
+  target: "files",
+  instructions: "Is this file one subject?",
+  criteria: { true: "One subject.", false: "More than one." },
+  handle: { warn: { greater_than: 0.5 } },
+});
+
+export default { input: "fixture.ts", rules: { use: [picks_a_shape, grades_effort, judges_the_file] } };
+`;
+
 const CONFIG = `
 import { defineRule } from "jint:sdk";
 
@@ -36,12 +68,12 @@ const names_its_work = defineRule({
 export default { input: "fixture.ts", rules: { use: [names_its_work] } };
 `;
 
-function setup(): string {
-  const dir = join(DIR, "project");
+function setup(config = CONFIG, name = "project"): string {
+  const dir = join(DIR, name);
   rmScratchTree(dir);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "fixture.ts"), FIXTURE);
-  writeFileSync(join(dir, "jint.config.ts"), CONFIG);
+  writeFileSync(join(dir, "jint.config.ts"), config);
   return dir;
 }
 
@@ -68,6 +100,33 @@ describe("cli: rules explain", () => {
     const explained = JSON.parse(r.stdout) as { input: string; schema: { instructions: string } }[];
     expect(explained).toHaveLength(2);
     expect(explained[0]!.schema.instructions).toContain("`alpha`");
+  });
+
+  test("a choice rule prints its options and the tier each one carries", async () => {
+    const dir = setup(KINDS_CONFIG, "choice");
+    const r = await runCli(["rules", "explain", "picks_a_shape", "fixture.ts"], { cwd: dir });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("choice map: single pass / block warn");
+    expect(r.stdout).toContain("single  One expression.");
+    expect(r.stdout).toContain("asks: Which shape does `alpha` have?");
+  });
+
+  test("a score rule prints its rubric and a messaged tier as a level, not an object", async () => {
+    const dir = setup(KINDS_CONFIG, "score");
+    const r = await runCli(["rules", "explain", "grades_effort", "fixture.ts"], { cwd: dir });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain('level map: pass / warn / error · "Decompose it."');
+    expect(r.stdout).toContain("2  Hard.");
+    expect(r.stdout).not.toContain("[object Object]");
+  });
+
+  test("a files rule prints one block for the file itself", async () => {
+    const dir = setup(KINDS_CONFIG, "files");
+    const r = await runCli(["rules", "explain", "judges_the_file", "fixture.ts"], { cwd: dir });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("fixture.ts  (file, L1)");
+    expect(r.stdout).toContain("asks: Is this file one subject?");
+    expect(r.stdout.match(/asks: /g)).toHaveLength(1);
   });
 
   test("an unknown rule names what the config does declare", async () => {
