@@ -151,7 +151,14 @@ demands action.
   the request. Distinct from the question's id, which the run records beside the request.
 - **question** — one classified judgment request sent to the model about one state: the claim to judge plus the state it judges.
 - **rule** — the classifying mechanism: name, criteria, target, classify, handle. Rules fire;
-  findings result.
+  findings result. A rule has three lifecycles: its declaration, its composition for one subject,
+  and the answer to the question it composed.
+- **rule composition** — the schema a rule produces for one subject: the instructions, criteria and
+  handle that one question and one finding use. A field that is a function is called once here, and
+  the result is checked against the rule schema before it is sent. Load never sees it.
+- **rule declaration** — a rule as a config writes it: name, target, kind, scope, and its question
+  fields, each a value or a function of the subject. Load checks its shape only; the body of a
+  function is not read there.
 - **request** — the recorded classifier call: the exact bytes sent to the model and the
   response, plus metadata (ts, status). Software terminology, deliberately broad. Distinct from question: a request is the recorded CALL
   (what the model saw and answered); a question is one judgment inside it.
