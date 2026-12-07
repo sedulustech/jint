@@ -18,7 +18,15 @@ function opText(c: { greater_than?: number; less_than?: number }): string {
 function handleLine(h: import("@jint/contract").HandlerData | undefined): string {
   if (h === undefined) return "no handle (classification only)";
   if ("map" in h) {
-    return "level map: " + h.map.join(" / ");
+    // a score level is a bare level, or a tier with its own message: render both, as the choice map
+    const line =
+      "level map: " + h.map.map((t) => (typeof t === "string" ? t : t.level)).join(" / ");
+    const messages = h.map.flatMap((t) =>
+      typeof t !== "string" && t.message !== undefined ? [t.message] : [],
+    );
+    return messages.length > 0
+      ? line + " · " + messages.map((m) => '"' + m + '"').join(" · ")
+      : line;
   }
   if ("choices" in h) {
     // one tier per option label: the levels inline, the messages after them

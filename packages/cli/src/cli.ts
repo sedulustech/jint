@@ -150,14 +150,14 @@ export const FLAGS = {
     arg: "<file.scm>",
     blurb: "extraction queries that replace the grammar's",
     example: "--queries my.scm",
-    verbs: ["capture"],
+    verbs: ["capture", "rules"],
   },
   "--grammar": {
     type: "string",
     arg: "<dir>",
     blurb: "a custom grammar for this call",
     example: "--grammar ./grammars/ini",
-    verbs: ["capture"],
+    verbs: ["capture", "rules"],
   },
   "--last": {
     type: "string",
@@ -350,7 +350,7 @@ export const VERBS = {
   rules: {
     example: "jint rules explain is_greppable src/",
     blurb: "compose one rule's question for the subjects a path holds",
-    flags: ["json", "config"],
+    flags: ["json", "config", "queries", "grammar"],
   },
 } as const;
 
@@ -1337,7 +1337,13 @@ async function rulesVerb(cliArgs: CliArgs, rest: readonly string[]): Promise<num
   }
   const targets = paths.length > 0 ? paths : [resolvedConfig.input ?? ""];
   try {
-    const questions = await explain({ config: resolvedConfig, rule: ruleName, paths: targets });
+    const questions = await explain({
+      config: resolvedConfig,
+      rule: ruleName,
+      paths: targets,
+      queries: cliArgs.queries,
+      grammar: cliArgs.grammar,
+    });
     if (cliArgs.json === true) {
       process.stdout.write(JSON.stringify(questions, null, 2) + "\n");
       return EXIT.ok;

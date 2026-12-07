@@ -136,7 +136,7 @@ describe("VERBS — the verb table and one-level resolution", () => {
 
   test("flag scope is table-driven both ways: a flag's verbs marker, a verb's flags list", () => {
     expect(verbFlagProblem("run", { queries: "w.scm" })).toBe(
-      "--queries is a capture flag - see jint --help",
+      "--queries is a capture/rules flag - see jint --help",
     );
     expect(verbFlagProblem("capture", { disable: ["x"] })).toBe(
       "--disable does not apply to capture - see jint --help",
