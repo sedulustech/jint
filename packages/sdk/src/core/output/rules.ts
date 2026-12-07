@@ -60,9 +60,6 @@ export function describeRule(rule: Rule): string {
   const h = handleLine(rule);
   lines.push("  " + h);
   const schema = rule.schema;
-  if (schema?.instructions !== undefined) {
-    lines.push("  asks: " + schema.instructions);
-  }
   if (schema !== undefined && "criteria" in schema) {
     const c = schema.criteria;
     if ("true" in c && "false" in c) {

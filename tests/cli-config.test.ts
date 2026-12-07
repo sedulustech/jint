@@ -49,7 +49,10 @@ describe("cli: --dry-run prints the rules that would run, without classifying", 
     expect(err).toContain("jint: measuring with 2 rules");
     expect(err).toContain("is_function_srp  [functions]");
     expect(err).toContain("will_comment_drift  [comments]");
-    expect(err).toContain("asks: "); // full criteria prose, not just names
+    // The block carries each rule's boundary, not its question: a composed rule's question exists
+    // only per subject, so one line in this block could not stand for all of them.
+    expect(err).toContain("The unit performs one cohesive responsibility");
+    expect(err).not.toContain("asks:");
     expect(err).not.toContain("is_greppable"); // third rule never declared, never printed
     expect(
       Bun.spawnSync(["bash", "-c", "test ! -e tmp/requests && echo none"], { cwd: tmpDir })
