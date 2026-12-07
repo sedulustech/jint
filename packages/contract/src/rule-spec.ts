@@ -1,0 +1,102 @@
+/**
+ * A rule declaration is the declarative rule plus one option: any of its three composable fields
+ * may be a function of the element being measured. It lives in the contract, not the SDK, so a rule
+ * domain needs no dependency on the engine to author one.
+ */
+
+import type {
+  BindingElement,
+  ClassElement,
+  CommentElement,
+  Element,
+  FileElement,
+  FunctionElement,
+  ImportElement,
+  MethodElement,
+  TypeElement,
+} from "./report.ts";
+import type { RuleSchema as DeclaredRule } from "./schema.ts";
+
+/** A field's value, or a function of the element and the text read by the classifier. */
+export type Composable<T, E> = T | ((element: E, text: string) => T);
+
+/** One element shape per target the engine can produce. */
+export interface Elements {
+  files: FileElement;
+  functions: FunctionElement;
+  classes: ClassElement;
+  methods: MethodElement;
+  types: TypeElement;
+  bindings: BindingElement;
+  definitions: FunctionElement | MethodElement | ClassElement | TypeElement | BindingElement;
+  comments: CommentElement;
+  "loose-comments": CommentElement;
+  imports: ImportElement;
+}
+
+/** A target the engine can route; a plugin adds one by declaring more of `Elements`. */
+export type Target = keyof Elements;
+
+/** The three question kinds a rule can take; `kind` absent means noul. */
+export type Kind = NonNullable<DeclaredRule["kind"]>;
+
+export type RuleSchemaOf<K extends Kind> = K extends "noul"
+  ? Extract<DeclaredRule, { kind?: "noul" }>
+  : Extract<DeclaredRule, { kind: K }>;
+
+type DeclarationFields<T extends Target, K extends Kind> = {
+  [P in "instructions" | "criteria" | "handle"]: Composable<RuleSchemaOf<K>[P], Elements[T]>;
+};
+
+/** A rule whose fields may be composed from the element it measures. */
+export interface RuleDeclaration<
+  T extends Target,
+  K extends Kind = "noul",
+> extends DeclarationFields<T, K> {
+  readonly name: string;
+  readonly target: T;
+  readonly kind?: K;
+  readonly include?: readonly string[];
+  readonly exclude?: readonly string[];
+  readonly includePath?: boolean;
+}
+
+/** The widest declaration a resolver accepts; use the generic form when the target is known. */
+export type AnyRuleDeclaration = RuleDeclaration<Target, Kind>;
+
+export const defineRule = <T extends Target, K extends Kind = "noul">(
+  declaration: RuleDeclaration<T, K>,
+): RuleDeclaration<T, K> => declaration;
+
+/**
+ * Resolve a declaration for one element: the only place that reads a composable field. A literal
+ * passes through unchanged, so a declared rule produces the schema it was written with.
+ */
+export function resolveDeclaration<T extends Target, K extends Kind>(
+  declaration: RuleDeclaration<T, K>,
+  element: NoInfer<Elements[T]>,
+  text: string,
+): DeclaredRule;
+export function resolveDeclaration(
+  declaration: DeclaredRule,
+  element: Element,
+  text: string,
+): DeclaredRule;
+export function resolveDeclaration(
+  declaration: AnyRuleDeclaration,
+  element: Element,
+  text: string,
+): DeclaredRule;
+export function resolveDeclaration(
+  declaration: AnyRuleDeclaration | DeclaredRule,
+  element: Element,
+  text: string,
+): DeclaredRule {
+  const { instructions, criteria, handle } = declaration;
+  const resolved: Record<string, unknown> = { ...declaration };
+  if (typeof instructions === "function")
+    resolved.instructions = instructions(element as never, text);
+  if (typeof criteria === "function") resolved.criteria = criteria(element as never, text);
+  if (typeof handle === "function") resolved.handle = handle(element as never, text);
+  return resolved as DeclaredRule;
+}
