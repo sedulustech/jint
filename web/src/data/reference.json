@@ -907,6 +907,22 @@
           "example": "jint rules explain is_greppable src/ --config ci/jint.config.json"
         },
         {
+          "id": "flag-rules-queries",
+          "level": 4,
+          "name": "--queries",
+          "pills": ["`<file.scm>`"],
+          "body": "extraction queries that replace the grammar's",
+          "example": "jint rules explain is_greppable src/ --queries my.scm"
+        },
+        {
+          "id": "flag-rules-grammar",
+          "level": 4,
+          "name": "--grammar",
+          "pills": ["`<dir>`"],
+          "body": "a custom grammar for this call",
+          "example": "jint rules explain is_greppable src/ --grammar ./grammars/ini"
+        },
+        {
           "id": "flag-rules-json",
           "level": 4,
           "name": "--json",

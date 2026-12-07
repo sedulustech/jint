@@ -28,8 +28,12 @@ export interface ExplainedQuestion {
 export interface ExplainOptions {
   readonly config: ResolvedConfig;
   readonly rule: string;
-  /** Named files: one entry per file for a files rule, one per matching element otherwise. */
+  /** Named files: one entry per file for a files target, one per matching element otherwise. */
   readonly paths: readonly string[];
+  /** A custom queries.scm, as capture takes one: the grammar's own extraction. */
+  readonly queries?: string;
+  /** A custom grammar directory, as capture takes one. */
+  readonly grammar?: string;
 }
 
 function ruleNamed(config: ResolvedConfig, name: string): Rule {
@@ -57,15 +61,18 @@ export async function explain(options: ExplainOptions): Promise<ExplainedQuestio
   const rule = ruleNamed(options.config, options.rule);
   const targets = Array.isArray(rule.target) ? rule.target : [rule.target];
   const judged: ExplainedQuestion[] = [];
+  const captureConfigured = captureFor(options.config, { rule: rule.name });
   for (const path of options.paths) {
+    // A target list may name files and elements: each side contributes its own subjects.
     if (targets.includes("files")) {
       const content = await Bun.file(path).text();
       const schema = composeRule(rule, fileElement(path, content), content, path).schema;
       judged.push({ rule: rule.name, input: path, target: "file", line: 1, schema });
-      continue;
     }
+    const elementTargets = targets.filter((target) => target !== "files");
+    if (elementTargets.length === 0) continue;
     // captureFor applies the rule's own target and scope, the same selection a run makes.
-    const elements = await captureFor(options.config, { rule: rule.name })(path);
+    const elements = await captureConfigured(path, options.queries, options.grammar);
     for (const element of elements) {
       if (element.matches !== true) continue;
       const input = `${element.input}#${element.label}`;

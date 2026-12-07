@@ -321,6 +321,26 @@ _`<path>`_
 jint rules explain is_greppable src/ --config ci/jint.config.json
 ```
 
+#### `--queries`
+
+extraction queries that replace the grammar's
+
+_`<file.scm>`_
+
+```sh
+jint rules explain is_greppable src/ --queries my.scm
+```
+
+#### `--grammar`
+
+a custom grammar for this call
+
+_`<dir>`_
+
+```sh
+jint rules explain is_greppable src/ --grammar ./grammars/ini
+```
+
 #### `--json`
 
 print the report as JSON
