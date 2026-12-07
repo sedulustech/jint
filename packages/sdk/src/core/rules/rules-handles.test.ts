@@ -13,8 +13,13 @@ const catalog: Record<string, Rule> = Object.fromEntries(
 );
 
 /** The severity a rule's handler returns for a value (null = silent). */
-const sev = (rule: Rule | undefined, v: number): string | null =>
-  rule === undefined ? null : (handleOf(rule)({ value: v })?.severity ?? null);
+/** A choice rule tiers one option, so the sweep names the option its criteria declare first. */
+const sev = (rule: Rule | undefined, v: number): string | null => {
+  if (rule === undefined) return null;
+  const schema = rule.schema;
+  const choice = schema?.kind === "choice" ? Object.keys(schema.criteria)[0] : undefined;
+  return handleOf(rule)({ value: v, choice })?.severity ?? null;
+};
 
 describe("handles the corpus gates cannot see", () => {
   test("score-map order: the top level stays error, not re-tiered to pass", () => {

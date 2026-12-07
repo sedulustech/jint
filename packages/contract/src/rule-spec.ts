@@ -5,6 +5,7 @@
  */
 
 import type {
+  GrammarElement,
   BindingElement,
   ClassElement,
   CommentElement,
@@ -32,6 +33,8 @@ export interface Elements {
   comments: CommentElement;
   "loose-comments": CommentElement;
   imports: ImportElement;
+  /** A markdown paragraph: the unit a documentation rule reads. */
+  "markdown:paragraph": GrammarElement;
 }
 
 /** A target the engine can route; a plugin adds one by declaring more of `Elements`. */
@@ -56,7 +59,7 @@ export interface RuleDeclaration<
   readonly name: string;
   readonly target: T;
   /** The question kind; absent means noul, as in the schema. */
-  readonly kind?: RuleSchemaOf<K>["kind"];
+  readonly kind?: K;
   readonly include?: readonly string[];
   readonly exclude?: readonly string[];
   readonly includePath?: boolean;
