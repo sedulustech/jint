@@ -889,6 +889,30 @@
           "pills": [],
           "body": "print a doc that ships with jint",
           "example": "jint docs config"
+        },
+        {
+          "id": "verb-rules",
+          "level": 3,
+          "name": "rules",
+          "pills": [],
+          "body": "compose one rule's question for the subjects a path holds",
+          "example": "jint rules explain is_greppable src/"
+        },
+        {
+          "id": "flag-rules-config",
+          "level": 4,
+          "name": "--config",
+          "pills": ["`<path>`"],
+          "body": "the config file to use",
+          "example": "jint rules explain is_greppable src/ --config ci/jint.config.json"
+        },
+        {
+          "id": "flag-rules-json",
+          "level": 4,
+          "name": "--json",
+          "pills": [],
+          "body": "print the report as JSON",
+          "example": "jint rules explain is_greppable src/ --json"
         }
       ]
     },

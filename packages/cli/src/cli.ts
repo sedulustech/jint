@@ -23,6 +23,8 @@ import {
   SetupError,
   noRulesAdvice,
   captureStreamFor,
+  describeComposition,
+  explain,
   checkRunKnobs,
   recentRuns,
   runsBase,
@@ -344,6 +346,11 @@ export const VERBS = {
     example: "jint docs config",
     blurb: "print a doc that ships with jint",
     flags: [],
+  },
+  rules: {
+    example: "jint rules explain is_greppable src/",
+    blurb: "compose one rule's question for the subjects a path holds",
+    flags: ["json", "config"],
   },
 } as const;
 
@@ -846,9 +853,8 @@ function dispatch(cliArgv: string[]): Dispatch {
     process.stdout.write(`${version}\n`);
     return { exit: EXIT.ok };
   }
-  // The dash-leading rule runs on the FIRST positional before the verb check, so a mistyped
-  // flag (jint --frobnicate a.ts) reports the token, not a verb complaint; a bare '-' names the
-  // input-noun forms. An existing dash-leading path stays a path (run reaches it after `--`).
+  // A mistyped flag must report the token, not a verb complaint, and an existing dash-leading path
+  // stays a path: the check runs before the verb, and only on a token no file claims.
   const firstPositional = parsedCliArgs.positionals[0];
   if (
     firstPositional !== undefined &&
@@ -866,7 +872,7 @@ function dispatch(cliArgv: string[]): Dispatch {
     usageError(
       operands === ""
         ? "a verb is required  - use: jint run (input from the discovered config), jint ui serve, jint capture <path>, jint reclassify <run-id> <input> --rule <name>, jint skills export <path> - see jint --help"
-        : `'${operands}' is not a verb  - use: jint run ${operands} (verbs: run, ui, capture, reclassify, skills, docs - see jint --help)`,
+        : `'${operands}' is not a verb  - use: jint run ${operands} (verbs: run, ui, capture, reclassify, skills, docs, rules - see jint --help)`,
     );
     return { exit: EXIT.unusable };
   }
@@ -1116,6 +1122,7 @@ function otherVerb(cliArgs: CliArgs, verb: { name: string; rest: readonly string
   if (verb.name === "ui") return uiVerb(cliArgs, verb.rest);
   if (verb.name === "capture") return captureVerb(cliArgs, verb.rest);
   if (verb.name === "reclassify") return reclassifyVerb(cliArgs, verb.rest);
+  if (verb.name === "rules") return rulesVerb(cliArgs, verb.rest);
   if (verb.name === "skills") return skillsVerb(verb.rest);
   if (verb.name === "docs") return docsVerb(verb.rest);
   return undefined;
@@ -1307,6 +1314,54 @@ function docsVerb(rest: readonly string[]): number {
   }
   process.stdout.write(body.endsWith("\n") ? body : `${body}\n`);
   return EXIT.ok;
+}
+
+/**
+ * `jint rules explain <rule> [path...]`: what the rule asks, composed for the subjects the paths
+ * hold. The pre-run block cannot print a composed rule's question, so this verb answers the
+ * question a reader has after a finding: what exactly was asked here. It classifies nothing.
+ */
+async function rulesVerb(cliArgs: CliArgs, rest: readonly string[]): Promise<number> {
+  const [action, ruleName, ...paths] = rest;
+  if (action !== "explain" || ruleName === undefined) {
+    usageError(
+      "jint rules takes: explain <rule> [path...]  - e.g. jint rules explain is_greppable src/",
+    );
+    return EXIT.unusable;
+  }
+  let resolvedConfig: ResolvedConfig;
+  try {
+    ({ resolvedConfig } = await loadCliConfig(cliArgs, false));
+  } catch (thrown) {
+    return exitForThrown(thrown);
+  }
+  const targets = paths.length > 0 ? paths : [resolvedConfig.input ?? ""];
+  try {
+    const questions = await explain({ config: resolvedConfig, rule: ruleName, paths: targets });
+    if (cliArgs.json === true) {
+      process.stdout.write(JSON.stringify(questions, null, 2) + "\n");
+      return EXIT.ok;
+    }
+    if (questions.length === 0) {
+      emit({
+        message: `jint: rule '${ruleName}' measures nothing in ${targets.join(", ")}`,
+        kind: "note",
+      });
+      return EXIT.ok;
+    }
+    // The subject first, so the question reads as a question about that element, not about all.
+    // stdout: the block is the verb's product, like --dry-run's.
+    const block: string[] = [];
+    for (const question of questions) {
+      block.push(`${question.input}  (${question.target}, L${question.line})`);
+      block.push(...describeComposition(question.schema).split("\n").slice(1));
+      block.push("  asks: " + question.schema.instructions, "");
+    }
+    process.stdout.write(block.join("\n") + "\n");
+    return EXIT.ok;
+  } catch (thrown) {
+    return exitForThrown(thrown);
+  }
 }
 
 function skillsVerb(rest: readonly string[]): number {
