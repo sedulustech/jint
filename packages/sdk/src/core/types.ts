@@ -158,80 +158,41 @@ export class ClassifyError extends Error {
  */
 export type RuleKind = "noul" | "score" | "choice";
 
-interface RuleBase {
+/**
+ * A rule: one classifier judgment over a subject, plus the composition it produces for that
+ * subject. `kind` says how to read the answer. Composition is a second axis: a declared rule holds
+ * its schema as data and returns it unchanged; a rule whose fields are functions builds the schema
+ * from the element and the text. Both are the same shape, so no reader asks which it has.
+ */
+export interface Rule {
   readonly name: string;
   /**
    * Which unit instances this rule judges; the funnel routes on it (design.md §7.1). A list is the
    * explicit form (the defaults use it); a single name is the one-target shorthand.
    */
   readonly target: RuleTarget | readonly RuleTarget[];
-  /** Reads the full answer, decides whether it matters. */
-  readonly handle: (answer: ClassifiedAnswer) => HandleResult;
-  /**
-   * The declarative data the handle was compiled from; absent when the handle is null or the rule
-   * is custom-tier (code policy). This is what the run manifest snapshots.
-   */
-  readonly handleData?: HandlerData;
   /** Per-rule scoping: glob list; absent = the rule applies to all paths. */
   readonly include?: readonly string[];
   /** Per-rule scoping: glob list; ALWAYS wins over include. */
   readonly exclude?: readonly string[];
   /** True: the model is handed the file's path with the source (see RuleSchema.includePath). */
   readonly includePath?: boolean;
+  readonly kind: RuleKind;
   /**
-   * Resolves this rule's fields for the measured element; absent for a static rule, whose fields
-   * never depend on the subject.
+   * The rule as written, when the config wrote values rather than functions. This is the identity a
+   * digest, the rules list and a manifest describe; absent for a composed rule, which has no single
+   * question, criteria or tier.
    */
-  readonly resolve?: (
+  readonly schema?: import("@jint/contract").RuleSchema;
+  /**
+   * The composition for one subject, built once and checked against the rule schema before it is
+   * sent. Nothing calls it at load: a declaration has no subject and no text.
+   */
+  readonly resolve: (
     element: import("@jint/contract").Element,
     text: string,
   ) => import("@jint/contract").RuleSchema;
 }
-
-/** A noul rule: one yes/no judgment; the value is the yes probability (0..1). */
-export interface NoulRule extends RuleBase {
-  /** Optional: noul is the default kind — an omitted kind means noul. */
-  readonly kind?: "noul";
-  /**
-   * The yes/no question the model answers, specific to the rule's claim. REQUIRED: a generic
-   * fallback question would silently recalibrate every classification. Changing a rule's
-   * instructions is a recalibration event: values move.
-   */
-  readonly instructions: string;
-  /**
-   * The calibrated question, criteria-as-rule: what makes the unit a yes and what makes it a no —
-   * boundary cases belong on the no side. Passes straight through to the question; editing either
-   * side is a recalibration event, since thresholds are anchored to values taken under this text.
-   */
-  readonly criteria: { readonly true: string; readonly false: string };
-}
-
-/**
- * The rubric of a score rule: at least two descriptions indexed by ordered score 0..N. The rubric
- * is ordered, so the scored question is the right primitive; unordered options are a choice rule.
- */
-export type ScoreRubric = readonly [string, string, ...string[]];
-
-/** A score rule: one scored judgment over an ordered rubric; the value is the score (0..N). */
-export interface ScoreRule extends RuleBase {
-  readonly kind: "score";
-  /** The ordered rubric; the question text lives in instructions. */
-  readonly criteria: ScoreRubric;
-  /** The question sentence, judged per element. */
-  readonly instructions: string;
-}
-
-/** The options of a choice rule: option label -> what selecting it means; at least two options. */
-export type ChoiceOptions = Readonly<Record<string, string>>;
-
-export interface ChoiceRule extends RuleBase {
-  readonly kind: "choice";
-  readonly criteria: ChoiceOptions;
-  readonly instructions: string;
-}
-
-/** A rule: one classifier judgment over a state, plus a handle that reads the value. */
-export type Rule = NoulRule | ScoreRule | ChoiceRule;
 
 /**
  * A classification that mattered: it cleared the rule's policy and carries the returned severity.
@@ -330,6 +291,12 @@ export interface Unit {
   readonly kind: UnitKind;
   readonly state: UnitState;
 }
+
+/** The rubric of a score question: at least two descriptions indexed by ordered score 0..N. */
+export type ScoreRubric = readonly [string, string, ...string[]];
+
+/** The options of a choice question: option label -> what selecting it means; at least two. */
+export type ChoiceOptions = Readonly<Record<string, string>>;
 
 export interface NoulQuestionSchema {
   readonly type: "noul";

@@ -133,9 +133,11 @@ async function tryConfig(path: string): Promise<ConfigTry> {
     for (const rule of config.rules) {
       defs.set(rule.name, {
         name: rule.name,
-        instructions: "instructions" in rule ? rule.instructions : undefined,
-        criteria: "criteria" in rule ? rule.criteria : null,
-        handle: ("handleData" in rule ? rule.handleData : undefined) ?? null,
+        instructions: rule.schema?.instructions,
+        criteria:
+          (rule.schema !== undefined && "criteria" in rule.schema ? rule.schema.criteria : null) ??
+          null,
+        handle: rule.schema?.handle ?? null,
       });
     }
     return { defs };

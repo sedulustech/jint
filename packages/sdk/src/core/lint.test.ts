@@ -607,14 +607,11 @@ describe("lint", () => {
   });
 
   test("per-rule scoping: scoped-out elements cost zero calls and are noted", async () => {
-    const scopedRule: Rule = {
+    const scopedRule = mkRule("noul", {
       name: "is_scope_probe",
-      instructions: "q",
-      criteria: { true: "t", false: "f" },
       target: "definitions",
-      handle: () => null,
       exclude: ["tests/**"],
-    };
+    });
     const calls: string[] = [];
     const classifier: Classifier = async (state, questions) => {
       calls.push(state.path);
@@ -647,14 +644,8 @@ describe("lint", () => {
     writeFileSync(`${dir}/keep.ts`, "export function keep(): number { return 1; }\n");
     writeFileSync(`${dir}/drop.ts`, "export function drop(): number { return 2; }\n");
     let probe = 0;
-    const mk = (scope: { include?: string[]; exclude?: string[] }): Rule => ({
-      name: `is_scope_probe_${probe++}`,
-      instructions: "q",
-      criteria: { true: "t", false: "f" },
-      target: "definitions",
-      handle: () => null,
-      ...scope,
-    });
+    const mk = (scope: { include?: string[]; exclude?: string[] }): Rule =>
+      mkRule("noul", { name: `is_scope_probe_${probe++}`, target: "definitions", ...scope });
     const calls = async (config: Record<string, unknown>, only?: string[]): Promise<number> => {
       let n = 0;
       await collectReport(
@@ -980,11 +971,11 @@ describe("lint", () => {
     expect(names).toContain("probe_custom");
     // criteria text matches the compiled rule; handle carries the compiled tiers (+ message field)
     const files = report.rules!.find((r) => r.name === "probe_files")!;
-    expect(files.criteria).toEqual(probeFiles.criteria);
-    expect(files.handle).toEqual(probeFiles.handleData ?? null);
+    expect(files.criteria).toEqual(probeFiles.schema!.criteria);
+    expect(files.handle).toEqual(probeFiles.schema!.handle);
     const scored = report.rules!.find((r) => r.name === "probe_functions")!;
-    expect(scored.criteria).toEqual(probeFunctions.criteria);
-    expect(scored.handle).toEqual(probeFunctions.handleData ?? null);
+    expect(scored.criteria).toEqual(probeFunctions.schema!.criteria);
+    expect(scored.handle).toEqual(probeFunctions.schema!.handle);
     // the custom callback rule is code policy: no declarative criteria or tier form
     const digest = report.rules!.find((r) => r.name === "probe_custom")!;
     expect(digest.criteria).toBeNull();
@@ -1440,13 +1431,7 @@ describe("lint — inline callback rules (content retention, the logical content
     }),
     handle: { warn: { greater_than: 0.1 }, error: { greater_than: 0.2 } },
   };
-  const FILES_RULE = {
-    name: "is_files_retention_probe",
-    kind: "noul" as const,
-    criteria: { true: "t", false: "f" },
-    target: "files" as const,
-    handle: () => null, // never fires: the rule classifies, nothing is actionable
-  };
+  const FILES_RULE = mkRule("noul", { name: "is_files_retention_probe", target: "files" });
   const GOOD = "tests/fixtures/sample-dir/good.ts";
   const isWholeFileCall = (state: AnyState): boolean =>
     "content" in state && typeof state.content === "string";
@@ -1525,15 +1510,7 @@ describe("lint — inline callback rules (content retention, the logical content
         // definitions-target JSON rule keeps the JSON element tier running for both files.
         config: {
           ...baseConfig,
-          rules: [
-            {
-              name: "is_defs_retention_probe",
-              kind: "noul" as const,
-              criteria: { true: "t", false: "f" },
-              target: "definitions" as const,
-              handle: () => null, // never fires: the rule classifies, nothing is actionable
-            } as never,
-          ],
+          rules: [mkRule("noul", { name: "is_defs_retention_probe", target: "definitions" })],
           customRules: [GOOD_TS_PROBE as never],
         },
         input: [FILE, GOOD],
@@ -1565,13 +1542,7 @@ describe("lint — inline callback rules (content retention, the logical content
 describe("lint — walk-first yield ordering (pure JSON)", () => {
   const ORDER_DIR = "tmp/lint-walk-order-test";
   const BROKEN = ORDER_DIR + "/empty.ts"; // parseable but zero elements -> WALK_FAILED
-  const FILES_RULE = {
-    name: "is_files_order_probe",
-    kind: "noul" as const,
-    criteria: { true: "t", false: "f" },
-    target: "files" as const,
-    handle: () => null, // never fires: the rule classifies, nothing is actionable
-  };
+  const FILES_RULE = mkRule("noul", { name: "is_files_order_probe", target: "files" });
 
   test("an element-free file under files-target rules is healthy: measured in order, no WALK_FAILED", async () => {
     // the walk is a dependency of inventory-scoped rules only; a files-target unit measures from
@@ -1580,7 +1551,7 @@ describe("lint — walk-first yield ordering (pure JSON)", () => {
     writeFileSync(BROKEN, ";");
     const events = await drain(
       lint({
-        config: { ...baseConfig, rules: [FILES_RULE as never] },
+        config: { ...baseConfig, rules: [FILES_RULE] },
         // The element-free unit is FIRST: its whole-file classification still yields before the
         // next unit's classification events (per-wave, per-unit order).
         input: [BROKEN, FILE],

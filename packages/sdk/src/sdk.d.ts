@@ -22,7 +22,7 @@ declare module "jint:sdk" {
   export type ScoreResult = import("./core/types.ts").ScoreResult;
   export type RuleResult = import("./core/types.ts").RuleResult;
 
-  /** A declarative rule spec - what a jint:rules/<domain> export is, and what a config entry takes. */
+  /** A declarative rule - what a jint:rules/<domain> export is, and what a config entry takes. */
   export type RuleSchema = import("@jint/contract").RuleSchema;
 
   export type Composable<T, E> = import("./core/rules/spec.ts").Composable<T, E>;
@@ -37,20 +37,21 @@ declare module "jint:sdk" {
   export type Kind = import("./core/rules/spec.ts").Kind;
 
   /** A rule whose instructions, criteria and handle may be composed from its element. */
-  export type RuleSpec<
+  export type RuleDeclaration<
     T extends Target,
     K extends Kind = "noul",
-  > = import("./core/rules/spec.ts").RuleSpec<T, K>;
+  > = import("./core/rules/spec.ts").RuleDeclaration<T, K>;
 
   /** Attribute a rule's identity without changing its value. */
   export function defineRule<T extends Target, K extends Kind = "noul">(
-    spec: RuleSpec<T, K>,
-  ): RuleSpec<T, K>;
+    declaration: RuleDeclaration<T, K>,
+  ): RuleDeclaration<T, K>;
 
-  /** Resolve a spec for one element: the single place a composable field is read. */
-  export function resolveRuleSpec<T extends Target, K extends Kind>(
-    spec: RuleSpec<T, K>,
+  /** Resolve a declaration for one element: the single place a composable field is read. */
+  export function resolveDeclaration<T extends Target, K extends Kind>(
+    declaration: RuleDeclaration<T, K>,
     element: Elements[T],
+    text: string,
   ): RuleSchema;
 
   /** The typed TS-config entry. */

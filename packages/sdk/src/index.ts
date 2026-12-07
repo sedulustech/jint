@@ -71,12 +71,15 @@ export { describeRule, describeRules } from "./core/output/rules.ts";
 export { compileRule } from "./config/load.ts";
 export {
   defineRule,
-  resolveRuleSpec,
-  type AnyRuleSpec,
+  resolveDeclaration,
+  composeAll,
+  composeRule,
+  type AnyRuleDeclaration,
   type Composable,
+  type Composition,
   type Elements,
   type Kind,
-  type RuleSpec,
+  type RuleDeclaration,
   type Target,
 } from "./core/rules/spec.ts";
 export { registerCustomRuleLoader } from "./core/rules/custom/loader.ts";
@@ -128,10 +131,7 @@ export {
   type SetupDetail,
   type SetupErrorCode,
   type Rule,
-  type NoulRule,
-  type ScoreRule,
   type ScoreRubric,
-  type ChoiceRule,
   type ChoiceOptions,
   type RuleKind,
   type RuleTarget,

@@ -1,5 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { RULE_TARGETS, type RuleTarget } from "@jint/contract";
+import { rule } from "../../../../../tests/helpers/rule.ts";
 import { validateConfig } from "../../config/load.ts";
 import { classify } from "../classify.ts";
 import {
@@ -49,20 +50,25 @@ const SCORE_DATA = {
   target: "functions",
 } as const;
 
-/** The classify seam never applies handles (severity is downstream) - one inert handle serves. */
-const noop = (): null => null;
-
-/** Compiled views of the schema data: the shape the seam consumes. */
-const noulFile: Rule = { ...NOUL_DATA, handle: noop };
-const scoreFn: Rule = { ...SCORE_DATA, handle: noop };
+/**
+ * Compiled views of the schema data: the shape the seam consumes. The handle a rule produces comes
+ * from its composition, so a rule used in these tests carries none of its own.
+ */
+const noulFile = rule({ ...NOUL_DATA, handle: { warn: { greater_than: 0.5 } } } as never);
+const scoreFn = rule({ ...SCORE_DATA, handle: { map: ["pass", "warn", "error"] } } as never);
 /** Target variants restate only the differing field; routing tests swap these in. */
-const noulDefs: Rule = { ...NOUL_DATA, name: "probe_defs", target: "definitions", handle: noop };
-const scoreDefs: Rule = {
+const noulDefs = rule({
+  ...NOUL_DATA,
+  name: "probe_defs",
+  target: "definitions",
+  handle: { warn: { greater_than: 0.5 } },
+} as never);
+const scoreDefs = rule({
   ...SCORE_DATA,
   name: "probe_defs",
   target: "definitions",
-  handle: noop,
-};
+  handle: { map: ["pass", "warn", "error"] },
+} as never);
 
 const fileUnit: Unit = {
   kind: "file",
@@ -252,16 +258,23 @@ describe("compileRuleQuestions — composite keys", () => {
 
 describe("compileElementQuestions", () => {
   test("one element per call: question keys are bare rule names, type follows kind, instructions pass through unprefixed", () => {
-    const questions = compileElementQuestions([noulFile, scoreFn], "comment");
+    const element = {
+      kind: "comment" as const,
+      span: {
+        start: { line: 1, column: 0 },
+        end: { line: 1, column: 0 },
+        startByte: 0,
+        endByte: 0,
+      },
+      label: "c0",
+      content: "// a comment",
+    };
+    const questions = compileElementQuestions([noulFile, scoreFn], element as never, "");
     expect(Object.keys(questions).sort()).toEqual(["probe_noul", "probe_score"]);
     expect(questions.probe_noul!.type).toBe("noul");
-    expect(questions.probe_noul!.instructions).toBe(
-      (noulFile as { instructions: string }).instructions,
-    );
+    expect(questions.probe_noul!.instructions).toBe(noulFile.schema!.instructions);
     expect(questions.probe_score!.type).toBe("score");
-    expect(questions.probe_score!.instructions).toBe(
-      (scoreFn as { instructions: string }).instructions,
-    );
+    expect(questions.probe_score!.instructions).toBe(scoreFn.schema!.instructions);
   });
 
   test("a noul rule without instructions fails config schema validation (strict, no fallback)", () => {
@@ -290,7 +303,7 @@ describe("compileElementQuestions", () => {
 
 describe("classifyFile — element fan-out", () => {
   test("one element per call; the run-wide concurrency knob binds (matrix state banned)", async () => {
-    // The ceiling binds at the classifier seam when lowered.
+    // A ceiling that never binds would let a matrix state leak through the seam unnoticed.
     const lines = Array.from(
       { length: 12 },
       (_, i) => `export function f${i}(): number { return ${i}; }`,
@@ -303,7 +316,6 @@ describe("classifyFile — element fan-out", () => {
       maxInFlight = Math.max(maxInFlight, inFlight);
       await new Promise((r) => setTimeout(r, 5));
       inFlight--;
-      // state is the single element's source, not an elements array
       expect("source" in state).toBe(true);
       expect("elements" in state).toBe(false);
       return Object.fromEntries(Object.keys(questions).map((k) => [k, { value: 0.5 }]));
@@ -434,13 +446,13 @@ describe("classifyFile — role routing", () => {
 });
 
 describe("classifyFile — imports routing", () => {
-  const importRule: Rule = {
+  const importRule = rule({
     name: "is_import_pinned",
     instructions: "Is this an import?",
     target: "imports",
     criteria: { true: "pinned", false: "not pinned" },
-    handle: () => null,
-  };
+    handle: { warn: { greater_than: 0.5 } },
+  } as never);
   const fnRule = scoreFn;
   const withImports = [
     'import { configPlugin } from "./plugin.js";',

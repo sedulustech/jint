@@ -1,10 +1,11 @@
 import { describe, test, expect } from "bun:test";
+import { rule } from "../../../../../tests/helpers/rule.ts";
 import { catalog } from "../../../tests/test-baseline.ts";
 import { describeRule, describeRules } from "./rules.ts";
 import type { Rule } from "../types.ts";
 
 /** Hand-built fixtures — every rule kind the renderer branches on; no defaults coupling. */
-const noulRule: Rule = {
+const noulRule = rule({
   name: "fixture_pins_artifacts",
   target: "comments",
   instructions: "Does any comment pin artifacts by name?",
@@ -12,27 +13,25 @@ const noulRule: Rule = {
     true: "At least one comment pins artifacts — rename breaks it.",
     false: "No comment is coupled to identifiers.",
   },
-  handle: () => null,
-  handleData: { warn: { greater_than: 0.55 }, error: { greater_than: 0.7 } },
-};
+  handle: { warn: { greater_than: 0.55 }, error: { greater_than: 0.7 } },
+} as never);
 
-const scoreRule: Rule = {
+const scoreRule = rule({
   kind: "score",
   name: "fixture_effort",
   target: "definitions",
   instructions: "How much effort does a reader need?",
   criteria: ["Easy: linear.", "Moderate: pause once.", "Hard: reconstruct the flow."],
-  handle: () => null,
-  handleData: { map: ["pass", "warn", "error"] },
-};
+  handle: { map: ["pass", "warn", "error"] },
+} as never);
 
-const bareRule: Rule = {
+/** A rule with no handle at all: classification only. */
+const bareRule = rule({
   name: "fixture_measure_only",
   target: "files",
   instructions: "Does anything happen at all?",
   criteria: { true: "yes", false: "no" },
-  handle: () => null, // no handleData -> "no handle (classification only)"
-};
+} as never);
 
 describe("describeRule", () => {
   test("noul: name, target, thresholds, question, both criteria sides", () => {
@@ -56,12 +55,15 @@ describe("describeRule", () => {
   });
 
   test("noul error-only handle: renders the error tier alone, no warn part", () => {
-    const line = describeRule({ ...noulRule, handleData: { error: { greater_than: 0.6 } } });
+    const line = describeRule({
+      ...noulRule,
+      schema: { ...noulRule.schema!, handle: { error: { greater_than: 0.6 } } } as never,
+    });
     expect(line).toContain("[comments]\n  error > 0.6\n");
     expect(line).not.toContain("warn");
   });
 
-  test("rule without handleData names itself as classification-only", () => {
+  test("rule without a handle names itself as classification-only", () => {
     expect(describeRule(bareRule)).toContain("no handle (classification only)");
   });
 });
@@ -78,17 +80,14 @@ describe("describeRules", () => {
     const block = describeRules(all);
     for (const rule of all) {
       expect(block).toContain(rule.name);
-      if ("instructions" in rule && rule.instructions !== undefined)
-        expect(block).toContain("asks: " + rule.instructions);
-      if ("criteria" in rule) {
-        // "in" narrows the union (readonly tuples never narrow out of an Array.isArray else):
-        // exactly the renderer's own discriminant.
-        if ("true" in rule.criteria) {
-          expect(block).toContain(rule.criteria.true);
-          expect(block).toContain(rule.criteria.false);
-        } else {
-          for (const level of Object.values(rule.criteria)) expect(block).toContain(level);
-        }
+      const schema = rule.schema;
+      if (schema === undefined) continue;
+      expect(block).toContain("asks: " + schema.instructions);
+      if ("true" in schema.criteria) {
+        expect(block).toContain(schema.criteria.true);
+        expect(block).toContain(schema.criteria.false);
+      } else {
+        for (const level of Object.values(schema.criteria)) expect(block).toContain(level);
       }
     }
     // The feature's core invariant: the block carries one question per rule, no more, no less.

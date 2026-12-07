@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
+import { rule } from "../../../../tests/helpers/rule.ts";
 import { classify, type ClassifyOutcome } from "./classify.ts";
-import { SetupError, type Classifier, type HandleResult, type Rule } from "./types.ts";
+import { SetupError, type Classifier } from "./types.ts";
 import type { ClassifiedAnswer } from "@jint/contract";
 
 const SOURCE = [
@@ -13,25 +14,23 @@ const SOURCE = [
   "}",
 ].join("\n");
 
-/** A handle that would fire on every reading — proves classify() never applies it. */
-const loudHandle = (): HandleResult => ({ severity: "error" });
-
-const noulFileRule: Rule = {
+/** A rule that would fire on every reading — proves classify() never applies its handle. */
+const noulFileRule = rule({
   name: "r_file",
   instructions: "Is this file the thing its name promises?",
   target: "files",
-  handle: loudHandle,
+  handle: { error: { greater_than: 0.01 } },
   criteria: { true: "true side", false: "false side" },
-};
+} as never);
 
-const scoreFunctionRule: Rule = {
+const scoreFunctionRule = rule({
   name: "r_fn",
   kind: "score",
   target: "functions",
-  handle: loudHandle,
+  handle: { map: ["error", "error", "error"] },
   instructions: "Score the function.",
   criteria: ["obvious", "mostly clear", "dense"],
-};
+} as never);
 
 /** Fake classifier: answers every question with the rule's value; records the states it judged. */
 function fakeClassifier(values: Record<string, number>, states: unknown[] = []): Classifier {
@@ -160,14 +159,14 @@ describe("classify", () => {
 
   test("oversized element: zero rules, zero calls, counted in-band", async () => {
     const states: unknown[] = [];
-    const definitionsRule: Rule = {
+    const definitionsRule = rule({
       name: "r_def",
       kind: "score",
       target: "definitions",
-      handle: loudHandle,
+      handle: { map: ["error", "error", "error"] },
       instructions: "Score the definition.",
       criteria: ["clear", "mixed", "muddled"],
-    };
+    } as never);
     const big =
       "const big = [" +
       Array.from({ length: 3000 }, () => '"' + "x".repeat(40) + '"').join(", ") +

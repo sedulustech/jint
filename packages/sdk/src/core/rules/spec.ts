@@ -1,10 +1,14 @@
 /**
- * A rule spec is the declarative rule plus one option: any of its three composable fields may be a
- * function of the element being measured. The resolver turns a spec back into the schema the engine
- * already consumes; every function field is called in exactly one place here.
+ * A rule declaration is the declarative rule plus one option: any of its three composable fields
+ * may be a function of the element being measured. The resolver turns a declaration into the schema
+ * the engine consumes for one subject; every function field is called in exactly one place here.
  */
 
-import { TARGET_KIND } from "../grammars/shared.ts";
+import { RULE_SCHEMA } from "@jint/contract/schema";
+import { Value } from "@sinclair/typebox/value";
+import { SetupError } from "../types.ts";
+import { compileDataHandle, criteriaLabels, type Handle } from "./handle.ts";
+import type { Rule } from "../types.ts";
 import type {
   BindingElement,
   ClassElement,
@@ -15,12 +19,10 @@ import type {
   ImportElement,
   MethodElement,
   RuleSchema,
-  Span,
   TypeElement,
 } from "@jint/contract";
 
-/** A field whose value may be composed from the measured element. */
-/** A field's value, or a function of the element and the text the classifier reads. */
+/** A field's value, or a function of the element and the text read by the classifier. */
 export type Composable<T, E> = T | ((element: E, text: string) => T);
 
 /** One element shape per target the engine can produce. */
@@ -43,16 +45,19 @@ export type Target = keyof Elements;
 /** The three question kinds a rule can take; `kind` absent means noul. */
 export type Kind = NonNullable<RuleSchema["kind"]>;
 
-type RuleSchemaOf<K extends Kind> = K extends "noul"
+export type RuleSchemaOf<K extends Kind> = K extends "noul"
   ? Extract<RuleSchema, { kind?: "noul" }>
   : Extract<RuleSchema, { kind: K }>;
 
-type SpecFields<T extends Target, K extends Kind> = {
+type DeclarationFields<T extends Target, K extends Kind> = {
   [P in "instructions" | "criteria" | "handle"]: Composable<RuleSchemaOf<K>[P], Elements[T]>;
 };
 
 /** A rule whose fields may be composed from the element it measures. */
-export interface RuleSpec<T extends Target, K extends Kind = "noul"> extends SpecFields<T, K> {
+export interface RuleDeclaration<
+  T extends Target,
+  K extends Kind = "noul",
+> extends DeclarationFields<T, K> {
   readonly name: string;
   readonly target: T;
   readonly kind?: K;
@@ -61,59 +66,107 @@ export interface RuleSpec<T extends Target, K extends Kind = "noul"> extends Spe
   readonly includePath?: boolean;
 }
 
-/** The widest spec the resolver accepts; use the generic form when the target is known. */
-export type AnyRuleSpec = RuleSpec<Target, Kind>;
+/** The widest declaration the resolver accepts; use the generic form when the target is known. */
+export type AnyRuleDeclaration = RuleDeclaration<Target, Kind>;
 
 export const defineRule = <T extends Target, K extends Kind = "noul">(
-  spec: RuleSpec<T, K>,
-): RuleSpec<T, K> => spec;
-
-/** An element the load-time check can hand a composing function before any unit exists. */
-const SYNTHETIC_SPAN: Span = {
-  start: { line: 1, column: 0 },
-  end: { line: 1, column: 0 },
-  startByte: 0,
-  endByte: 0,
-};
-
-export function syntheticElement(target: Target | string): Element {
-  const kind = TARGET_KIND[target] ?? target;
-  const base = { kind, span: SYNTHETIC_SPAN, label: "synthetic" };
-  return kind === "file" || kind === "import" ? base : { ...base, name: "example" };
-}
+  declaration: RuleDeclaration<T, K>,
+): RuleDeclaration<T, K> => declaration;
 
 /**
- * Resolve a spec for one element: the only place that reads a composable field. A literal passes
- * through unchanged, so a static spec produces the same schema it always did.
+ * Resolve a declaration for one element: the only place that reads a composable field. A literal
+ * passes through unchanged, so a declared rule produces the schema it was written with.
  */
-export function resolveRuleSpec<T extends Target, K extends Kind>(
-  spec: RuleSpec<T, K>,
+export function resolveDeclaration<T extends Target, K extends Kind>(
+  declaration: RuleDeclaration<T, K>,
   element: NoInfer<Elements[T]>,
   text: string,
 ): RuleSchema;
-export function resolveRuleSpec(spec: RuleSchema, element: Element, text: string): RuleSchema;
-export function resolveRuleSpec(spec: AnyRuleSpec, element: Element, text: string): RuleSchema;
-export function resolveRuleSpec(
-  spec: AnyRuleSpec | RuleSchema,
+export function resolveDeclaration(
+  declaration: RuleSchema,
+  element: Element,
+  text: string,
+): RuleSchema;
+export function resolveDeclaration(
+  declaration: AnyRuleDeclaration,
+  element: Element,
+  text: string,
+): RuleSchema;
+export function resolveDeclaration(
+  declaration: AnyRuleDeclaration | RuleSchema,
   element: Element,
   text: string,
 ): RuleSchema {
-  const instructions =
-    typeof spec.instructions === "function"
-      ? spec.instructions(element as never, text)
-      : spec.instructions;
-  const criteria =
-    typeof spec.criteria === "function" ? spec.criteria(element as never, text) : spec.criteria;
-  const handle =
-    typeof spec.handle === "function" ? spec.handle(element as never, text) : spec.handle;
-  const resolved: Record<string, unknown> = { ...spec };
-  if (instructions !== undefined || "instructions" in spec) resolved.instructions = instructions;
-  if (criteria !== undefined || "criteria" in spec) resolved.criteria = criteria;
-  if (handle !== undefined || "handle" in spec) resolved.handle = handle;
+  const { instructions, criteria, handle } = declaration;
+  const resolved: Record<string, unknown> = { ...declaration };
+  if (typeof instructions === "function")
+    resolved.instructions = instructions(element as never, text);
+  if (typeof criteria === "function") resolved.criteria = criteria(element as never, text);
+  if (typeof handle === "function") resolved.handle = handle(element as never, text);
   return resolved as RuleSchema;
 }
 
-/** The load-time resolver a compiled rule carries when its fields are composed from the element. */
-export function resolverForSpec(spec: AnyRuleSpec): (element: Element, text: string) => RuleSchema {
-  return (element, text) => resolveRuleSpec(spec, element, text);
+/** One subject's composition: the schema the classifier reads, and the handle that reads its answer. */
+export interface Composition {
+  readonly schema: import("@jint/contract").RuleSchema;
+  readonly handle: Handle;
+}
+
+/**
+ * Build a rule's composition for one subject, and check it before anyone sends it. This is the only
+ * moment the value exists: a declaration has no subject and no text, so load cannot check it. A run
+ * stops on a bad composition, naming the rule and the subject - a rule that cannot compose is a
+ * config defect, not a property of one unit.
+ */
+export function composeAll(
+  rules: readonly Rule[],
+  element: Element,
+  text: string,
+  subject: string,
+): Map<string, Composition> {
+  const by = new Map<string, Composition>();
+  for (const rule of rules) by.set(rule.name, composeRule(rule, element, text, subject));
+  return by;
+}
+
+export function composeRule(
+  rule: Rule,
+  element: Element,
+  text: string,
+  subject: string,
+): Composition {
+  return compileComposition(rule.name, rule.resolve(element, text), subject);
+}
+
+/**
+ * The check lands here because a composed schema is the one value the engine cannot see at load: a
+ * declaration has no subject and no text. The run stops on a bad one, before any request.
+ */
+export function compileComposition(
+  ruleName: string,
+  schema: import("@jint/contract").RuleSchema,
+  subject: string,
+): Composition {
+  const [problem] = Value.Errors(RULE_SCHEMA, schema);
+  if (problem !== undefined) {
+    const at = problem.path === "" ? "" : ` at ${problem.path}`;
+    throw new SetupError(
+      "CONFIG_INVALID",
+      `rule '${ruleName}' composed an invalid schema for ${subject}: ${problem.message}${at} - the value must hold the fields of a ${schema.kind ?? "noul"} rule`,
+    );
+  }
+  return {
+    schema,
+    handle: compileDataHandle(
+      schema.handle,
+      ruleName,
+      "composed rule",
+      schema.kind ?? "noul",
+      criteriaLabels(schema),
+    ),
+  };
+}
+
+export function questionId(ruleName: string, blockId: string): string {
+  return `${ruleName} in ${blockId}`;
 }
