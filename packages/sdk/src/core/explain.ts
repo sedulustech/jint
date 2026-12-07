@@ -7,6 +7,7 @@
 
 import { captureFor } from "./grammars/capture.ts";
 import { fileElement } from "./grammars/walk.ts";
+import { normalizeQuestion } from "./provider/protocol.ts";
 import { composeRule } from "./rules/spec.ts";
 import { SetupError, type Rule } from "./types.ts";
 import type { ResolvedConfig } from "../config/load.ts";
@@ -34,6 +35,14 @@ export interface ExplainOptions {
   readonly queries?: string;
   /** A custom grammar directory, as capture takes one. */
   readonly grammar?: string;
+}
+
+/**
+ * The question as the request carries it: the classifier trims the text before any adapter sees it,
+ * so the printed question equals the one the model reads, not the one the function returned.
+ */
+function sent(schema: import("@jint/contract").RuleSchema): import("@jint/contract").RuleSchema {
+  return normalizeQuestion(schema as never) as never;
 }
 
 function ruleNamed(config: ResolvedConfig, name: string): Rule {
@@ -66,8 +75,14 @@ export async function explain(options: ExplainOptions): Promise<ExplainedQuestio
     // A target list may name files and elements: each side contributes its own subjects.
     if (targets.includes("files")) {
       const content = await Bun.file(path).text();
-      const schema = composeRule(rule, fileElement(path, content), content, path).schema;
-      judged.push({ rule: rule.name, input: path, target: "file", line: 1, schema });
+      const composed = composeRule(rule, fileElement(path, content), content, path).schema;
+      judged.push({
+        rule: rule.name,
+        input: path,
+        target: "file",
+        line: 1,
+        schema: sent(composed),
+      });
     }
     const elementTargets = targets.filter((target) => target !== "files");
     if (elementTargets.length === 0) continue;
@@ -76,13 +91,13 @@ export async function explain(options: ExplainOptions): Promise<ExplainedQuestio
     for (const element of elements) {
       if (element.matches !== true) continue;
       const input = `${element.input}#${element.label}`;
-      const schema = composeRule(rule, element, element.text, input).schema;
+      const composed = composeRule(rule, element, element.text, input).schema;
       judged.push({
         rule: rule.name,
         input,
         target: element.kind,
         line: element.span.start.line,
-        schema,
+        schema: sent(composed),
       });
     }
   }
