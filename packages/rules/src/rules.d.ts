@@ -12,6 +12,9 @@ declare module "jint:rules/comments" {
 declare module "jint:rules/complexity" {
   export * from "@jint/rules-complexity";
 }
+declare module "jint:rules/documentation" {
+  export * from "@jint/rules-documentation";
+}
 declare module "jint:rules/errors" {
   export * from "@jint/rules-errors";
 }
