@@ -34,7 +34,8 @@ import {
   type UnitKind,
   type RuleTarget,
 } from "../types.ts";
-import { syntheticElement } from "./spec.ts";
+import { composeAll, composeRule, type Composition } from "./spec.ts";
+import type { Handle } from "./handle.ts";
 
 /** Which rule and block (block span label or unit id) a question id belongs to. */
 export interface QuestionAttribution {
@@ -49,26 +50,32 @@ export interface QuestionAttribution {
 export interface QuestionBatch {
   readonly questions: Record<string, QuestionSchema>;
   readonly attribution: Map<string, QuestionAttribution>;
+  /** Question id -> the handle compiled from that question's composition. */
+  readonly handles: Map<string, Handle>;
 }
 
 export function questionId(ruleName: string, blockId: string): string {
   return `${ruleName} in ${blockId}`;
 }
 
-function questionSpec(rule: Rule, element: Element, text: string): QuestionSchema {
-  const resolved = rule.resolve?.(element, text);
-  const instructions = resolved?.instructions ?? rule.instructions;
+function questionSpec(rule: Rule, composition: Composition): QuestionSchema {
+  const { schema } = composition;
+  const instructions = schema.instructions;
   if (rule.kind === "score") {
-    const criteria = resolved === undefined ? rule.criteria : resolved.criteria;
-    return { type: "score", instructions, criteria: criteria as [string, string, ...string[]] };
+    return {
+      type: "score",
+      instructions,
+      criteria: schema.criteria as [string, string, ...string[]],
+    };
   }
   if (rule.kind === "choice") {
-    const criteria = resolved === undefined ? rule.criteria : resolved.criteria;
-    return { type: "choice", instructions, criteria: criteria as Record<string, string> };
+    return { type: "choice", instructions, criteria: schema.criteria as Record<string, string> };
   }
-  const criteria =
-    resolved === undefined ? rule.criteria : (resolved.criteria as { true: string; false: string });
-  return { type: "noul", instructions, criteria };
+  return {
+    type: "noul",
+    instructions,
+    criteria: schema.criteria as { true: string; false: string },
+  };
 }
 
 /**
@@ -82,15 +89,19 @@ export function compileRuleQuestions(
   unitId: string,
   element: Element = fileElement(unitId, ""),
   text = "",
+  compositions?: ReadonlyMap<string, Composition>,
 ): QuestionBatch {
   const questions: Record<string, QuestionSchema> = {};
   const attribution = new Map<string, QuestionAttribution>();
+  const handles = new Map<string, Handle>();
   for (const rule of rules) {
     const id = questionId(rule.name, unitId);
-    questions[id] = questionSpec(rule, element, text);
+    const composition = compositions?.get(rule.name) ?? composeRule(rule, element, text, unitId);
+    questions[id] = questionSpec(rule, composition);
+    handles.set(id, composition.handle);
     attribution.set(id, { rule: rule.name, blockId: unitId });
   }
-  return { questions, attribution };
+  return { questions, attribution, handles };
 }
 
 /**
@@ -99,13 +110,16 @@ export function compileRuleQuestions(
  */
 export function compileElementQuestions(
   rules: readonly Rule[],
-  subject: Element | string,
-  text = "",
+  element: Element,
+  text: string,
+  compositions?: ReadonlyMap<string, Composition>,
 ): Record<string, QuestionSchema> {
-  const element = typeof subject === "string" ? syntheticElement(subject) : subject;
   const questions: Record<string, QuestionSchema> = {};
   for (const rule of rules) {
-    questions[rule.name] = questionSpec(rule, element, text);
+    const composition =
+      compositions?.get(rule.name) ??
+      composeRule(rule, element, text, `L${element.span.start.line}`);
+    questions[rule.name] = questionSpec(rule, composition);
   }
   return questions;
 }
@@ -210,6 +224,8 @@ function classificationFields(
   };
 }
 
+/** The finding a classification becomes, or nothing: one handle read, no second resolution. */
+
 export async function* classifyUnit(
   unit: Unit,
   rules: readonly Rule[],
@@ -218,16 +234,13 @@ export async function* classifyUnit(
   if (rules.length === 0) return;
   // Any acquisition resolves into target instances upstream, so every rule participates.
   const unitId = unit.state.id;
+  const element = fileElement(unitId, unit.state.content);
+  const compositions = composeAll(rules, element, unit.state.content, unit.state.path);
   const reply = await askByPath(
     unit.state,
     rules,
     (group) =>
-      compileRuleQuestions(
-        group,
-        unitId,
-        fileElement(unitId, unit.state.content),
-        unit.state.content,
-      ).questions,
+      compileRuleQuestions(group, unitId, element, unit.state.content, compositions).questions,
     classifier,
     unit.state.path,
   );
@@ -263,6 +276,11 @@ export interface ClassifyEvent {
   readonly event: Classification | ClassifyError;
   /** The measured subject; whole-unit readings measure the file itself. */
   readonly element?: Element;
+  /**
+   * The handle compiled from the same composition that built this question. In memory only: the
+   * record stores the finding, never the policy that produced it.
+   */
+  readonly handle?: Handle;
 }
 
 /** A skipped oversized element, named for the report: identity and size, never the content. */
@@ -502,16 +520,13 @@ async function askByPath(
   return { answers, error: null };
 }
 
-/**
- * Emit one unit-level call's answers. Answers are keyed by question id; the rule name is the id's
- * prefix before the block id.
- */
 function emitWholeUnitClassifications(
   events: ClassifyEvent[],
   element: Element,
   unitReply: ClassifierReply,
   questionIds: readonly string[],
   input: string,
+  compositions: ReadonlyMap<string, Composition>,
 ): void {
   if (unitReply.error !== null) {
     events.push({ event: unitReply.error });
@@ -519,7 +534,11 @@ function emitWholeUnitClassifications(
   }
   for (const id of questionIds) {
     const rule = id.slice(0, id.indexOf(" in "));
-    events.push({ event: outcomeFor(rule, input, unitReply.answers[id]), element });
+    events.push({
+      event: outcomeFor(rule, input, unitReply.answers[id]),
+      element,
+      handle: compositions.get(rule)?.handle,
+    });
   }
 }
 
@@ -732,11 +751,12 @@ async function classifyElementJob(
   events: ClassifyEvent[],
 ): Promise<boolean> {
   const input = `${statePath}#${job.id}`;
-  const questions = compileElementQuestions(job.rules, job.element, job.source);
+  const compositions = composeAll(job.rules, job.element, job.source, statePath);
+  const questions = compileElementQuestions(job.rules, job.element, job.source, compositions);
   const elementReply = await askByPath(
     classifiedState({ path: statePath, source: job.source, id: job.id }),
     job.rules,
-    (group) => compileElementQuestions(group, job.element, job.source),
+    (group) => compileElementQuestions(group, job.element, job.source, compositions),
     classifier,
     input,
   );
@@ -750,6 +770,7 @@ async function classifyElementJob(
     events.push({
       event: outcomeFor(rule, input, elementReply.answers[rule]),
       element: job.element,
+      handle: compositions.get(rule)?.handle,
     });
   }
   return false;
@@ -794,21 +815,22 @@ async function classifyWholeUnit(
   const wholeRules = wholeUnitRules(rules, state.path, unit.kind, configAdmits);
   if (wholeRules.length === 0) return null;
   const fileId = state.id;
+  const element = fileElement(fileId, state.content);
+  const compositions = composeAll(wholeRules, element, state.content, state.path);
   const unitReply = await askByPath(
     state,
     wholeRules,
-    (group) =>
-      compileRuleQuestions(group, fileId, fileElement(fileId, state.content), state.content)
-        .questions,
+    (group) => compileRuleQuestions(group, fileId, element, state.content, compositions).questions,
     classifier,
     state.path,
   );
   emitWholeUnitClassifications(
     events,
-    fileElement(fileId, state.content),
+    element,
     unitReply,
     wholeRules.map((rule) => questionId(rule.name, fileId)),
     state.path,
+    compositions,
   );
   const failure = events.find(
     (streamed) =>

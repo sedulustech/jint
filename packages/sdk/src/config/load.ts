@@ -17,12 +17,10 @@ import { closestName } from "../core/lint.ts";
 import { checkRunKnobs } from "../core/provider/pacer.ts";
 import { importConfigModule, noRulesAdvice } from "../core/rules/custom/loader.ts";
 import { validateCustomRule, type CustomRule } from "../core/rules/custom/schema.ts";
-import { compileDataHandle } from "../core/rules/handle.ts";
 import {
-  resolveRuleSpec,
-  resolverForSpec,
-  syntheticElement,
-  type AnyRuleSpec,
+  compileComposition,
+  resolveDeclaration,
+  type AnyRuleDeclaration,
 } from "../core/rules/spec.ts";
 import { checkRuleScope, ruleMeasuresNothing } from "../core/scope.ts";
 import { SetupError, type Rule } from "../core/types.ts";
@@ -267,68 +265,19 @@ function isCallbackRule(entry: unknown): boolean {
   );
 }
 
-/** The target a synthetic element is built from, or undefined when the entry names none. */
-function syntheticTargetOf(target: unknown): string | undefined {
-  if (typeof target === "string") return target;
-  if (!Array.isArray(target)) return undefined;
-  const first = target.find((item) => typeof item === "string");
-  return typeof first === "string" ? first : undefined;
-}
-
 /**
- * A spec whose fields are functions fails the JSON schema on purpose: resolve it once with a
- * synthetic element of its target, so the load-time check sees the schema a run would use.
+ * True when an entry is a declaration whose fields are functions. The JSON schema cannot hold a
+ * function, so such an entry is checked here by shape and validated in full when a subject exists.
  */
-/** The probe a composed entry is checked as, and the spec it was built from. */
-interface PreparedEntry {
-  readonly probe: unknown;
-  readonly spec?: AnyRuleSpec;
-}
-
-function prepareRuleEntry(entry: unknown, source: string, index: number): PreparedEntry {
-  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return { probe: entry };
-  if (Value.Check(RULE_SCHEMA, entry)) return { probe: entry };
-  const target = syntheticTargetOf((entry as { target?: unknown }).target);
-  if (target === undefined) return { probe: entry };
-  const spec = entry as AnyRuleSpec;
-  let resolved: ReturnType<typeof resolveRuleSpec>;
-  try {
-    resolved = resolveRuleSpec(spec, syntheticElement(target), "");
-  } catch (thrown) {
-    const detail = thrown instanceof Error ? thrown.message : String(thrown);
-    throw new SetupError(
-      "CONFIG_INVALID",
-      `invalid config ${source}: rules.use[${index}]: ${detail}`,
-      { cause: thrown },
-    );
-  }
-  return { probe: resolved, spec };
-}
-
-/**
- * A spec whose fields are functions fails the JSON schema on purpose. Each is resolved once against
- * a synthetic element so the schema check reads strings, and the spec is kept beside the probe: the
- * probe never leaves validation, so no invented text reaches a config, a record or a page.
- */
-function resolveComposedRuleSpecs(
-  raw: unknown,
-  source: string,
-): { prepared: unknown; specs: ReadonlyMap<object, AnyRuleSpec> } {
-  const config = raw as { rules?: { use?: unknown } };
-  const use = config.rules?.use;
-  if (!Array.isArray(use)) return { prepared: raw, specs: new Map() };
-  let changed = false;
-  const specs = new Map<object, AnyRuleSpec>();
-  const probes = use.map((entry, index) => {
-    const { probe, spec } = prepareRuleEntry(entry, source, index);
-    if (probe !== entry) changed = true;
-    if (spec !== undefined && typeof probe === "object" && probe !== null) {
-      specs.set(probe as object, spec);
-    }
-    return probe;
-  });
-  if (!changed) return { prepared: raw, specs };
-  return { prepared: { ...config, rules: { ...config.rules, use: probes } }, specs };
+function isRuleDeclaration(entry: unknown): entry is AnyRuleDeclaration {
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return false;
+  const fields = entry as Record<string, unknown>;
+  if (typeof fields.name !== "string" || fields.name.length === 0) return false;
+  const target = fields.target;
+  if (typeof target !== "string" && !Array.isArray(target)) return false;
+  return [fields.instructions, fields.criteria, fields.handle].some(
+    (field) => typeof field === "function",
+  );
 }
 
 function ruleEntries(raw: unknown): unknown[] | undefined {
@@ -415,11 +364,10 @@ function rejectComposedState(entry: { readonly name: string }, source: string): 
  * selects rules, so a near-miss deserves a pointer, not just a rejection.
  */
 function resolveRules(
-  entries: readonly (string | Static<typeof RULE_SCHEMA>)[] | undefined,
+  entries: readonly (string | Static<typeof RULE_SCHEMA> | AnyRuleDeclaration)[] | undefined,
   catalog: Record<string, Rule> | undefined,
   source: string,
   rulesOptional: boolean,
-  specs: ReadonlyMap<object, AnyRuleSpec>,
 ): Map<string, Rule> {
   const byName = new Map<string, Rule>();
   const at = new Map<string, number>();
@@ -432,7 +380,7 @@ function resolveRules(
   }
   entries.forEach((entry, index) => {
     const name = typeof entry === "string" ? entry : entry.name;
-    const override = typeof entry !== "string" && entry.override === true;
+    const override = typeof entry !== "string" && "override" in entry && entry.override === true;
     const earlier = at.get(name);
     if (earlier !== undefined && !override) {
       throw new SetupError(
@@ -467,15 +415,12 @@ function resolveRules(
       byName.set(entry, rule);
     } else {
       rejectComposedState(entry, source);
-      const composed = specs.get(entry);
-      const { override: _override, ...spec } = entry;
+      const { override: _override, ...body } = entry as Static<typeof RULE_SCHEMA> & {
+        override?: boolean;
+      };
       byName.set(
         entry.name,
-        compileRule(
-          spec as typeof entry,
-          source,
-          composed === undefined ? undefined : resolverForSpec(composed),
-        ),
+        compileRule(body as Static<typeof RULE_SCHEMA> | AnyRuleDeclaration, source),
       );
     }
   });
@@ -521,11 +466,25 @@ export function validateConfig(
   customRules: readonly CustomRule[] = [],
   rulesOptional = false,
 ): ResolvedConfig {
-  const { prepared, specs } = resolveComposedRuleSpecs(raw, source);
-  rejectRetiredShapes(prepared, source);
-  if (!Value.Check(CONFIG_SCHEMA, prepared)) throwConfigInvalid(prepared, source);
+  const entries = ruleEntries(raw);
+  // A declaration's fields are functions, which the JSON schema cannot hold. Check the rest of the
+  // config without those entries; each declaration is checked where its subject exists.
+  const listed = entries ?? [];
+  const jsonEntries = listed.filter((entry) => !isRuleDeclaration(entry));
+  const prepared =
+    entries === undefined || jsonEntries.length === listed.length
+      ? raw
+      : {
+          ...(raw as object),
+          rules: {
+            ...(raw as { rules?: object }).rules,
+            use: jsonEntries.length > 0 ? jsonEntries : undefined,
+          },
+        };
+  rejectRetiredShapes(raw, source);
+  if (!Value.Check(CONFIG_SCHEMA, prepared)) throwConfigInvalid(raw, source);
   const parsed = prepared as Static<typeof CONFIG_SCHEMA>;
-  const byName = resolveRules(parsed.rules?.use, catalog, source, rulesOptional, specs);
+  const byName = resolveRules(entries as never, catalog, source, rulesOptional);
   // A run that would measure nothing is fatal and named: an empty report must never look like
   // success — the resolved set has to be non-empty across both rule forms.
   if (byName.size === 0 && customRules.length === 0 && !rulesOptional) {
@@ -594,45 +553,30 @@ export function validateConfig(
  * once.
  */
 export function compileRule(
-  entry: Static<typeof RULE_SCHEMA>,
+  entry: Static<typeof RULE_SCHEMA> | AnyRuleDeclaration,
   source: string,
-  resolve?: Rule["resolve"],
 ): Rule {
   // capture-address validation happens at LINT STARTUP against the merged registry - the user
   // grammar dir is not scanned at config load
   const kind = entry.kind ?? "noul";
-  const handle = compileDataHandle(
-    entry.handle,
-    entry.name,
-    source,
-    kind,
-    entry.kind === "score"
-      ? entry.criteria
-      : entry.kind === "choice"
-        ? Object.keys(entry.criteria)
-        : [],
-  );
   // Direct optional properties: scope consumers gate on !== undefined, so absent and
   // present-undefined behave identically, and the manifest snapshot drops undefined under JSON.
-  const scope = {
+  const header = {
+    name: entry.name,
+    target: entry.target as Rule["target"],
+    kind,
     include: entry.include,
     exclude: entry.exclude,
     includePath: entry.includePath,
   };
-  const handleSnapshot = entry.handle;
-  const common = {
-    name: entry.name,
-    instructions: entry.instructions,
-    target: entry.target as Rule["target"],
-    handle,
-    handleData: handleSnapshot,
-    ...scope,
-  };
-  const rule: Rule =
-    entry.kind === "score"
-      ? { ...common, kind: "score", criteria: entry.criteria as [string, string, ...string[]] }
-      : entry.kind === "choice"
-        ? { ...common, kind: "choice", criteria: entry.criteria }
-        : { ...common, criteria: entry.criteria };
-  return resolve === undefined ? rule : { ...rule, resolve };
+  // A declared rule hands its own data back unchanged; a composed rule builds the schema per
+  // subject. Neither compiles a handler here: the handler belongs to the composition that built it.
+  if (isRuleDeclaration(entry)) {
+    return { ...header, resolve: (element, text) => resolveDeclaration(entry, element, text) };
+  }
+  const schema = entry as Static<typeof RULE_SCHEMA> as import("@jint/contract").RuleSchema;
+  // A declared rule's composition is its own data, so its check belongs here: a bad tier or a
+  // threshold outside (0, 1) fails at load, naming the rule and the field.
+  compileComposition(header.name, schema, `config ${source}`);
+  return { ...header, schema, resolve: () => schema };
 }

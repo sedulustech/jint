@@ -209,13 +209,13 @@ describe("run", () => {
     expect(await recentRuns(5, { root: runsRoot() })).toEqual([]);
   });
 
-  test("a rule that throws mid-run leaves no directory under runsRoot", async () => {
+  test("a composition that throws mid-run leaves no directory under runsRoot", async () => {
     const throwing = {
       ...config,
       rules: [
         {
           ...config.rules[0]!,
-          handle: (): never => {
+          resolve: (): never => {
             throw new Error("boom");
           },
         },

@@ -1,5 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { allRules } from "@jint/rules";
+import { handleOf } from "../../../../tests/helpers/rule.ts";
 import { catalogConfig, catalog } from "../../tests/test-baseline.ts";
 import { SetupError } from "../core/types.ts";
 import { loadConfig, validateConfig } from "./load.ts";
@@ -167,7 +168,7 @@ describe("validateConfig / catalogConfig", () => {
       },
       "inline",
     );
-    const t = firesTrue.rules[0]!.handle;
+    const t = handleOf(firesTrue.rules[0]!);
     expect(t({ value: 0.1 })).toBeNull();
     expect(t({ value: 0.35 })).toEqual({ severity: "warn" });
     expect(t({ value: 0.5 })).toEqual({ severity: "error" });
@@ -190,7 +191,7 @@ describe("validateConfig / catalogConfig", () => {
       },
       "inline",
     );
-    const f = firesFalse.rules[0]!.handle;
+    const f = handleOf(firesFalse.rules[0]!);
     expect(f({ value: 0.9 })).toBeNull();
     expect(f({ value: 0.55 })).toEqual({ severity: "warn" });
     expect(f({ value: 0.4 })).toEqual({ severity: "error" });
@@ -213,7 +214,7 @@ describe("validateConfig / catalogConfig", () => {
       },
       "inline",
     );
-    const b = banded.rules[0]!.handle;
+    const b = handleOf(banded.rules[0]!);
     expect(b({ value: 0.5 })).toBeNull(); // inside the band
     expect(b({ value: 0.35 })).toEqual({ severity: "warn" }); // below the band still surfaces
     expect(b({ value: 0.7 })).toEqual({ severity: "warn" }); // above it too (no error_at declared)
@@ -363,7 +364,7 @@ describe("validateConfig / catalogConfig", () => {
     );
     const rule = config.rules[0]!;
     expect(rule.kind).toBe("choice");
-    expect(rule.handle({ value: 0.8, choice: "wrong" })).toEqual({
+    expect(handleOf(rule)({ value: 0.8, choice: "wrong" })).toEqual({
       severity: "error",
       message: "Fix it.",
     });
@@ -411,7 +412,7 @@ describe("validateConfig / catalogConfig", () => {
       },
       "inline",
     );
-    const handle = config.rules[0]!.handle;
+    const handle = handleOf(config.rules[0]!);
     expect(handle({ value: 1 })).toEqual({ severity: "warn" });
     expect(handle({ value: 0 })).toBeNull();
     // Off-rubric scores are impossible states (the provider bounds the score to the criteria count);

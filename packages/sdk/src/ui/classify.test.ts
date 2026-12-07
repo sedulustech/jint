@@ -91,8 +91,9 @@ describe("classifications under a run", () => {
     };
     const first = await serveApiRequest(post({ ...address }), { root, classifier });
     expect(first?.status).toBe(200);
+    if (first === undefined || first === null) throw new Error("the api returned no response");
     const filed = (
-      (await first?.json()) as { classification: { seq: number; answer: unknown; by: string } }
+      (await first.json()) as { classification: { seq: number; answer: unknown; by: string } }
     ).classification;
     expect(filed.seq).toBe(1);
     expect(filed.by).toBe("user");

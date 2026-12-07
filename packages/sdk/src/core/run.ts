@@ -37,11 +37,11 @@ export interface RunOptions extends LintOptions {
   argv?: readonly string[];
 }
 
-/** A custom rule holds code policy, so its handle stays out of the record. */
+/** A composed rule's handle belongs to one subject, so only declared tiers enter the record. */
 function handlesOf(options: RunOptions): Record<string, unknown> {
   return Object.fromEntries(
     options.config.rules.flatMap((rule) =>
-      rule.handleData ? [[rule.name, rule.handleData] as const] : [],
+      rule.schema?.handle ? [[rule.name, rule.schema.handle] as const] : [],
     ),
   );
 }

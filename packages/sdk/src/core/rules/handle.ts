@@ -46,6 +46,12 @@ export type { ClassifiedAnswer };
 /** The compiled handle: the full classified answer -> outcome, or null (silent). */
 export type Handle = (answer: ClassifiedAnswer) => HandleOutcome | null;
 
+export function criteriaLabels(schema: { kind?: string; criteria: unknown }): readonly string[] {
+  if (schema.kind === "score") return schema.criteria as readonly string[];
+  if (schema.kind === "choice") return Object.keys(schema.criteria as Record<string, string>);
+  return [];
+}
+
 /**
  * The single data -> function seam for noul rules. Direction is declared per threshold (the
  * operator IS the pole - greater_than / less_than on the raw value); comparisons are strict on the

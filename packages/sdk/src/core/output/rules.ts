@@ -16,7 +16,7 @@ function opText(c: { greater_than?: number; less_than?: number }): string {
 
 /** The single-line threshold summary for one rule's handle data. */
 function handleLine(rule: Rule): string {
-  const h = rule.handleData;
+  const h = rule.schema?.handle;
   if (h === undefined) return "no handle (classification only)";
   if ("map" in h) {
     return "level map: " + h.map.join(" / ");
@@ -59,11 +59,12 @@ export function describeRule(rule: Rule): string {
   );
   const h = handleLine(rule);
   lines.push("  " + h);
-  if ("instructions" in rule && rule.instructions !== undefined) {
-    lines.push("  asks: " + rule.instructions);
+  const schema = rule.schema;
+  if (schema?.instructions !== undefined) {
+    lines.push("  asks: " + schema.instructions);
   }
-  if ("criteria" in rule) {
-    const c = rule.criteria;
+  if (schema !== undefined && "criteria" in schema) {
+    const c = schema.criteria;
     if ("true" in c && "false" in c) {
       lines.push("  1  " + c.true);
       lines.push("  0  " + c.false);
