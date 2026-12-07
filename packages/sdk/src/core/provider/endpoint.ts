@@ -1,8 +1,9 @@
 /**
  * Where jint asks its questions: one endpoint and the key that opens it. The url's last segment
- * names the protocol: `/decisions` is the OpenAI Decisions API (the default, gpt-6-luna) and
- * `/systemone` is the System One shape that TypeSafe and Lemonade serve. Google's host is the one
- * exception: its `/v1beta/decisions` is the Gemini Decisions API. The key you export picks the
+ * names the protocol: `/decisions` is the OpenAI Decisions API (the default, gpt-6-luna),
+ * `/systemone` is the System One shape that TypeSafe and Lemonade serve, and `/v1beta/decisions` is
+ * the Gemini Decisions API. Google's host also names Gemini, so a url at that host needs no suffix.
+ * The path names it because a local server can never be that host. The key you export picks the
  * destination, and a key only ever goes to the host it is paired with: a run never sends one
  * service's key to another service's url.
  *
@@ -41,7 +42,9 @@ export type Protocol = "decisions" | "systemone" | "gemini";
 const GEMINI_HOST = new URL(GEMINI_URL).hostname;
 
 export function protocolOf(url: string): Protocol {
-  if (url.replace(/\/+$/, "").endsWith("/systemone")) return "systemone";
+  const bare = url.replace(/\/+$/, "");
+  if (bare.endsWith("/systemone")) return "systemone";
+  if (bare.endsWith("/v1beta/decisions")) return "gemini";
   try {
     if (new URL(url).hostname === GEMINI_HOST) return "gemini";
   } catch {
@@ -107,12 +110,9 @@ export function urlHost(url: string): string {
  * backends by path, and an answer is only the same where the backend is.
  */
 export function urlIdentity(url: string): string {
-  try {
-    const { protocol, host, pathname } = new URL(url);
-    return `${protocol}//${host}${pathname}`;
-  } catch {
-    return "unparseable";
-  }
+  if (!URL.canParse(url)) return "unparseable";
+  const { protocol, host, pathname } = new URL(url);
+  return `${protocol}//${host}${pathname}`;
 }
 
 const names = DESTINATIONS.map((d) => d.keyVar);

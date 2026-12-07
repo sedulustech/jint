@@ -76,10 +76,16 @@ describe("resolveEndpoint: the key you export picks the destination", () => {
     expect(r.apiKey).toBe("j");
   });
 
-  test("the protocol is named by the url's end, except at Google's host", () => {
+  test("the protocol is named by the url's end, and Google's host also says Gemini", () => {
     expect(protocolOf("https://x.test/v1/systemone")).toBe("systemone");
     expect(protocolOf("https://x.test/v1/decisions")).toBe("decisions");
     expect(protocolOf(GEMINI_URL)).toBe("gemini");
+  });
+
+  test("a /v1beta/decisions suffix names Gemini on any host; another path stays Decisions", () => {
+    expect(protocolOf("http://127.0.0.1:43123/v1beta/decisions")).toBe("gemini");
+    expect(protocolOf("http://127.0.0.1:43123/v1beta/decisions/")).toBe("gemini");
+    expect(protocolOf("http://127.0.0.1:43123/v1beta/classify")).toBe("decisions");
   });
 
   test("an empty variable is unset", () => {

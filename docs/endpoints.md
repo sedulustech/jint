@@ -28,22 +28,24 @@ sides of it.
 
 Set `JINT_API_URL`. Its last segment names the protocol:
 
-| The url ends in | The server speaks        | Servers                                |
-| --------------- | ------------------------ | -------------------------------------- |
-| `/decisions`    | the OpenAI Decisions API | OpenAI, or a proxy you run             |
-| `/v1/systemone` | the System One API       | TypeSafe, Liquid, OpenRouter, Lemonade |
+| The url ends in     | The server speaks        | Servers                                |
+| ------------------- | ------------------------ | -------------------------------------- |
+| `/decisions`        | the OpenAI Decisions API | OpenAI, or a proxy you run             |
+| `/v1/systemone`     | the System One API       | TypeSafe, Liquid, OpenRouter, Lemonade |
+| `/v1beta/decisions` | the Gemini Decisions API | Google, or a server you run            |
 
-jint treats a url that ends in neither as `/decisions`. The run then fails at setup and names the
-url it expected.
+The longest suffix wins: a url that ends in `/v1beta/decisions` asks Gemini, not the OpenAI
+Decisions API. jint treats a url that ends in none of these as `/decisions`. The run then fails at
+setup and names the url it expected.
 
 ## Gemini
 
-Google's Gemini Decisions API is the one protocol named by its host, not by its end: its url ends in
-`/decisions` like OpenAI's. Export `GEMINI_API_KEY`. jint asks `gemini-decision-1` at
+The Gemini Decisions API is named by a url that ends in `/v1beta/decisions`. Google's host also
+names it, so a url there needs no suffix. Export `GEMINI_API_KEY`. jint asks `gemini-decision-1` at
 `https://generativelanguage.googleapis.com/v1beta/decisions` and sends that key nowhere else. When
 `OPENAI_API_KEY` is set too, it wins; set `JINT_API_URL` to Google's url to ask Gemini instead.
 
-A prefix before `/v1/systemone` is fine. The url names the protocol by its end, not by its host.
+A prefix before `/v1/systemone` is fine. The url names the protocol by its end.
 
 ## Other System One servers
 
