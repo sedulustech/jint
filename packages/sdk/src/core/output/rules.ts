@@ -14,9 +14,8 @@ function opText(c: { greater_than?: number; less_than?: number }): string {
   return "?";
 }
 
-/** The single-line threshold summary for one rule's handle data. */
-function handleLine(rule: Rule): string {
-  const h = rule.schema?.handle;
+/** The single-line threshold summary of one rule's handle data. */
+function handleLine(h: import("@jint/contract").HandlerData | undefined): string {
   if (h === undefined) return "no handle (classification only)";
   if ("map" in h) {
     return "level map: " + h.map.join(" / ");
@@ -52,13 +51,41 @@ function handleLine(rule: Rule): string {
   return messages.length > 0 ? line + " · " + messages.map((m) => '"' + m + '"').join(" · ") : line;
 }
 
+/**
+ * One declared rule's block: where it measures, its tiers, and both sides of its boundary. The
+ * question is absent by design - a composed rule has one per subject, and this block precedes any
+ * subject.
+ */
+export function describeComposition(schema: import("@jint/contract").RuleSchema): string {
+  const lines: string[] = [];
+  lines.push(schema.name + "  [" + schema.target + "]");
+  lines.push("  " + handleLine(schema.handle));
+  lines.push(...criteriaLines(schema));
+  return lines.join("\n");
+}
+
+function criteriaLines(schema: import("@jint/contract").RuleSchema): string[] {
+  const lines: string[] = [];
+  if ("criteria" in schema) {
+    const c = schema.criteria;
+    if ("true" in c && "false" in c) {
+      lines.push("  1  " + c.true);
+      lines.push("  0  " + c.false);
+    } else if (Array.isArray(c)) {
+      c.forEach((level, i) => lines.push("  " + i + "  " + level));
+    } else {
+      for (const [label, meaning] of Object.entries(c)) lines.push("  " + label + "  " + meaning);
+    }
+  }
+  return lines;
+}
+
 export function describeRule(rule: Rule): string {
   const lines: string[] = [];
   lines.push(
     rule.name + "  [" + (Array.isArray(rule.target) ? rule.target.join(",") : rule.target) + "]",
   );
-  const h = handleLine(rule);
-  lines.push("  " + h);
+  lines.push("  " + handleLine(rule.schema?.handle));
   const schema = rule.schema;
   if (schema !== undefined && "criteria" in schema) {
     const c = schema.criteria;

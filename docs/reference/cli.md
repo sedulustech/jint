@@ -303,6 +303,32 @@ print a doc that ships with jint
 jint docs config
 ```
 
+### `rules`
+
+compose one rule's question for the subjects a path holds
+
+```sh
+jint rules explain is_greppable src/
+```
+
+#### `--config`
+
+the config file to use
+
+_`<path>`_
+
+```sh
+jint rules explain is_greppable src/ --config ci/jint.config.json
+```
+
+#### `--json`
+
+print the report as JSON
+
+```sh
+jint rules explain is_greppable src/ --json
+```
+
 ## Flags for every verb
 
 ### `--help`

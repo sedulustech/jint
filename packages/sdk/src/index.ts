@@ -67,7 +67,7 @@ export { renderLines } from "./core/output/lines.ts";
 export { selectionEcho, selectedElements, selectedOf } from "./core/output/echo.ts";
 export type { EchoSelection, SelectedElement } from "./core/output/echo.ts";
 export { REPORT_SCHEMA, LINE_SCHEMA } from "./core/output/report-schema.ts";
-export { describeRule, describeRules } from "./core/output/rules.ts";
+export { describeComposition, describeRule, describeRules } from "./core/output/rules.ts";
 export { compileRule } from "./config/load.ts";
 export {
   defineRule,
@@ -109,6 +109,7 @@ export {
   type ConfiguredCaptureStream,
 } from "./core/grammars/capture.ts";
 export type { Inventory, InventoryElement, Capture } from "./core/grammars/walk.ts";
+export { explain, type ExplainOptions, type ExplainedQuestion } from "./core/explain.ts";
 export type {
   Element,
   FileElement,
