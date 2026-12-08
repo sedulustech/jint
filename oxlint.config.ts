@@ -24,6 +24,7 @@ export default defineConfig({
     "no-inline-comments": "deny",
     "arrow-body-style": "deny",
     "unicorn/no-nested-ternary": "deny",
+    "anti-slop/no-bare-exit-code": "deny",
     "anti-slop/no-conditional-empty-object-spread": "deny",
     "default-case": "deny",
 
