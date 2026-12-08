@@ -25,13 +25,16 @@ export const CAPTURES: ReadonlySet<string> = new Set([
 /** `type:` is a legitimate key outside a capture table, so the unquoted-key detector leaves it out. */
 const UNQUOTED: ReadonlySet<string> = new Set([...CAPTURES].filter((name) => name !== "type"));
 
-const ENGINE = /[\\/]packages[\\/]sdk[\\/]src[\\/]/;
+const ENGINE = [
+  /[\\/]packages[\\/](sdk|contract|cli)[\\/]src[\\/]/,
+  /[\\/]packages[\\/]rules[\\/](src|[^\\/]+[\\/]src)[\\/]/,
+];
 const CONTRACT = /[\\/]packages[\\/]sdk[\\/]src[\\/]core[\\/]grammars[\\/]shared\.ts$/;
 const GRAMMARS = /[\\/]packages[\\/]sdk[\\/]src[\\/]core[\\/]grammars[\\/]/;
 const TEST = /\.test\.tsx?$/;
 
 const inEngine = (filename: string) =>
-  ENGINE.test(filename) && !CONTRACT.test(filename) && !TEST.test(filename);
+  ENGINE.some((rx) => rx.test(filename)) && !CONTRACT.test(filename) && !TEST.test(filename);
 
 const literal = (node: ESTree.Node | null | undefined): string | undefined =>
   node?.type === "Literal" && typeof node.value === "string" ? node.value : undefined;

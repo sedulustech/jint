@@ -42,6 +42,15 @@ describe("no-capture-table", () => {
     ).toBe(false);
   });
 
+  test("a rules domain and the contract are in scope", () => {
+    expect(fires('const t = { "function": 1 };', "packages/rules/node/src/index.ts", RULE)).toBe(
+      true,
+    );
+    expect(
+      fires("const t: Record<Capture, string> = {};", "packages/contract/src/x.ts", RULE),
+    ).toBe(true);
+  });
+
   test("the contract and the tests are out of scope", () => {
     expect(
       fires('const t = { "function": 1 };', "packages/sdk/src/core/grammars/shared.ts", RULE),
