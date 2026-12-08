@@ -43,6 +43,7 @@ import {
   TOKENS_PER_MINUTE,
   withTokenRate,
 } from "./provider/pacer.ts";
+import { createRelations, type Relations } from "./relations/relations.ts";
 import { ruleDigest } from "./rule-digest.ts";
 import {
   classifyFile,
@@ -120,6 +121,12 @@ export interface LintOptions {
    * its own recording).
    */
   sink?: RunSink | null;
+  /**
+   * The relations session a custom rule reads its subject's surroundings from. Absent: lint owns
+   * one rooted at the working directory and closes it. The session starts no server until a rule
+   * asks for a relation.
+   */
+  relations?: Relations;
   /**
    * One in-memory str unit (the CLI's piped-stdin form): judged whole under `path` (default
    * "str:stdin"); bypasses input resolution entirely. Its own inventory — every rule judges the
@@ -569,6 +576,7 @@ async function* runCustomPhase(
   customResolved: ResolvedCustomTargets,
   classifier: Classifier,
   progress: RunProgress,
+  relations: Relations,
 ): AsyncGenerator<LintEvent> {
   const phase = await runCustomRules(
     setup.customRules,
@@ -577,6 +585,7 @@ async function* runCustomPhase(
     () => progress.aborted,
     options.config.maxInputTokens,
     options.config.charsPerToken,
+    relations,
   );
   for (const event of phase.events) {
     if (event.type === "classification" || event.type === "error") progress.answered++;
@@ -586,21 +595,27 @@ async function* runCustomPhase(
 }
 
 export async function* lint(options: LintOptions): AsyncGenerator<LintEvent> {
-  const setup = yield* resolveRunSetup(options);
-  const classifier = pacedClassifier(options, resolveRunKnobs(options));
-  const admission = yield* admitUnits(options, setup);
-  const { walked, customResolved } = yield* walkUnits(options, setup, admission);
-  const progress: RunProgress = { answered: 0, aborted: false };
-  yield* runUnits(options, setup, admission, walked, classifier, progress);
-  if (customResolved !== undefined && !progress.aborted) {
-    yield* runCustomPhase(options, setup, customResolved, classifier, progress);
-  }
-  if (progress.answered === 0 && !progress.aborted && options.element === undefined) {
-    const error = scopeEmptyError(setup, admission);
-    if (error !== null) yield { type: "error", error };
-    for (const note of nothingMeasuredNotes(setup.scopedRules, admission.units, walked)) {
-      yield { type: "note", note };
+  const relations = options.relations ?? createRelations({ root: process.cwd() });
+  try {
+    const setup = yield* resolveRunSetup(options);
+    const classifier = pacedClassifier(options, resolveRunKnobs(options));
+    const admission = yield* admitUnits(options, setup);
+    const { walked, customResolved } = yield* walkUnits(options, setup, admission);
+    const progress: RunProgress = { answered: 0, aborted: false };
+    yield* runUnits(options, setup, admission, walked, classifier, progress);
+    if (customResolved !== undefined && !progress.aborted) {
+      yield* runCustomPhase(options, setup, customResolved, classifier, progress, relations);
     }
+    if (progress.answered === 0 && !progress.aborted && options.element === undefined) {
+      const error = scopeEmptyError(setup, admission);
+      if (error !== null) yield { type: "error", error };
+      for (const note of nothingMeasuredNotes(setup.scopedRules, admission.units, walked)) {
+        yield { type: "note", note };
+      }
+    }
+    for (const note of relations.notes()) yield { type: "note", note };
+  } finally {
+    await relations.close();
   }
 }
 

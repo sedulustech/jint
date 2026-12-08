@@ -26,6 +26,7 @@ import {
   type ManifestInput,
   type Run,
 } from "./provider/debug.ts";
+import { createRelations } from "./relations/relations.ts";
 import { findUi } from "./ui-registry.ts";
 
 export interface RunOptions extends LintOptions {
@@ -109,17 +110,24 @@ export async function run(options: RunOptions): Promise<{ run: Run; report: Lint
   const { configPath = null, cwd = process.cwd(), argv = process.argv, ...lintOptions } = options;
   const record = setupRun({ configPath, cwd, argv });
   const forgetInterrupts = guardInterrupt(record);
+  // One session for the run: its servers are what the record tells the next reader were consulted.
+  const relations = options.relations ?? createRelations({ root: dirname(configPath ?? cwd) });
   let report: LintReport;
   try {
-    report = await collectReport(lint({ ...lintOptions, sink: record.sink }));
+    report = await collectReport(lint({ ...lintOptions, sink: record.sink, relations }));
     await attachRunPointer(report, record, report.run);
-    const manifest: ManifestInput = { handles: handlesOf(options) };
+    const servers = relations.servers();
+    const manifest: ManifestInput =
+      servers.length === 0
+        ? { handles: handlesOf(options) }
+        : { handles: handlesOf(options), relations: { servers } };
     writeRun(record, { report: renderJson(report), manifest });
   } catch (thrown) {
     // No record exists yet: the staging directory holds a half-run, and nothing else refers to it.
     rmSync(record.staged, { recursive: true, force: true });
     throw thrown;
   } finally {
+    await relations.close();
     forgetInterrupts();
   }
   // Past this point the record IS the run: a failed rename throws, and the staged directory stays.
