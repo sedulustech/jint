@@ -4,7 +4,8 @@ import { LspClient } from "./client.ts";
 
 // The fake server is a real child process speaking the same JSON-RPC transport the client uses;
 // its answers are canned, which is what makes it a fixture rather than a second implementation.
-const FAKE_SERVER = new URL("./fake-server.ts", import.meta.url).pathname;
+const FAKE_SERVER = new URL("../../../../../tests/helpers/lsp-fake-server.ts", import.meta.url)
+  .pathname;
 const ROOT = pathToFileURL(process.cwd()).href;
 
 async function connected(): Promise<LspClient> {
