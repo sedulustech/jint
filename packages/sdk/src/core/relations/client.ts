@@ -88,6 +88,8 @@ export class LspClient {
   private closed: LspError | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private lastMethod: string | undefined;
+  /** The workspace folder the handshake announced; a server may ask for it later. */
+  private root: string | undefined = undefined;
 
   /** What the server reported about itself, once it has answered initialize. */
   serverInfo: ServerInfo | undefined;
@@ -131,13 +133,17 @@ export class LspClient {
     return client;
   }
 
-  /** The initialize/initialized handshake. Once it answers, requests may be sent. */
+  /** The spec forbids any other request until this one answers, so the handshake comes first. */
   async initialize(rootUri: string): Promise<InitializeResult> {
     const params: InitializeParams = {
       processId: process.pid,
       rootUri,
+      workspaceFolders: [
+        { uri: rootUri, name: rootUri.split("/").filter(Boolean).at(-1) ?? rootUri },
+      ],
       capabilities: { general: { positionEncodings: [...OFFERED] } },
     };
+    this.root = rootUri;
     const result = await this.request<InitializeResult>("initialize", params);
     this.capabilities = result.capabilities;
     if (result.serverInfo !== undefined) {
@@ -218,16 +224,36 @@ export class LspClient {
   }
 
   /**
-   * Jint has no file watchers to register and no settings to supply; the server still asks. A
-   * request left unanswered blocks the server's own progress, so every one gets an answer.
+   * The requests a server may send, answered by what jint actually offers: no settings, no edit
+   * application, no progress of its own. A request left unanswered blocks the server, so each known
+   * one gets its honest answer; an unknown one is refused with MethodNotFound rather than answered
+   * with a success jint did not earn. The spec reserves that code for `$`-prefixed requests and
+   * requires it there.
    */
   private serveServerRequests(): void {
     this.connection.onRequest((method: string, params: unknown) => {
-      if (method === "workspace/configuration") {
-        const items = (params as { items?: readonly unknown[] } | undefined)?.items ?? [];
-        return items.map(() => null);
+      switch (method) {
+        case "workspace/configuration": {
+          const items = (params as { items?: readonly unknown[] } | undefined)?.items ?? [];
+          return items.map(() => null);
+        }
+        case "workspace/workspaceFolders":
+          return this.root === undefined
+            ? null
+            : [{ uri: this.root, name: this.root.split("/").filter(Boolean).at(-1) ?? this.root }];
+        case "client/registerCapability":
+        case "client/unregisterCapability":
+        case "window/workDoneProgress/create":
+        case "window/showMessageRequest":
+          return null;
+        case "workspace/applyEdit":
+          return { applied: false, failureReason: "jint does not apply edits" };
+        default:
+          throw new ResponseError(
+            ErrorCodes.MethodNotFound,
+            `jint does not answer the server request '${method}'`,
+          );
       }
-      return null;
     });
   }
 }

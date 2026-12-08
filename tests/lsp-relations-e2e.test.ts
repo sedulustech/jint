@@ -1,12 +1,19 @@
-import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterAll, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createRelations, type RelationSubject, type Relations } from "@jint/sdk";
 import { LspClient } from "../packages/sdk/src/core/relations/client.ts";
+import { rmScratchTree, scratchDir } from "./helpers/dir.ts";
 
 // The one test against a real language server: the compiler's own `--lsp --stdio` mode over a
-// two-function project. Callers must come back as the caller edge, not as a text match.
+// two-function project. Callers must come back as a resolved caller edge, not as a name match.
+
+const ROOT = scratchDir("jint-lsp-e2e");
+afterAll(() => rmScratchTree(ROOT));
+
+// The repo installs typescript, so this binary is always present; PATH could name another version.
+const TSC = resolve(import.meta.dir, "../node_modules/.bin/tsc");
+const FAKE_SERVER = resolve(import.meta.dir, "helpers/lsp-fake-server.ts");
 
 const DATE = "export function parseDate(text: string): Date { return new Date(text); }";
 const REPORT = [
@@ -26,15 +33,14 @@ const TSCONFIG = JSON.stringify({
   include: ["src"],
 });
 
-/** Tsc on PATH, else the repository's own devDependency; null when neither is executable. */
-function findTsc(): string | null {
-  const onPath = Bun.which("tsc");
-  if (onPath !== null) return onPath;
-  const local = resolve(import.meta.dir, "../node_modules/.bin/tsc");
-  return existsSync(local) ? local : null;
+function project(name: string): string {
+  const dir = join(ROOT, name);
+  mkdirSync(join(dir, "src"), { recursive: true });
+  writeFileSync(join(dir, "tsconfig.json"), TSCONFIG);
+  writeFileSync(join(dir, "src/date.ts"), DATE);
+  writeFileSync(join(dir, "src/report.ts"), REPORT);
+  return dir;
 }
-
-const tsc = findTsc();
 
 function parseDateElement(path: string): RelationSubject {
   return {
@@ -49,37 +55,22 @@ function parseDateElement(path: string): RelationSubject {
   };
 }
 
-test.skipIf(tsc === null)(
-  tsc === null
-    ? "a real language server answers callers (skipped: no tsc on PATH - install typescript)"
-    : "a real tsc --lsp --stdio answers callers with the caller edge",
-  async () => {
-    const root = mkdtempSync(join(tmpdir(), "jint-lsp-e2e-"));
-    mkdirSync(join(root, "src"), { recursive: true });
-    writeFileSync(join(root, "tsconfig.json"), TSCONFIG);
-    writeFileSync(join(root, "src/date.ts"), DATE);
-    writeFileSync(join(root, "src/report.ts"), REPORT);
-
-    const relations: Relations = createRelations({ root, binary: tsc ?? undefined });
-    try {
-      const state = await relations.callers(parseDateElement(join(root, "src/date.ts")));
-      const caller = state.edges.find((edge) => edge.from.path === "src/report.ts");
-      expect(caller?.from.name).toBe("formatReport");
-      expect(caller?.from.capture).toBe("function");
-      expect(caller?.to.path).toBe("src/date.ts");
-      expect(state.text).toContain("CALLERS of parseDate (src/date.ts:1)");
-      expect(state.text).toContain("src/report.ts:3   formatReport");
-      expect(relations.servers()[0]?.serverInfo?.name).toBeString();
-    } finally {
-      await relations.close();
-    }
-  },
-  120_000,
-);
-
-// A process test, not a unit test: a server that leaves before it answers initialize must fail the
-// request instead of hanging the run. The fake server exits on this flag.
-const FAKE_SERVER = resolve(import.meta.dir, "../packages/sdk/src/core/relations/fake-server.ts");
+test("a real tsc --lsp --stdio answers callers with the caller edge", async () => {
+  const root = project("callers");
+  const relations: Relations = createRelations({ root, binary: TSC });
+  try {
+    const state = await relations.callers(parseDateElement(join(root, "src/date.ts")));
+    const caller = state.edges.find((edge) => edge.from.path === "src/report.ts");
+    expect(caller?.from.name).toBe("formatReport");
+    expect(caller?.from.capture).toBe("function");
+    expect(caller?.to.path).toBe("src/date.ts");
+    expect(state.text).toContain("CALLERS of parseDate (src/date.ts:1)");
+    expect(state.text).toContain("src/report.ts:3   formatReport");
+    expect(relations.servers()[0]?.serverInfo?.name).toBeString();
+  } finally {
+    await relations.close();
+  }
+}, 120_000);
 
 test("a language server that exits before initialize fails its request", async () => {
   const client = LspClient.connect({
@@ -87,7 +78,6 @@ test("a language server that exits before initialize fails its request", async (
     args: [FAKE_SERVER, "--exit-on-start"],
   });
   try {
-    // A server that leaves may be seen as an exit or as a closed connection; both name the request.
     await expect(client.initialize("file:///tmp")).rejects.toThrow(/initialize/);
   } finally {
     await client.shutdown();

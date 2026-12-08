@@ -18,7 +18,8 @@ const CLI = [
   "export function onTick(): void {}",
 ].join("\n");
 
-const FAKE_SERVER = new URL("./fake-server.ts", import.meta.url).pathname;
+const FAKE_SERVER = new URL("../../../../../tests/helpers/lsp-fake-server.ts", import.meta.url)
+  .pathname;
 
 const root = mkdtempSync(join(tmpdir(), "jint-relations-"));
 mkdirSync(join(root, "src"), { recursive: true });
