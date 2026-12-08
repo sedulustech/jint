@@ -296,8 +296,7 @@ function ruleFieldErrors(raw: unknown): string[] {
 
 /**
  * The boundary failed: name the exact field. The FIRST rule-path error becomes the invalid-rule
- * detail; a path outside a rule index (top-level schema problems) throws without one. String#match,
- * not the RegExp method - the no-git guard forbids that token under src/.
+ * detail; a path outside a rule index (top-level schema problems) throws without one.
  */
 function throwConfigInvalid(raw: unknown, source: string): never {
   const messages = [...Value.Errors(CONFIG_SCHEMA, raw)].map((err) =>
