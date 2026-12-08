@@ -109,7 +109,7 @@ describe("cli verbs e2e — capture through the spawned binary", () => {
     // counted there): two notes, one per concern - coverage vocabulary, file accounting.
     expect(r.stderr).toBe(
       "jint: note: input: 1 of 2 files (skipped: MISSING_GRAMMAR 1)\n" +
-        "jint: note: not parsed (no grammar): .ini\n",
+        "jint: note: not parsed (no grammar): .ini - file an issue in github.com/sedulustech/jint\n",
     );
   });
 

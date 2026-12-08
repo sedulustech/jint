@@ -408,6 +408,8 @@ describe("jint capture - the config scope through the spawned binary", () => {
     const r = await runCli(["capture", "notes.txt"], { cwd: dir });
     expect(r.code).toBe(0);
     expect(r.stderr).toContain("not parsed (no grammar): .txt");
+    // every coverage note ends with the one sentence that says what the reader can do
+    expect(r.stderr).toContain("file an issue in github.com/sedulustech/jint");
     expect(r.stderr).not.toContain("MISSING_GRAMMAR 0");
     const json = await runCli(["capture", "notes.txt", "--json"], { cwd: dir });
     expect(JSON.parse(json.stdout).elements).toEqual([]);
