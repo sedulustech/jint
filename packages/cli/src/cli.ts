@@ -72,6 +72,7 @@ import {
   captureLines,
   emit,
   printSelection,
+  COVERAGE_ACTION_MESSAGE,
   emitLines,
   providerLog,
   writeStdout,
@@ -1537,7 +1538,10 @@ async function captureVerb(cliArgs: CliArgs, rest: readonly string[]): Promise<n
     }
     const skipped = [...new Set(skips.map((s) => s.extension))].sort();
     if (skipped.length > 0) {
-      emit({ message: "not parsed (no grammar): " + skipped.join(", "), kind: "note" });
+      emit({
+        message: `not parsed (no grammar): ${skipped.join(", ")} - ${COVERAGE_ACTION_MESSAGE}`,
+        kind: "note",
+      });
     }
     for (const note of notes) emit({ message: note, kind: "note" });
     return EXIT.ok;

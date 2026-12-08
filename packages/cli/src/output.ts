@@ -26,7 +26,8 @@ export function emit(line: {
   process.stderr.write(`jint: ${voice}${line.message}${code}\n`);
 }
 
-/** The tool prefix, owned by emit; only stdout payloads that quote it (dry-run's header) reuse it. */
+export const COVERAGE_ACTION_MESSAGE = "file an issue in github.com/sedulustech/jint";
+
 const JINT_PREFIX = "jint: ";
 
 /** The run's transport log (vendor backoff/warn/error): unprefixed lines through the emitter. */
