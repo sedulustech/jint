@@ -39,7 +39,9 @@
   ],
   // the one program: every package's source, typechecked together (cli emits through its own
   // config, which extends this one)
-  "include": ["packages/*/src", "packages/app/server.ts", "packages/app/vite.config.ts"],
+  "include": ["packages/*/src", "packages/app/server.ts", "packages/app/vite.config.ts", "tests"],
+  // tests/fixtures are jint's own INPUTS, not code this program compiles: crashing, hanging and
+  // corpus fixtures are written to parse, not to compile
   // the grammar shape corpora are synthetic ts/tsx that is not meant to compile
   "exclude": [
     "tmp",
@@ -47,6 +49,7 @@
     "node_modules",
     "dist",
     "packages/*/dist",
+    "tests/fixtures",
     "packages/sdk/src/core/grammars/*-shapes.ts",
     "packages/sdk/src/core/grammars/*-shapes.tsx"
   ]

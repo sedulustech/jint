@@ -280,7 +280,8 @@ async function* extractEach(
 }
 
 export type ConfiguredCapture = (
-  targetPath: string | undefined,
+  /** Omitted: capture the config's own input. */
+  targetPath?: string,
   queryPath?: string,
   grammarPath?: string,
   onSkip?: (skip: { readonly file: string; readonly extension: string }) => void,
@@ -309,7 +310,8 @@ export interface CaptureForOptions {
 
 /** The capture as the walk makes it: one array of elements per file, in file order. */
 export type ConfiguredCaptureStream = (
-  targetPath: string | undefined,
+  /** Omitted: capture the config's own input. */
+  targetPath?: string,
   queryPath?: string,
   grammarPath?: string,
   onSkip?: (skip: { readonly file: string; readonly extension: string }) => void,

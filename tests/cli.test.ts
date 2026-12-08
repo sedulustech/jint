@@ -415,7 +415,7 @@ describe("cli: run semantics (no API key -> fail fast, exit 2)", () => {
       process.platform === "darwin"
         ? `script -q /dev/null bun ${CLI} run str -`
         : `script -qec 'bun ${CLI} run str -' /dev/null`;
-    const proc = await runShell(script, NO_KEY);
+    const proc = await runShell(script, { env: NO_KEY });
     const out = proc.stdout + proc.stderr;
     expect(proc.code).toBe(2);
     expect(out).toContain("no piped stdin to read");

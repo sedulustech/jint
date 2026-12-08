@@ -156,12 +156,12 @@ describe("captureFor - the config scope, run parity (sdk surface)", () => {
       expect(matched.length).toBe(report.classifications.length);
       expect(capturedIdentities(matched)).toEqual(measuredIdentities(report));
       // absent, never false: an unmarked element carries no matches key at all
-      expect(marked.some((e) => e.matches === false)).toBe(false);
+      expect(marked.filter((e) => "matches" in e && e.matches !== true)).toEqual([]);
       expect(marked.filter((e) => !("matches" in e)).length).toBe(marked.length - matched.length);
     });
   });
 
-  test("the rule's own scope globs narrow the preview (issue 008 lists)", async () => {
+  test("a rule's own include beats the config exclude, and narrows the preview", async () => {
     const dir = join(ROOT_DIR, "scopes");
     rmScratchTree(dir);
     writeTree(dir);
@@ -176,10 +176,6 @@ describe("captureFor - the config scope, run parity (sdk surface)", () => {
     await withCwd(dir, async () => {
       const config = await loadConfig(join(dir, "jint.config.json"));
       const marked = await captureFor(config, { rule: "probe_all" })();
-      // the rule's include claims every .ts across the config exclude (jurisdiction: a rule
-      // scope beats the config exclude for the files it names, walk-union); b.py is scoped out
-      // by the include. So gen/g.ts enters the walk AND is marked - the exclude alone cannot
-      // stop a rule that names the file.
       expect(marked.filter((e) => e.matches === true).map((e) => e.input)).toEqual([
         "a.ts",
         "a.ts",
@@ -317,7 +313,7 @@ describe("jint capture - the config scope through the spawned binary", () => {
     expect(json.code).toBe(0);
     const parsed = JSON.parse(json.stdout) as { elements: CapturedElement[] };
     expect(parsed.elements.filter((e) => e.matches === true).length).toBe(5);
-    expect(parsed.elements.some((e) => e.matches === false)).toBe(false);
+    expect(parsed.elements.filter((e) => "matches" in e && e.matches !== true)).toEqual([]);
   });
 
   test("config excludes apply to an explicit target; --exclude unions on top", async () => {

@@ -49,7 +49,7 @@ function stdinValue(payload: StdinPayload | undefined) {
   if (payload === undefined) return "ignore";
   if (typeof payload === "object" && "open" in payload) return "pipe";
   if (typeof payload === "object" && "file" in payload) return Bun.file(payload.file);
-  if (payload instanceof Uint8Array) return new Blob([payload]).stream();
+  if (payload instanceof Uint8Array) return new Blob([Uint8Array.from(payload)]).stream();
   return new Blob([payload]).stream();
 }
 
@@ -98,7 +98,7 @@ async function spawnCli(args: string[], opts: RunCliOptions): Promise<RunCliResu
   const code = await proc.exited;
   // the held pipe closes only after the child is gone, so the child never saw an end of stdin
   if (opts.stdin !== undefined && typeof opts.stdin === "object" && "open" in opts.stdin) {
-    (proc.stdin as { end(): void }).end();
+    (proc.stdin as unknown as { end(): void }).end();
   }
   return { code, stdout, stderr };
 }
@@ -123,7 +123,7 @@ export async function runShell(command: string, opts: RunCliOptions = {}): Promi
   const code = await proc.exited;
   // the held pipe closes only after the child is gone, so the child never saw an end of stdin
   if (opts.stdin !== undefined && typeof opts.stdin === "object" && "open" in opts.stdin) {
-    (proc.stdin as { end(): void }).end();
+    (proc.stdin as unknown as { end(): void }).end();
   }
   return { code, stdout, stderr };
 }
