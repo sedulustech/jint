@@ -51,6 +51,27 @@ describe("no-capture-table", () => {
     ).toBe(true);
   });
 
+  test("a container filled over later statements is read", () => {
+    expect(fires('const t = new Map();\nt.set("function", 1);', ENGINE, RULE)).toBe(true);
+    expect(fires('const s = new Set();\ns.add("method");', ENGINE, RULE)).toBe(true);
+  });
+
+  test("a key held in a constant is resolved", () => {
+    expect(fires('const F = "function";\nconst t = { [F]: 1 };', ENGINE, RULE)).toBe(true);
+    expect(
+      fires('const F = "function";\nswitch (k) {\n  case F:\n    return 1;\n}', ENGINE, RULE),
+    ).toBe(true);
+  });
+
+  test("a table typed by the contract's own word is read", () => {
+    expect(fires("const t: Record<SharedCapture, string> = {};", ENGINE, RULE)).toBe(true);
+  });
+
+  test("an ordinary map and an ordinary constant pass", () => {
+    expect(fires('const t = new Map();\nt.set("other", 1);', ENGINE, RULE)).toBe(false);
+    expect(fires('const K = "file";\nconst t = { [K]: 1 };', ENGINE, RULE)).toBe(false);
+  });
+
   test("the contract and the tests are out of scope", () => {
     expect(
       fires('const t = { "function": 1 };', "packages/sdk/src/core/grammars/shared.ts", RULE),
