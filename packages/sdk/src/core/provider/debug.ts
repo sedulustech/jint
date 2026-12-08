@@ -18,6 +18,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { SetupError } from "../types.ts";
 import { newRunId } from "./run-id.ts";
+import type { RelationsServer } from "../relations/relations.ts";
 
 /** The staging suffix: a run directory carrying it is never a run, and is never finished. */
 export const RUN_PARTIAL_SUFFIX = ".partial";
@@ -64,6 +65,11 @@ export interface ManifestInput {
    * consumer can recompute severity exactly. custom-tier rules are absent (code policy, not data).
    */
   handles?: Record<string, unknown>;
+  /**
+   * The language servers this run started, with the serverInfo each reported at initialize: which
+   * program answered the relations a rule composed its state from.
+   */
+  relations?: { readonly servers: readonly RelationsServer[] };
 }
 
 /** The transaction's two acts a caller may observe: a request recorded, the record closed. */
@@ -327,6 +333,7 @@ class RunRecorder implements RunSink {
       providerHost: this.host,
     };
     if (record.manifest.handles !== undefined) manifest.handles = record.manifest.handles;
+    if (record.manifest.relations !== undefined) manifest.relations = record.manifest.relations;
     try {
       writeFileSync(join(this.target.staged, REPORT_FILE), record.report);
     } catch (err) {

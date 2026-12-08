@@ -122,8 +122,10 @@ invoice and `def send_email` as a different job.
 A part that is empty for some elements is reported after the run. When `getElement` finds nothing, or your
 function throws, that element gets an error and the run goes on.
 
-When the question itself changes from one element to the next, write `classify(target)` instead.
-It returns the instructions, the criteria and the state.
+When the question itself changes from one element to the next, write `classify(target, ctx)` instead.
+It returns the instructions, the criteria and the state, and it may return a Promise. `ctx.relations`
+answers `callers`, `callees` and `references` for the element through the language server of its
+file's language. A rule that never reads `ctx.relations` starts no server.
 
 ### Decide the severity
 

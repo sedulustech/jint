@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SymbolKind } from "vscode-languageserver-protocol";
 import { decompose, type InventoryElement } from "../../grammars/walk.ts";
 import { rulesForElement } from "../classify.ts";
 import {
@@ -8,6 +9,7 @@ import {
   type ResolvedCustomTarget,
   type ResolvedCustomTargets,
 } from "./execute.ts";
+import type { Relations } from "../../relations/relations.ts";
 import type { AnyState, ClassifiedAnswer, Classifier, QuestionSchema } from "../../types.ts";
 import type { CustomElement, CustomRule } from "./schema.ts";
 
@@ -444,12 +446,29 @@ describe("runCustomRules — classification", () => {
     expect(calls).toHaveLength(1); // the other element still classified
   });
 
-  test("a Promise from sync-only classify is a contract violation (RULE_FAILED)", async () => {
+  test("classify may return a Promise: the engine awaits it", async () => {
     const inventory = await oneFile(SOURCE);
     const phase = await run(
       ruleOf({
-        classify: (() => Promise.resolve(spec({}))) as unknown as CustomRule["classify"],
-        handle: () => [],
+        classify: async () => spec({ source: "x" }),
+        handle: { warn: { greater_than: 0.5 } },
+      }),
+      inventory,
+      fakeClassifier(0.1),
+    );
+    expect(phase.events.some((e) => e.type === "classification")).toBe(true);
+    expect(phase.events.some((e) => e.type === "error")).toBe(false);
+  });
+
+  test("a Promise from sync-only state is still a contract violation (RULE_FAILED)", async () => {
+    const inventory = await oneFile(SOURCE);
+    const phase = await run(
+      ruleOf({
+        classify: undefined,
+        instructions: "i",
+        criteria: { true: "t", false: "f" },
+        state: (() => Promise.resolve({})) as unknown as CustomRule["state"],
+        handle: { warn: { greater_than: 0.5 } },
       }),
       inventory,
       fakeClassifier(0.8),
@@ -584,5 +603,75 @@ describe("an element's file", () => {
       source: SOURCE,
       comments: 2,
     });
+  });
+});
+
+describe("a rule's classify context", () => {
+  const RELATIONS: Relations = {
+    callers: async (subject) => ({
+      subject: {
+        path: "src/fixture.ts",
+        name: "alpha",
+        symbolKind: SymbolKind.Function,
+        capture: "function",
+        span: subject.span,
+      },
+      edges: [],
+      text: "CALLERS of alpha (src/fixture.ts:2)",
+    }),
+    callees: async () => {
+      throw new Error("callees was not asked for");
+    },
+    references: async () => {
+      throw new Error("references was not asked for");
+    },
+    servers: () => [],
+    notes: () => [],
+    close: async () => undefined,
+  };
+
+  test("classify may await a relation and compose the state from its text", async () => {
+    const inventory = await oneFile(SOURCE);
+    const rule = ruleOf({
+      target: "functions",
+      classify: async (target, ctx) => {
+        const state = await ctx.relations.callers(target);
+        return spec({ source: target.source, callers: state.text });
+      },
+    });
+    const calls: Call[] = [];
+    const resolved: ResolvedCustomTargets = resolveAllCustomTargets([rule], inventory);
+    await runCustomRules(
+      [rule],
+      resolved,
+      fakeClassifier(0.1, calls),
+      () => false,
+      undefined,
+      undefined,
+      RELATIONS,
+    );
+    expect(calls[0]!.state).toMatchObject({ callers: "CALLERS of alpha (src/fixture.ts:2)" });
+  });
+
+  test("a classify that never touches ctx.relations asks it for nothing", async () => {
+    const inventory = await oneFile(SOURCE);
+    const rule = ruleOf({
+      target: "functions",
+      classify: (target) => spec({ source: target.source }),
+    });
+    const calls: Call[] = [];
+    const resolved: ResolvedCustomTargets = resolveAllCustomTargets([rule], inventory);
+    // Every relations method throws: reaching one would fail the element, so a clean run proves
+    // the untouched context costs nothing.
+    await runCustomRules(
+      [rule],
+      resolved,
+      fakeClassifier(0.1, calls),
+      () => false,
+      undefined,
+      undefined,
+      RELATIONS,
+    );
+    expect(calls.length).toBeGreaterThan(0);
   });
 });

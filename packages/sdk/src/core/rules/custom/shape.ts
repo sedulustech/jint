@@ -6,6 +6,7 @@
 
 import { Kind, Type, type Static, type TSchema } from "@sinclair/typebox";
 import type { InventoryElement } from "../../grammars/walk.ts";
+import type { Relations } from "../../relations/relations.ts";
 
 /** A field whose value is a function: the schema checks `typeof` and carries the signature type. */
 export function functionField<Signature>(options: { description: string; display: string }) {
@@ -181,6 +182,14 @@ const RULE_CONTEXT_SCHEMA = Type.Object({
 
 /** The rule's environment, assembled by the engine after target resolution. */
 export interface RuleContext extends Readonly<Static<typeof RULE_CONTEXT_SCHEMA>> {}
+
+/**
+ * What a rule may read about its subject's surroundings while it composes the question. The session
+ * is created for the run and starts no server until a method is called.
+ */
+export interface ClassifyContext {
+  readonly relations: Relations;
+}
 
 /** The fields of each shape, for the reference. */
 export const SHAPE_SCHEMAS = {

@@ -257,9 +257,9 @@ _(target) => object_
 
 ### `classify`
 
-Composes the question too, when it changes from one element to the next. A rule has state or classify, never both.
+Composes the question too, when it changes from one element to the next. It may return a Promise when it reads ctx.relations. A rule has state or classify, never both.
 
-_(target) => { instructions, criteria, state }_
+_(target, ctx) => { instructions, criteria, state }_
 
 ### `target`
 

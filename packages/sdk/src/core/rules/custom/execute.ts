@@ -19,6 +19,7 @@ import {
 } from "../../grammars/walk.ts";
 import { inCall } from "../../provider/debug.ts";
 import { DEFAULT_CHARS_PER_TOKEN } from "../../provider/pacer.ts";
+import { createRelations, type Relations } from "../../relations/relations.ts";
 import { ruleInScope } from "../../scope.ts";
 import {
   ClassifyError,
@@ -319,22 +320,31 @@ function classificationEvent(
   };
 }
 
-function questionOf(rule: CustomRule, element: CustomElement): unknown {
-  if (rule.classify !== undefined) return rule.classify(element);
+/**
+ * Classify is the one handler that may be asynchronous: its context holds relations, and a language
+ * server answers with a Promise. state stays sync, so a rule that composes state alone pays no
+ * await.
+ */
+async function questionOf(
+  rule: CustomRule,
+  element: CustomElement,
+  relations: Relations,
+): Promise<unknown> {
+  if (rule.classify !== undefined) return await rule.classify(element, { relations });
   const { instructions, criteria } = rule;
   const state = rule.state(element);
   if (isPromise(state)) throw new Error("state returned a Promise — handlers are sync-only in v1");
   return { instructions, criteria, state };
 }
 
-/** The rule's state for one element, or the error that says why it has none. */
-function stateFor(rule: CustomRule, element: CustomElement): ReturnType<typeof validateStateSpec> {
+async function stateFor(
+  rule: CustomRule,
+  element: CustomElement,
+  relations: Relations,
+): Promise<ReturnType<typeof validateStateSpec>> {
   const input = inputOf(element);
   try {
-    const spec = questionOf(rule, element);
-    if (isPromise(spec)) {
-      throw new Error("classify returned a Promise — handlers are sync-only in v1");
-    }
+    const spec = await questionOf(rule, element, relations);
     return validateStateSpec(spec, rule.name, input);
   } catch (thrown) {
     throw ruleFailed(input, rule.name, thrownMessage(thrown), thrown);
@@ -356,11 +366,12 @@ async function measure(
   element: CustomElement,
   classifier: Classifier,
   limits: StateLimits,
+  relations: Relations,
 ): Promise<Measured> {
   const input = inputOf(element);
   let stateSpec: ReturnType<typeof validateStateSpec>;
   try {
-    stateSpec = stateFor(rule, element);
+    stateSpec = await stateFor(rule, element, relations);
   } catch (thrown) {
     return { events: [{ type: "error", error: thrown as ClassifyError }] };
   }
@@ -502,6 +513,7 @@ async function runRule(
   classifier: Classifier,
   isAborted: () => boolean,
   limits: StateLimits,
+  relations: Relations,
 ): Promise<{ events: LintEvent[]; fatal: boolean }> {
   const ctx = { targets };
   const events: LintEvent[] = [];
@@ -510,7 +522,7 @@ async function runRule(
   let fatal = false;
   for (const element of targets) {
     if (isAborted() || fatal) break;
-    const result = await measure(rule, element, classifier, limits);
+    const result = await measure(rule, element, classifier, limits, relations);
     events.push(...result.events);
     fatal = result.fatal === true;
     if (result.state !== undefined) states.push({ element, state: result.state });
@@ -531,6 +543,7 @@ export async function runCustomRules(
   isAborted: () => boolean,
   maxInputTokens?: number,
   charsPerToken: number = DEFAULT_CHARS_PER_TOKEN,
+  relations: Relations = createRelations({ root: process.cwd() }),
 ): Promise<CustomRulePhase> {
   const limits: StateLimits = {
     partLimit: maxInputTokens ?? MAX_ELEMENT_TOKENS,
@@ -547,7 +560,7 @@ export async function runCustomRules(
     }
     events.push(...resolutionEvents(rule, resolvedRule));
     if ("error" in resolvedRule) continue;
-    const ran = await runRule(rule, resolvedRule.targets, classifier, isAborted, limits);
+    const ran = await runRule(rule, resolvedRule.targets, classifier, isAborted, limits, relations);
     events.push(...ran.events);
     fatal = ran.fatal;
   }

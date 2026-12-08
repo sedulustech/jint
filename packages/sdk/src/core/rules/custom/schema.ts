@@ -20,9 +20,20 @@ import { Value } from "@sinclair/typebox/value";
 import { checkRuleScope } from "../../scope.ts";
 import { SetupError, type RuleResult } from "../../types.ts";
 import { checkNoulHandler } from "../handle.ts";
-import { functionField, type CustomElement, type RuleContext } from "./shape.ts";
+import {
+  functionField,
+  type ClassifyContext,
+  type CustomElement,
+  type RuleContext,
+} from "./shape.ts";
 
-export type { CustomElement, CustomFile, ElementSelection, RuleContext } from "./shape.ts";
+export type {
+  ClassifyContext,
+  CustomElement,
+  CustomFile,
+  ElementSelection,
+  RuleContext,
+} from "./shape.ts";
 
 const QUESTION_FIELDS = {
   instructions: NOUL_RULE_SCHEMA.properties.instructions,
@@ -101,10 +112,12 @@ const STATE_FUNCTION_SCHEMA = functionField<ComposeState>({
   display: "(target) => object",
 });
 
-const CLASSIFY_FUNCTION_SCHEMA = functionField<(target: CustomElement) => StateSchema>({
+const CLASSIFY_FUNCTION_SCHEMA = functionField<
+  (target: CustomElement, ctx: ClassifyContext) => StateSchema | Promise<StateSchema>
+>({
   description:
-    "Composes the question too, when it changes from one element to the next. A rule has state or classify, never both.",
-  display: "(target) => { instructions, criteria, state }",
+    "Composes the question too, when it changes from one element to the next. It may return a Promise when it reads ctx.relations. A rule has state or classify, never both.",
+  display: "(target, ctx) => { instructions, criteria, state }",
 });
 
 /**

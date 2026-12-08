@@ -297,8 +297,8 @@
           "id": "function-classify",
           "level": 3,
           "name": "classify",
-          "pills": ["(target) => { instructions, criteria, state }"],
-          "body": "Composes the question too, when it changes from one element to the next. A rule has state or classify, never both."
+          "pills": ["(target, ctx) => { instructions, criteria, state }"],
+          "body": "Composes the question too, when it changes from one element to the next. It may return a Promise when it reads ctx.relations. A rule has state or classify, never both."
         },
         {
           "id": "function-target",
