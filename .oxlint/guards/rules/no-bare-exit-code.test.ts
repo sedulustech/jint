@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 
 /** Resolve the repo root from this file's location (.oxlint/… -> repo root). */
 const ROOT = import.meta.dir.replace(/\/\.oxlint.*$/, "");
-const RULE = "anti-slop(no-bare-exit-code)";
+const RULE = "guards(no-bare-exit-code)";
 
 /** The rule's scope is the CLI's own source, so every probe is written at that path. */
 function lint(content: string, file = "packages/cli/src/probe.ts"): string {

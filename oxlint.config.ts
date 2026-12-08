@@ -2,7 +2,7 @@ import { defineConfig } from "oxlint";
 
 export default defineConfig({
   options: { typeAware: true },
-  jsPlugins: ["./.oxlint/anti-slop/index.ts"],
+  jsPlugins: ["./.oxlint/anti-slop/index.ts", "./.oxlint/guards/index.ts"],
   plugins: ["jest"],
   rules: {
     "no-empty": "warn",
@@ -24,7 +24,7 @@ export default defineConfig({
     "no-inline-comments": "deny",
     "arrow-body-style": "deny",
     "unicorn/no-nested-ternary": "deny",
-    "anti-slop/no-bare-exit-code": "deny",
+    "guards/no-bare-exit-code": "deny",
     "anti-slop/no-conditional-empty-object-spread": "deny",
     "default-case": "deny",
 
