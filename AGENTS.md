@@ -64,6 +64,17 @@ human edits the notes and presses Publish. Never publish on a merge, never creat
 that skips the draft. The workflow files are the only home for pins and triggers - RELEASING.md
 stays stateless.
 
+## Automated checks
+
+Three flavors, one per kind of question: a test proves behavior, a lint rule proves a shape, a jint
+rule judges what a person judges. Choose the cheapest exact one.
+
+- An exact syntax oracle belongs in the linter: `.oxlint/guards` for this codebase's invariants,
+  `.oxlint/anti-slop` for style.
+- An oracle outside the source (a generated doc, `--help`, a directory layout) stays a
+  `*.guard.test.ts`, and it asserts how many files it read.
+- A judgement with no exact rule is a jint rule.
+
 ## Testing
 
 Unit tests are colocated next to the source they test (src/**/*.test.ts). The root tests/ directory holds only end-to-end/integration tests (process-spawning, e.g. the CLI binary) and shared helpers. Shared fixtures live in tests/fixtures/; single-consumer fixtures live next to their test. Run: bun test --parallel=8.
