@@ -68,14 +68,14 @@ stays stateless.
 
 One row per kind of question. A check belongs in the narrowest row that can hold it exactly.
 
-| kind          | when to use                                                                                                          | home                                  |
-| ------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| behavioral    | one function or module, in process                                                                                   | `src/**/*.test.ts`, beside the source |
-| e2e           | the built binary: arguments, stdin, exit codes                                                                       | `tests/*.test.ts`                     |
-| guard         | the oracle is outside the source (a generated doc, `--help`, a layout), and the check asserts how many files it read | `*.guard.test.ts`                     |
-| style         | a shape banned for any TypeScript codebase                                                                           | `.oxlint/anti-slop`                   |
-| codebase rule | one of this repo's invariants, exact in the syntax tree                                                              | `.oxlint/guards`                      |
-| judgement     | what a person would judge, and no exact rule exists                                                                  | a jint rule                           |
+| kind          | when to use                                                                                                          | home                                                     |
+| ------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| behavioral    | one function or module, in process                                                                                   | `src/**/*.test.ts`, beside the source                    |
+| e2e           | the path a consumer takes: a spawned process, an imported package, an HTTP route, a rendered page                    | `tests/*.test.ts`, or `*.test-browser.tsx` beside a view |
+| guard         | the oracle is outside the source (a generated doc, `--help`, a layout), and the check asserts how many files it read | `*.guard.test.ts`                                        |
+| style         | a shape banned for any TypeScript codebase                                                                           | `.oxlint/anti-slop`                                      |
+| codebase rule | one of this repo's invariants, exact in the syntax tree                                                              | `.oxlint/guards`                                         |
+| judgement     | what a person would judge, and no exact rule exists                                                                  | a jint rule                                              |
 
 ## Testing
 
