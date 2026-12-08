@@ -609,6 +609,7 @@ describe("an element's file", () => {
 describe("a rule's classify context", () => {
   const RELATIONS: Relations = {
     callers: async (subject) => ({
+      status: "complete",
       subject: {
         path: "src/fixture.ts",
         name: "alpha",

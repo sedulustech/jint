@@ -36,6 +36,8 @@ const INCOMING = "callHierarchy/incomingCalls";
 const OUTGOING = "callHierarchy/outgoingCalls";
 const REFERENCES = "textDocument/references";
 const SYMBOLS = "textDocument/documentSymbol";
+/** A note names a bounded number of places; the count carries the rest. */
+const MAX_NAMED_PLACES = 5;
 
 /** One end of a relation: a unit a server named, at a place in its file. */
 export interface Endpoint {
@@ -68,12 +70,25 @@ export interface RelationEdge {
   readonly to: Endpoint;
 }
 
-export interface RelationsState {
-  readonly subject: Endpoint;
-  readonly edges: readonly RelationEdge[];
-  /** Rendered from the edges by defaultText(); a rule reads edges, never this. */
-  readonly text: string;
-}
+/**
+ * The answer, and whether it is an answer at all. `no-symbol` says the server named nothing at the
+ * subject's place - a comment, a file, a position inside an expression - so an empty edge list
+ * means "nothing asked", never "no callers". A rule reads `status` before it reads `edges`.
+ */
+export type RelationsState =
+  | {
+      readonly status: "complete";
+      readonly subject: Endpoint;
+      readonly edges: readonly RelationEdge[];
+      /** Rendered from the edges by defaultText(); a rule reads edges, never this. */
+      readonly text: string;
+    }
+  | {
+      readonly status: "no-symbol";
+      readonly subject: RelationSubject;
+      readonly edges: readonly [];
+      readonly text: "";
+    };
 
 /** What a rule calls: the three questions, and the run-level facts the engine records. */
 export interface Relations {
@@ -155,12 +170,14 @@ class RelationSession implements Relations {
   private readonly texts = new Map<string, string>();
   private readonly symbols = new Map<string, Promise<readonly FlatSymbol[]>>();
   private readonly unmappedKinds = new Set<SymbolKind>();
+  private readonly nameless = new Set<string>();
   private readonly records: RelationsServer[] = [];
 
   constructor(private readonly options: RelationsOptions) {}
 
   async callers(subject: RelationSubject): Promise<RelationsState> {
     const origin = await this.originOf(subject);
+    if (origin === null) return { status: "no-symbol", subject, edges: [], text: "" };
     const calls = await this.request<readonly CallHierarchyIncomingCall[] | null>(
       origin.client,
       "callHierarchyProvider",
@@ -181,6 +198,7 @@ class RelationSession implements Relations {
 
   async callees(subject: RelationSubject): Promise<RelationsState> {
     const origin = await this.originOf(subject);
+    if (origin === null) return { status: "no-symbol", subject, edges: [], text: "" };
     const calls = await this.request<readonly CallHierarchyOutgoingCall[] | null>(
       origin.client,
       "callHierarchyProvider",
@@ -197,6 +215,7 @@ class RelationSession implements Relations {
 
   async references(subject: RelationSubject): Promise<RelationsState> {
     const origin = await this.originOf(subject);
+    if (origin === null) return { status: "no-symbol", subject, edges: [], text: "" };
     const places = await this.request<readonly Location[] | null>(
       origin.client,
       "referencesProvider",
@@ -220,8 +239,20 @@ class RelationSession implements Relations {
   }
 
   notes(): readonly string[] {
-    const note = unmappedKindsNote(this.unmappedKinds);
-    return note === null ? [] : [note];
+    const notes: string[] = [];
+    const kinds = unmappedKindsNote(this.unmappedKinds);
+    if (kinds !== null) notes.push(kinds);
+    if (this.nameless.size > 0) {
+      const places = [...this.nameless].sort().slice(0, MAX_NAMED_PLACES).join(", ");
+      const more =
+        this.nameless.size > MAX_NAMED_PLACES
+          ? `, and ${this.nameless.size - MAX_NAMED_PLACES} more`
+          : "";
+      notes.push(
+        `${this.nameless.size} element(s) got no relation answer: the language server named no symbol at ${places}${more}`,
+      );
+    }
+    return notes;
   }
 
   async close(): Promise<void> {
@@ -237,7 +268,7 @@ class RelationSession implements Relations {
   }
 
   /** The subject's symbol as the server names it, plus the coordinates every request needs. */
-  private async originOf(subject: RelationSubject): Promise<Origin> {
+  private async originOf(subject: RelationSubject): Promise<Origin | null> {
     const language = languageOf(EMBEDDED, subject.path);
     if (language === null) {
       throw new SetupError(
@@ -254,6 +285,11 @@ class RelationSession implements Relations {
     // names; the declared name does. The span's own start stays the fallback for a nameless element.
     const anchor = named === undefined ? subject.span : spanAtByte(text, named);
     const item = await this.prepareAt(client, uri, subject, [anchor, subject.span]);
+    if (item === null) {
+      const shown = displayPath(this.options.root, path);
+      this.nameless.add(`${shown}:${subject.span.start.line}`);
+      return null;
+    }
     const position = toPosition(anchor, text, client.encoding);
     const endpoint: Endpoint = {
       path: displayPath(this.options.root, path),
@@ -271,7 +307,7 @@ class RelationSession implements Relations {
     uri: string,
     subject: RelationSubject,
     anchors: readonly Span[],
-  ): Promise<CallHierarchyItem> {
+  ): Promise<CallHierarchyItem | null> {
     for (const anchor of anchors) {
       const position = toPosition(
         anchor,
@@ -287,10 +323,7 @@ class RelationSession implements Relations {
       const item = items?.[0];
       if (item !== undefined) return item;
     }
-    throw new LspError(
-      `the language server named no symbol at ${subject.path}:${subject.span.start.line} - "${PREPARE}" answered empty`,
-      { method: PREPARE },
-    );
+    return null;
   }
 
   private async clientFor(language: string): Promise<LspClient> {
@@ -480,7 +513,12 @@ function stateOf(
   edges: readonly RelationEdge[],
 ): RelationsState {
   const unique = dedupe(edges);
-  return { subject, edges: unique, text: defaultText(relation, subject, unique) };
+  return {
+    status: "complete",
+    subject,
+    edges: unique,
+    text: defaultText(relation, subject, unique),
+  };
 }
 
 export function defaultText(

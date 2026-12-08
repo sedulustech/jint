@@ -172,7 +172,9 @@ export class LspClient {
   /** End the conversation: shutdown, then exit, then make sure the process is gone. */
   async shutdown(): Promise<void> {
     if (this.closed === null) {
-      await this.request("shutdown", undefined).catch(() => undefined);
+      // The answer is not awaited: a silent server never sends one, and the run still has to end.
+      // untilExit's bound kills the child when the exit notification does not move it.
+      void this.send("shutdown", undefined).catch(() => undefined);
       this.notify("exit", undefined);
       await this.untilExit();
     }

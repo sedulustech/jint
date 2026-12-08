@@ -14,6 +14,7 @@ afterAll(() => rmScratchTree(ROOT));
 // The repo installs typescript, so this binary is always present; PATH could name another version.
 const TSC = resolve(import.meta.dir, "../node_modules/.bin/tsc");
 const FAKE_SERVER = resolve(import.meta.dir, "helpers/lsp-fake-server.ts");
+const SILENT_SERVER = resolve(import.meta.dir, "helpers/lsp-silent-server.ts");
 
 const DATE = "export function parseDate(text: string): Date { return new Date(text); }";
 const REPORT = [
@@ -39,6 +40,7 @@ function project(name: string): string {
   writeFileSync(join(dir, "tsconfig.json"), TSCONFIG);
   writeFileSync(join(dir, "src/date.ts"), DATE);
   writeFileSync(join(dir, "src/report.ts"), REPORT);
+  writeFileSync(join(dir, "src/todo.ts"), "// nothing is declared here\n");
   return dir;
 }
 
@@ -81,5 +83,46 @@ test("a language server that exits before initialize fails its request", async (
     await expect(client.initialize("file:///tmp")).rejects.toThrow(/initialize/);
   } finally {
     await client.shutdown();
+  }
+}, 30_000);
+
+test("a subject the server names nothing at answers no-symbol, not an empty list", async () => {
+  const root = project("nameless");
+  const relations: Relations = createRelations({ root, binary: TSC });
+  try {
+    const state = await relations.callers({
+      path: join(root, "src/todo.ts"),
+      span: {
+        start: { line: 1, column: 1 },
+        end: { line: 1, column: 2 },
+        startByte: 0,
+        endByte: 1,
+      },
+    });
+    expect(state.status).toBe("no-symbol");
+    expect(state.edges).toEqual([]);
+    expect(relations.notes().join("\n")).toContain("named no symbol at src/todo.ts:1");
+  } finally {
+    await relations.close();
+  }
+}, 120_000);
+
+test("a server that never answers leaves the query pending, and the run still ends", async () => {
+  const client = LspClient.connect({ command: process.execPath, args: [SILENT_SERVER] });
+  try {
+    await client.initialize("file:///tmp");
+    const query = client.request("textDocument/prepareCallHierarchy", {
+      textDocument: { uri: "file:///tmp/src/date.ts" },
+      position: { line: 0, character: 0 },
+    });
+    const settled = await Promise.race([
+      query.then(() => "answered"),
+      Bun.sleep(1000).then(() => "pending"),
+    ]);
+    expect(settled).toBe("pending");
+  } finally {
+    const started = Date.now();
+    await client.shutdown();
+    expect(Date.now() - started).toBeLessThan(10_000);
   }
 }, 30_000);
