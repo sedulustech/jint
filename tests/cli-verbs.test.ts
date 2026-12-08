@@ -1,6 +1,7 @@
 import { describe, expect, jest, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { COVERAGE_ACTION_MESSAGE } from "../packages/cli/src/output.ts";
 import { capture } from "../packages/sdk/src/index.ts";
 import { runCli, CLI_SRC as CLI } from "./helpers/cli.ts";
 import { scratchDir } from "./helpers/dir.ts";
@@ -109,7 +110,7 @@ describe("cli verbs e2e — capture through the spawned binary", () => {
     // counted there): two notes, one per concern - coverage vocabulary, file accounting.
     expect(r.stderr).toBe(
       "jint: note: input: 1 of 2 files (skipped: MISSING_GRAMMAR 1)\n" +
-        "jint: note: not parsed (no grammar): .ini - file an issue in github.com/sedulustech/jint\n",
+        `jint: note: not parsed (no grammar): .ini - ${COVERAGE_ACTION_MESSAGE}\n`,
     );
   });
 
