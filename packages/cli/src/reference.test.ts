@@ -5,12 +5,12 @@ import { EXIT, EXIT_CODES } from "./exit.ts";
 
 /**
  * The exit table is complete and documented. The ban on a bare number at an exit site lives in the
- * linter (anti-slop/no-bare-exit-code), which reads the syntax tree; this file keeps what a lint
- * rule cannot see: every code appears once in the table, and the reference lists every row.
+ * linter (guards/no-bare-exit-code); this file checks the two things a rule cannot: every code
+ * appears once in the table, and the generated reference lists every row.
  */
 const SRC = import.meta.dir;
 
-describe("exit-code table guard", () => {
+describe("the exit-code reference", () => {
   test("the table documents every code once", () => {
     expect(EXIT_CODES.map((row) => row.code).sort()).toEqual(Object.values(EXIT).sort());
   });
