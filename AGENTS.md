@@ -66,14 +66,16 @@ stays stateless.
 
 ## Automated checks
 
-Three flavors, one per kind of question: a test proves behavior, a lint rule proves a shape, a jint
-rule judges what a person judges. Choose the cheapest exact one.
+One row per kind of question. A check belongs in the narrowest row that can hold it exactly.
 
-- An exact syntax oracle belongs in the linter: `.oxlint/guards` for this codebase's invariants,
-  `.oxlint/anti-slop` for style.
-- An oracle outside the source (a generated doc, `--help`, a directory layout) stays a
-  `*.guard.test.ts`, and it asserts how many files it read.
-- A judgement with no exact rule is a jint rule.
+| kind          | when to use                                                                                                          | home                                  |
+| ------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| behavioral    | one function or module, in process                                                                                   | `src/**/*.test.ts`, beside the source |
+| e2e           | the built binary: arguments, stdin, exit codes                                                                       | `tests/*.test.ts`                     |
+| guard         | the oracle is outside the source (a generated doc, `--help`, a layout), and the check asserts how many files it read | `*.guard.test.ts`                     |
+| style         | a shape banned for any TypeScript codebase                                                                           | `.oxlint/anti-slop`                   |
+| codebase rule | one of this repo's invariants, exact in the syntax tree                                                              | `.oxlint/guards`                      |
+| judgement     | what a person would judge, and no exact rule exists                                                                  | a jint rule                           |
 
 ## Testing
 
