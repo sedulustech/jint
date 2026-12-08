@@ -24,7 +24,11 @@ export default defineConfig({
     "no-inline-comments": "deny",
     "arrow-body-style": "deny",
     "unicorn/no-nested-ternary": "deny",
+    "guards/env-var-declared": "deny",
     "guards/no-bare-exit-code": "deny",
+    "guards/no-capture-table": "deny",
+    "guards/one-package-version": "deny",
+    "guards/typesafe-types-only": "deny",
     "anti-slop/no-conditional-empty-object-spread": "deny",
     "default-case": "deny",
 

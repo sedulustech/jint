@@ -1,7 +1,7 @@
 /**
- * The environment variables jint reads, the one list the reference page is generated from. The
- * guard test keeps it whole: a variable the source reads that is not here, and not named as
- * internal in that test, fails the suite.
+ * The environment variables jint reads, the one list the reference page is generated from. The lint
+ * rule guards/env-var-declared keeps it whole: a variable the source reads that is not here, and
+ * not named as internal in that rule, fails the lint.
  */
 
 export interface EnvVar {

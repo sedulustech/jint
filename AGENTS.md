@@ -26,8 +26,8 @@ what it hides, how it nests) are `#set! "capture.<name>.<knob>"` directives in t
 grammar's queries.scm. The engine holds per-capture facts in exactly one place - the shared
 capture contract (packages/sdk/src/core/grammars/shared.ts), the lingua franca's defaults - and
 promoting a word into the shared tier is the only ceremony; a grammar's own capture needs one
-.scm line. The guard test (capture-facts.guard.test.ts) fails the suite if a capture-keyed
-table appears anywhere else, and tests/capture-directives-e2e.test.ts keeps the open path
+.scm line. The lint rule (guards/no-capture-table) fails on a capture-keyed table anywhere else,
+and tests/capture-directives-e2e.test.ts keeps the open path
 proven - edit a .scm before you edit the engine.
 
 A capture is named after the grammar's node, without the words that describe its syntax. A name of
@@ -78,7 +78,7 @@ One row per kind of question. A check belongs in the narrowest row that can hold
 
 ## Testing
 
-Unit tests are colocated next to the source they test (src/**/*.test.ts). The root tests/ directory holds only end-to-end/integration tests (process-spawning, e.g. the CLI binary) and shared helpers. Shared fixtures live in tests/fixtures/; single-consumer fixtures live next to their test. Run: bun test --parallel=8.
+Unit tests are colocated next to the source they test (src/**/*.test.ts). The root tests/ directory holds only end-to-end/integration tests (process-spawning, e.g. the CLI binary) and shared helpers. Shared fixtures live in tests/fixtures/; single-consumer fixtures live next to their test. Run: bun run test.
 
 One-off experiments and probes are not tracked: write them in ./tmp, which is gitignored, and delete them or keep them elsewhere when the question is answered. A script in scripts/ is something the repo runs (build, generate, release), never an experiment.
 Browser tests locate controls structurally - role, aria-label, data-testid, aria-controls -
