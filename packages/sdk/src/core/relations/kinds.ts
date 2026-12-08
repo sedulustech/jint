@@ -62,8 +62,7 @@ export const SYMBOL_KINDS: readonly SymbolKind[] = [
   SymbolKind.TypeParameter,
 ];
 
-/** The clause every note about jint's own gap ends with, so the fix has one address. */
-export const ISSUE_CLAUSE = "file an issue in github.com/sedulustech/jint";
+import { COVERAGE_ACTION_MESSAGE } from "../coverage.ts";
 
 /**
  * The run's one note for kinds jint cannot name. A kind is recorded by number: the protocol's names
@@ -73,5 +72,5 @@ export function unmappedKindsNote(kinds: Iterable<SymbolKind>): string | null {
   const raw = [...new Set(kinds)].sort((a, b) => a - b);
   if (raw.length === 0) return null;
   const listed = raw.map((kind) => `SymbolKind ${kind}`).join(", ");
-  return `the language server reported symbol kinds jint has no capture for (${listed}); their edges keep the raw kind - ${ISSUE_CLAUSE}`;
+  return `the language server reported symbol kinds jint has no capture for (${listed}); their edges keep the raw kind - ${COVERAGE_ACTION_MESSAGE}`;
 }

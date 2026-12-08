@@ -23,7 +23,7 @@ import {
   type InitializeResult,
   type ServerCapabilities,
 } from "vscode-languageserver-protocol";
-import { ISSUE_CLAUSE } from "./kinds.ts";
+import { COVERAGE_ACTION_MESSAGE } from "../coverage.ts";
 import type { PositionEncoding } from "./position.ts";
 import type { ServerSpec } from "./servers.ts";
 
@@ -57,7 +57,7 @@ function negotiate(chosen: string | undefined): PositionEncoding {
 function exitError(method: string, code: number | null, signal: string | null): LspError {
   const how = signal === null ? `exit code ${String(code)}` : `signal ${signal}`;
   return new LspError(
-    `the ${SERVER_LABEL} exited (${how}) before it answered "${method}" - ${ISSUE_CLAUSE}`,
+    `the ${SERVER_LABEL} exited (${how}) before it answered "${method}" - ${COVERAGE_ACTION_MESSAGE}`,
     { method },
   );
 }
@@ -113,7 +113,7 @@ export class LspClient {
     this.connection.onClose(() =>
       this.fail(
         new LspError(
-          `the ${SERVER_LABEL} closed its connection before it answered "${this.lastMethod ?? "the request"}" - ${ISSUE_CLAUSE}`,
+          `the ${SERVER_LABEL} closed its connection before it answered "${this.lastMethod ?? "the request"}" - ${COVERAGE_ACTION_MESSAGE}`,
         ),
       ),
     );
