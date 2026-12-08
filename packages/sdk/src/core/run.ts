@@ -14,8 +14,8 @@
  * manifest.json, so every directory the store lists has the report its page renders.
  */
 
-import { rmSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, rmSync, statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { collectReport, lint, type LintOptions, type LintReport, type RunPointer } from "./lint.ts";
 import { renderJson } from "./output/json.ts";
 import {
@@ -36,6 +36,19 @@ export interface RunOptions extends LintOptions {
   cwd?: string;
   /** The invocation's argv, for the manifest; default process.argv. */
   argv?: readonly string[];
+}
+
+/**
+ * The directory the walk writes subject paths against: the input itself when it is a directory, its
+ * parent when it is a file, and the invocation's directory for anything else. A language server
+ * needs a real path, so this is where a relative subject path becomes one.
+ */
+function inputBase(options: RunOptions, cwd: string): string {
+  const input = options.input ?? options.config.input;
+  if (typeof input !== "string") return cwd;
+  const absolute = resolve(cwd, input);
+  if (!existsSync(absolute)) return cwd;
+  return statSync(absolute).isDirectory() ? absolute : dirname(absolute);
 }
 
 /** A composed rule's handle belongs to one subject, so only declared tiers enter the record. */
@@ -111,7 +124,12 @@ export async function run(options: RunOptions): Promise<{ run: Run; report: Lint
   const record = setupRun({ configPath, cwd, argv });
   const forgetInterrupts = guardInterrupt(record);
   // One session for the run: its servers are what the record tells the next reader were consulted.
-  const relations = options.relations ?? createRelations({ root: dirname(configPath ?? cwd) });
+  const relations =
+    options.relations ??
+    createRelations({
+      root: dirname(configPath ?? cwd),
+      base: inputBase(options, cwd),
+    });
   let report: LintReport;
   try {
     report = await collectReport(lint({ ...lintOptions, sink: record.sink, relations }));

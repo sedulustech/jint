@@ -98,6 +98,11 @@ export interface RelationsServer {
 export interface RelationsOptions {
   /** The project root a server reasons over: the config's directory. */
   readonly root: string;
+  /**
+   * The directory a subject's path is written against: the run's input, which the walk reports
+   * paths relative to. Absent = the root, for a caller that uses absolute paths.
+   */
+  readonly base?: string;
   /** An absolute server program, for tests; absent = resolve the language's command on PATH. */
   readonly binary?: string;
 }
@@ -143,10 +148,6 @@ function spanAtByte(source: string, byte: number): Span {
 function displayPath(root: string, path: string): string {
   const shown = relative(root, path);
   return shown === "" ? basename(path) : shown;
-}
-
-function absolute(path: string): string {
-  return resolve(path);
 }
 
 class RelationSession implements Relations {
@@ -245,7 +246,7 @@ class RelationSession implements Relations {
       );
     }
     const client = await this.clientFor(language);
-    const path = absolute(subject.path);
+    const path = resolve(this.options.base ?? this.options.root, subject.path);
     const uri = pathToFileURL(path).href;
     const text = this.textOf(path);
     const named = nameByte(text, subject);
@@ -272,7 +273,11 @@ class RelationSession implements Relations {
     anchors: readonly Span[],
   ): Promise<CallHierarchyItem> {
     for (const anchor of anchors) {
-      const position = toPosition(anchor, this.textOf(absolute(subject.path)), client.encoding);
+      const position = toPosition(
+        anchor,
+        this.textOf(resolve(this.options.base ?? this.options.root, subject.path)),
+        client.encoding,
+      );
       const items = await this.request<readonly CallHierarchyItem[] | null>(
         client,
         "callHierarchyProvider",
