@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { captureOf, ISSUE_CLAUSE, SYMBOL_KINDS, unmappedKindsNote } from "./kinds.ts";
+import { COVERAGE_ACTION_MESSAGE } from "../coverage.ts";
+import { captureOf, SYMBOL_KINDS, unmappedKindsNote } from "./kinds.ts";
 
 describe("SymbolKind to a jint capture", () => {
   test("all 26 values are total: each maps, or is recorded as unmapped", () => {
@@ -20,7 +21,7 @@ describe("SymbolKind to a jint capture", () => {
     expect(note).toContain("SymbolKind 15");
     expect(note).toContain("SymbolKind 24");
     expect(note).not.toContain("SymbolKind 15, SymbolKind 15");
-    expect(note).toEndWith(ISSUE_CLAUSE);
+    expect(note).toEndWith(COVERAGE_ACTION_MESSAGE);
   });
 
   test("no unmapped kind produces no note", () => {

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ISSUE_CLAUSE } from "./kinds.ts";
+import { COVERAGE_ACTION_MESSAGE } from "../coverage.ts";
 import { createRelations, type RelationSubject, type Relations } from "./relations.ts";
 
 // The fake server's canned answers name positions in these exact files, so every range it returns
@@ -84,7 +84,7 @@ describe("relations through a language server", () => {
     const notes = relations.notes();
     expect(notes).toHaveLength(1);
     expect(notes[0]).toContain("SymbolKind 24");
-    expect(notes[0]).toEndWith(ISSUE_CLAUSE);
+    expect(notes[0]).toEndWith(COVERAGE_ACTION_MESSAGE);
   });
 
   test("callees: the units the subject calls", async () => {

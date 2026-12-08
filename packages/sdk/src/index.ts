@@ -121,6 +121,7 @@ export {
 } from "./core/grammars/capture.ts";
 export type { Inventory, InventoryElement, Capture } from "./core/grammars/walk.ts";
 export { explain, type ExplainOptions, type ExplainedQuestion } from "./core/explain.ts";
+export { COVERAGE_ACTION_MESSAGE } from "./core/coverage.ts";
 export type {
   Element,
   FileElement,
