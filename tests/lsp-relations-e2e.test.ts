@@ -59,7 +59,10 @@ function parseDateElement(path: string): RelationSubject {
 
 test("a real tsc --lsp --stdio answers callers with the caller edge", async () => {
   const root = project("callers");
-  const relations: Relations = createRelations({ root, binary: TSC });
+  const relations: Relations = createRelations({
+    root,
+    server: { command: TSC, args: ["--lsp", "--stdio"] },
+  });
   try {
     const state = await relations.callers(parseDateElement(join(root, "src/date.ts")));
     const caller = state.edges.find((edge) => edge.from.path === "src/report.ts");
@@ -88,7 +91,10 @@ test("a language server that exits before initialize fails its request", async (
 
 test("a subject the server names nothing at answers no-symbol, not an empty list", async () => {
   const root = project("nameless");
-  const relations: Relations = createRelations({ root, binary: TSC });
+  const relations: Relations = createRelations({
+    root,
+    server: { command: TSC, args: ["--lsp", "--stdio"] },
+  });
   try {
     const state = await relations.callers({
       path: join(root, "src/todo.ts"),
@@ -125,4 +131,20 @@ test("a server that never answers leaves the query pending, and the run still en
     await client.shutdown();
     expect(Date.now() - started).toBeLessThan(10_000);
   }
+}, 30_000);
+
+test("a session closes a server whose handshake never answered", async () => {
+  const relations: Relations = createRelations({
+    root: project("silent-init"),
+    server: { command: process.execPath, args: [SILENT_SERVER, "--silent-on-init"] },
+  });
+  const query = relations.callers(parseDateElement(join(ROOT, "silent-init/src/date.ts")));
+  const settled = await Promise.race([
+    query.then(() => "answered"),
+    Bun.sleep(1000).then(() => "pending"),
+  ]);
+  expect(settled).toBe("pending");
+  const started = Date.now();
+  await relations.close();
+  expect(Date.now() - started).toBeLessThan(10_000);
 }, 30_000);

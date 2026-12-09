@@ -21,9 +21,12 @@ export const SERVERS: Readonly<Record<string, ServerSpec>> = {
   tsx: { command: "tsc", args: ["--lsp", "--stdio"] },
 };
 
-/** What a caller passes to point at a server program instead of trusting PATH (tests). */
+/**
+ * What a caller passes to name the server instead of taking the default: a whole spec, so a program
+ * with its own arguments needs no second field. Tests use it; a config entry will.
+ */
 export interface ServerOverride {
-  readonly binary?: string;
+  readonly server?: ServerSpec;
 }
 
 const EXECUTE_BITS = 0o111;
@@ -49,18 +52,18 @@ export function resolveBinary(command: string): string | null {
 
 /** The server a language needs, with its program resolved. */
 export function serverFor(language: string, override: ServerOverride = {}): ServerSpec {
-  const spec = SERVERS[language];
+  const spec = override.server ?? SERVERS[language];
   if (spec === undefined) {
     throw new SetupError(
       "CONFIG_INVALID",
       `no language server for "${language}" - jint resolves relations for typescript and tsx today`,
     );
   }
-  const binary = resolveBinary(override.binary ?? spec.command);
+  const binary = resolveBinary(spec.command);
   if (binary === null) {
     throw new SetupError(
       "CONFIG_INVALID",
-      `the ${language} language server is "${override.binary ?? spec.command}", which is not an executable file - install typescript (bun add -d typescript) or put "${spec.command}" on PATH`,
+      `the ${language} language server is "${spec.command}", which is not an executable file - install typescript (bun add -d typescript) or put "${spec.command}" on PATH`,
     );
   }
   return { command: binary, args: spec.args };

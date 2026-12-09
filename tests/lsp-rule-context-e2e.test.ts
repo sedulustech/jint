@@ -89,3 +89,34 @@ test("a rule reads the language server's answer inside a run", async () => {
   const questions = provider.requests.flatMap((request) => request.questions);
   expect(questions.some((q) => String(q.instructions).includes("at least one caller"))).toBe(true);
 }, 120_000);
+
+test("a relative directory operand resolves the subject where the walk wrote it", async () => {
+  project();
+  // The walk writes element paths against the config's directory ("src/date.ts"); the server must
+  // be asked about that same file, not about "src/src/date.ts".
+  const r = await runCli(["run", "project/src", "--config", "project/jint.config.ts", "--json"], {
+    cwd: DIR,
+    env: ENV,
+  });
+  expect(r.stderr).not.toContain("RULE_FAILED");
+  expect(r.stderr).not.toContain("ENOENT");
+  expect(r.code).toBe(0);
+  const states = provider.requests.map((request) => JSON.stringify(request.state));
+  expect(states.some((state) => state.includes("CALLERS of parseDate (src/date.ts:1)"))).toBe(true);
+}, 120_000);
+
+test("a relative file operand resolves the subject as the caller wrote it", async () => {
+  project();
+  // A file operand keeps the text the caller typed, so the invocation's directory bases it.
+  const r = await runCli(
+    ["run", "project/src/date.ts", "--config", "project/jint.config.ts", "--json"],
+    {
+      cwd: DIR,
+      env: ENV,
+    },
+  );
+  expect(r.stderr).not.toContain("ENOENT");
+  expect(r.code).toBe(0);
+  const states = provider.requests.map((request) => JSON.stringify(request.state));
+  expect(states.some((state) => state.includes("CALLERS of parseDate"))).toBe(true);
+}, 120_000);

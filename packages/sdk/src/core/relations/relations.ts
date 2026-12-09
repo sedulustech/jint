@@ -118,8 +118,8 @@ export interface RelationsOptions {
    * paths relative to. Absent = the root, for a caller that uses absolute paths.
    */
   readonly base?: string;
-  /** An absolute server program, for tests; absent = resolve the language's command on PATH. */
-  readonly binary?: string;
+  /** A whole server spec instead of the language's default: a test names a fixture this way. */
+  readonly server?: ServerSpec;
 }
 
 interface Origin {
@@ -167,6 +167,8 @@ function displayPath(root: string, path: string): string {
 
 class RelationSession implements Relations {
   private readonly clients = new Map<string, Promise<LspClient>>();
+  /** Every client this session opened, including one still waiting for its handshake. */
+  private readonly connected = new Set<LspClient>();
   private readonly texts = new Map<string, string>();
   private readonly symbols = new Map<string, Promise<readonly FlatSymbol[]>>();
   private readonly unmappedKinds = new Set<SymbolKind>();
@@ -174,6 +176,15 @@ class RelationSession implements Relations {
   private readonly records: RelationsServer[] = [];
 
   constructor(private readonly options: RelationsOptions) {}
+
+  /**
+   * The directory a subject's path and every edge path are relative to: the run's input base when
+   * it names one, else the root. It is the same directory the walk wrote element paths against, so
+   * a relation's `path` equals the element's `path`.
+   */
+  private get pathBase(): string {
+    return this.options.base ?? this.options.root;
+  }
 
   async callers(subject: RelationSubject): Promise<RelationsState> {
     const origin = await this.originOf(subject);
@@ -256,15 +267,18 @@ class RelationSession implements Relations {
   }
 
   async close(): Promise<void> {
-    for (const pending of [...this.clients.values()]) {
-      try {
-        const client = await pending;
-        await client.shutdown();
-      } catch {
-        // a server that never started has nothing to shut down
-      }
-    }
+    // A client whose handshake never answered is still a client this session opened, and it is
+    // closed here: awaiting `clients` would wait for an answer that never comes.
+    const clients = [...this.connected];
+    this.connected.clear();
     this.clients.clear();
+    await Promise.all(
+      clients.map((client) =>
+        client.shutdown().catch(() => {
+          // a server that already left has nothing to shut down
+        }),
+      ),
+    );
   }
 
   /** The subject's symbol as the server names it, plus the coordinates every request needs. */
@@ -277,7 +291,7 @@ class RelationSession implements Relations {
       );
     }
     const client = await this.clientFor(language);
-    const path = resolve(this.options.base ?? this.options.root, subject.path);
+    const path = resolve(this.pathBase, subject.path);
     const uri = pathToFileURL(path).href;
     const text = this.textOf(path);
     const named = nameByte(text, subject);
@@ -286,13 +300,13 @@ class RelationSession implements Relations {
     const anchor = named === undefined ? subject.span : spanAtByte(text, named);
     const item = await this.prepareAt(client, uri, subject, [anchor, subject.span]);
     if (item === null) {
-      const shown = displayPath(this.options.root, path);
+      const shown = displayPath(this.pathBase, path);
       this.nameless.add(`${shown}:${subject.span.start.line}`);
       return null;
     }
     const position = toPosition(anchor, text, client.encoding);
     const endpoint: Endpoint = {
-      path: displayPath(this.options.root, path),
+      path: displayPath(this.pathBase, path),
       name: item.name,
       symbolKind: item.kind,
       capture: this.captureOf(item.kind),
@@ -311,7 +325,7 @@ class RelationSession implements Relations {
     for (const anchor of anchors) {
       const position = toPosition(
         anchor,
-        this.textOf(resolve(this.options.base ?? this.options.root, subject.path)),
+        this.textOf(resolve(this.pathBase, subject.path)),
         client.encoding,
       );
       const items = await this.request<readonly CallHierarchyItem[] | null>(
@@ -336,13 +350,14 @@ class RelationSession implements Relations {
   }
 
   private async start(language: string, key: string): Promise<LspClient> {
-    const override =
-      this.options.binary === undefined ? undefined : { binary: this.options.binary };
+    const override = this.options.server === undefined ? {} : { server: this.options.server };
     const spec: ServerSpec = serverFor(language, override);
     const client = LspClient.connect(spec);
+    this.connected.add(client);
     try {
       await client.initialize(pathToFileURL(this.options.root).href);
     } catch (thrown) {
+      this.connected.delete(client);
       await client.shutdown();
       this.clients.delete(key);
       throw thrown;
@@ -399,7 +414,7 @@ class RelationSession implements Relations {
     const path = fileURLToPath(item.uri);
     const span = toSpan(range, this.textOf(path), client.encoding);
     return {
-      path: displayPath(this.options.root, path),
+      path: displayPath(this.pathBase, path),
       name: item.name,
       symbolKind: item.kind,
       capture: this.captureOf(item.kind),
@@ -414,7 +429,7 @@ class RelationSession implements Relations {
     const enclosing = await this.enclosingSymbol(client, place.uri, place.range);
     const kind = enclosing?.kind ?? SymbolKind.File;
     return {
-      path: displayPath(this.options.root, path),
+      path: displayPath(this.pathBase, path),
       name: enclosing?.name ?? basename(path),
       symbolKind: kind,
       capture: this.captureOf(kind),
@@ -440,7 +455,9 @@ class RelationSession implements Relations {
   private async symbolsOf(client: LspClient, uri: string): Promise<readonly FlatSymbol[]> {
     const cached = this.symbols.get(uri);
     if (cached !== undefined) return cached;
-    this.require(client, "documentSymbolProvider", SYMBOLS);
+    // A label is decoration: a server that reports no symbols still answers references.
+    const provider = client.capabilities.documentSymbolProvider;
+    if (provider === undefined || provider === null || provider === false) return [];
     const pending = client
       .request<readonly (DocumentSymbol | SymbolInformation)[] | null>(SYMBOLS, {
         textDocument: { uri },

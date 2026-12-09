@@ -39,16 +39,23 @@ export interface RunOptions extends LintOptions {
 }
 
 /**
- * The directory the walk writes subject paths against: the input itself when it is a directory, its
- * parent when it is a file, and the invocation's directory for anything else. A language server
- * needs a real path, so this is where a relative subject path becomes one.
+ * The directory every element path is relative to - so the one a relation resolves a subject
+ * against, and the one a path is displayed against. Two cases, and the walk already decides them: a
+ * scoped walk prefixes paths with the input relative to the config's directory, and an unscoped
+ * walk writes them relative to the input itself (the input's parent, for a file).
  */
-function inputBase(options: RunOptions, cwd: string): string {
+export function pathBase(options: RunOptions, cwd: string): string {
   const input = options.input ?? options.config.input;
   if (typeof input !== "string") return cwd;
   const absolute = resolve(cwd, input);
   if (!existsSync(absolute)) return cwd;
-  return statSync(absolute).isDirectory() ? absolute : dirname(absolute);
+  // A file operand is written as the caller wrote it, so the invocation's directory bases it. A
+  // directory walk writes what the scope prefix says: the input under the config's directory.
+  if (!statSync(absolute).isDirectory()) return cwd;
+  if (options.scopeBase !== undefined && options.configPath != null) {
+    return dirname(resolve(cwd, options.configPath));
+  }
+  return absolute;
 }
 
 /** A composed rule's handle belongs to one subject, so only declared tiers enter the record. */
@@ -128,7 +135,7 @@ export async function run(options: RunOptions): Promise<{ run: Run; report: Lint
     options.relations ??
     createRelations({
       root: dirname(configPath ?? cwd),
-      base: inputBase(options, cwd),
+      base: pathBase(options, cwd),
     });
   let report: LintReport;
   try {

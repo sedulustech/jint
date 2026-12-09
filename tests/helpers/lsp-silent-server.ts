@@ -16,9 +16,12 @@ const connection = createMessageConnection(
   new StreamMessageWriter(process.stdout),
 );
 
-connection.onRequest("initialize", () => ({
-  capabilities: { callHierarchyProvider: true, positionEncoding: "utf-8" },
-}));
+// `--silent-on-init`: the handshake never answers either, so the session waits on initialize.
+if (!process.argv.includes("--silent-on-init")) {
+  connection.onRequest("initialize", () => ({
+    capabilities: { callHierarchyProvider: true, positionEncoding: "utf-8" },
+  }));
+}
 // Every later request is swallowed: the promise never settles, and no error reaches the client.
 connection.onRequest(() => new Promise(() => undefined));
 connection.listen();

@@ -27,7 +27,10 @@ writeFileSync(join(root, "src/date.ts"), DATE);
 writeFileSync(join(root, "src/report.ts"), REPORT);
 writeFileSync(join(root, "src/cli.ts"), CLI);
 
-const relations: Relations = createRelations({ root, binary: FAKE_SERVER });
+const relations: Relations = createRelations({
+  root,
+  server: { command: FAKE_SERVER, args: [] },
+});
 
 /** The element the walk would hand a rule: a declaration's own text, at its own span. */
 function elementAt(path: string, source: string, line: number, name: string): RelationSubject {
@@ -122,8 +125,11 @@ describe("relations through a language server", () => {
   });
 
   test("a session starts no server until a relation is asked for", async () => {
-    // A binary that cannot exist: any attempt to start a server would throw here.
-    const lazy = createRelations({ root, binary: join(root, "no-such-tsc") });
+    // A program that cannot exist: any attempt to start a server would throw here.
+    const lazy = createRelations({
+      root,
+      server: { command: join(root, "no-such-tsc"), args: [] },
+    });
     expect(lazy.servers()).toEqual([]);
     expect(lazy.notes()).toEqual([]);
     await lazy.close();
