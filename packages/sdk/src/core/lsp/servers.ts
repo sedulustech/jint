@@ -8,6 +8,8 @@
 import { statSync } from "node:fs";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { SetupError } from "../types.ts";
+import type { ServerInfo } from "./client.ts";
+import type { PositionEncoding } from "./position.ts";
 
 /** How to start one language's server: a program and its arguments. */
 export interface ServerSpec {
@@ -67,4 +69,12 @@ export function serverFor(language: string, override: ServerOverride = {}): Serv
     );
   }
   return { command: binary, args: spec.args };
+}
+
+/** A server a session started: which language, which root, and what it reported about itself. */
+export interface LspServer {
+  readonly language: string;
+  readonly root: string;
+  readonly encoding: PositionEncoding;
+  readonly serverInfo?: ServerInfo;
 }

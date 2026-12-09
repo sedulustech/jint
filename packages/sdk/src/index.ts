@@ -106,9 +106,9 @@ export {
   type RelationSubject,
   type Relations,
   type RelationsOptions,
-  type RelationsServer,
   type RelationsState,
 } from "./core/relations/relations.ts";
+export type { LspServer } from "./core/lsp/servers.ts";
 export { innermostContaining } from "./core/rules/classify.ts";
 // capture (verb): extraction without the classifier - the BYOG iterate-on-a-known-language loop
 // captureFor: the config-aware scope over the same walk (run's resolution seams, still no classifier)

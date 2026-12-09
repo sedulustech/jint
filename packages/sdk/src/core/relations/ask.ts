@@ -9,9 +9,9 @@ import {
   type RelationKind,
   type RelationSubject,
   type RelationsOptions,
-  type RelationsServer,
   type RelationsState,
 } from "./relations.ts";
+import type { LspServer } from "../lsp/servers.ts";
 
 export interface AskOptions extends RelationsOptions {
   readonly kind: RelationKind;
@@ -21,7 +21,7 @@ export interface AskOptions extends RelationsOptions {
 /** The answer, and what the server said about itself while answering it. */
 export interface AskedRelations {
   readonly state: RelationsState;
-  readonly servers: readonly RelationsServer[];
+  readonly servers: readonly LspServer[];
   /** The session's degradation notes: a place it could not name, a kind it could not map. */
   readonly notes: readonly string[];
 }

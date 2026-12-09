@@ -24,11 +24,11 @@ import {
   type SymbolInformation,
 } from "vscode-languageserver-protocol";
 import { EMBEDDED, languageOf } from "../grammars/walk.ts";
+import { LspClient, LspError } from "../lsp/client.ts";
+import { captureOf, unmappedKindsNote } from "../lsp/kinds.ts";
+import { toPosition, toSpan } from "../lsp/position.ts";
+import { serverFor, type LspServer, type ServerSpec } from "../lsp/servers.ts";
 import { SetupError, type Span } from "../types.ts";
-import { LspClient, LspError, type ServerInfo } from "./client.ts";
-import { captureOf, unmappedKindsNote } from "./kinds.ts";
-import { toPosition, toSpan, type PositionEncoding } from "./position.ts";
-import { serverFor, type ServerSpec } from "./servers.ts";
 import type { SharedCapture } from "../grammars/shared.ts";
 
 const PREPARE = "textDocument/prepareCallHierarchy";
@@ -96,18 +96,10 @@ export interface Relations {
   callees(subject: RelationSubject): Promise<RelationsState>;
   references(subject: RelationSubject): Promise<RelationsState>;
   /** One record per server this run started, with what it said it is. */
-  servers(): readonly RelationsServer[];
+  servers(): readonly LspServer[];
   /** The run's degradation notes so far, one aggregated note per gap. */
   notes(): readonly string[];
   close(): Promise<void>;
-}
-
-/** A server a run started: which language, which root, and what it reported about itself. */
-export interface RelationsServer {
-  readonly language: string;
-  readonly root: string;
-  readonly encoding: PositionEncoding;
-  readonly serverInfo?: ServerInfo;
 }
 
 export interface RelationsOptions {
@@ -176,7 +168,7 @@ class RelationSession implements Relations {
   private readonly symbols = new Map<string, Promise<readonly FlatSymbol[]>>();
   private readonly unmappedKinds = new Set<SymbolKind>();
   private readonly nameless = new Set<string>();
-  private readonly records: RelationsServer[] = [];
+  private readonly records: LspServer[] = [];
 
   constructor(private readonly options: RelationsOptions) {}
 
@@ -248,7 +240,7 @@ class RelationSession implements Relations {
     return stateOf("references", origin.subject, edges);
   }
 
-  servers(): readonly RelationsServer[] {
+  servers(): readonly LspServer[] {
     return this.records;
   }
 

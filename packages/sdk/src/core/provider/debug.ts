@@ -18,7 +18,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { SetupError } from "../types.ts";
 import { newRunId } from "./run-id.ts";
-import type { RelationsServer } from "../relations/relations.ts";
+import type { LspServer } from "../lsp/servers.ts";
 
 /** The staging suffix: a run directory carrying it is never a run, and is never finished. */
 export const RUN_PARTIAL_SUFFIX = ".partial";
@@ -69,7 +69,7 @@ export interface ManifestInput {
    * The language servers this run started, with the serverInfo each reported at initialize: which
    * program answered the relations a rule composed its state from.
    */
-  relations?: { readonly servers: readonly RelationsServer[] };
+  relations?: { readonly servers: readonly LspServer[] };
 }
 
 /** The transaction's two acts a caller may observe: a request recorded, the record closed. */

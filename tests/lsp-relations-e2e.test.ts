@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createRelations, type RelationSubject, type Relations } from "@jint/sdk";
-import { LspClient } from "../packages/sdk/src/core/relations/client.ts";
+import { LspClient } from "../packages/sdk/src/core/lsp/client.ts";
 import { rmScratchTree, scratchDir } from "./helpers/dir.ts";
 
 // The one test against a real language server: the compiler's own `--lsp --stdio` mode over a
