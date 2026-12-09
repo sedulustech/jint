@@ -4,7 +4,7 @@ import type { ESTree } from "@oxlint/plugins";
 /**
  * A `import()` of a path written in the source hides a dependency in the middle of a file. A path
  * read from the environment, the config or a directory walk is runtime data, and it cannot be a
- * top-level import.
+ * top-level import. A template with no substitution is a written path too: it only looks computed.
  *
  * The type form (`import("x").T`) belongs to `typescript/consistent-type-imports` with
  * `disallowTypeAnnotations`, which the config enables.
@@ -23,9 +23,14 @@ export const noInlineImportRule = defineRule({
   create(context) {
     return {
       ImportExpression(node: ESTree.ImportExpression) {
-        if (node.source.type !== "Literal" || typeof node.source.value !== "string") return;
-        context.report({ node, messageId: "expression" });
+        if (isWrittenPath(node.source)) context.report({ node, messageId: "expression" });
       },
     };
   },
 });
+
+function isWrittenPath(source: ESTree.Node): boolean {
+  return source.type === "TemplateLiteral"
+    ? source.expressions.length === 0
+    : source.type === "Literal" && typeof source.value === "string";
+}

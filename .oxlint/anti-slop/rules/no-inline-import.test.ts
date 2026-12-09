@@ -20,6 +20,18 @@ describe("no-inline-import", () => {
     expect(fires("const mod = await import(abs);", "probe.ts", RULE)).toBe(false);
   });
 
+  test("a template that substitutes nothing is a written path", () => {
+    expect(
+      fires("const mod = await import(`./walk.ts`);\nexport default mod;", "probe.ts", RULE),
+    ).toBe(true);
+  });
+
+  test("a template built from a value passes", () => {
+    expect(
+      fires("const mod = await import(`./${name}.ts`);\nexport default mod;", "probe.ts", RULE),
+    ).toBe(false);
+  });
+
   test("the type form belongs to the built-in rule", () => {
     const out = fires('export type X = import("./y.ts").Y;', "probe.ts", RULE);
     expect(out).toBe(false);
