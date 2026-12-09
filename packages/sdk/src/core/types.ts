@@ -17,9 +17,10 @@ import type { SelectedElement } from "./output/echo.ts";
 import type {
   ClassifiedAnswer,
   Classification,
-  HandlerData,
+  Element,
   Refusal,
   RuleDigest,
+  RuleSchema,
   RuleTarget,
   Severity,
   Span,
@@ -183,15 +184,12 @@ export interface Rule {
    * digest, the rules list and a manifest describe; absent for a composed rule, which has no single
    * question, criteria or tier.
    */
-  readonly schema?: import("@jint/contract").RuleSchema;
+  readonly schema?: RuleSchema;
   /**
    * The composition for one subject, built once and checked against the rule schema before it is
    * sent. Nothing calls it at load: a declaration has no subject and no text.
    */
-  readonly resolve: (
-    element: import("@jint/contract").Element,
-    text: string,
-  ) => import("@jint/contract").RuleSchema;
+  readonly resolve: (element: Element, text: string) => RuleSchema;
 }
 
 /**

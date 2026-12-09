@@ -1,13 +1,13 @@
 import { describe, test, expect } from "bun:test";
 import { allRules as ruleSchemas } from "@jint/rules";
 import { handleOf } from "../../../../../tests/helpers/rule.ts";
-import { compileRule } from "../../config/load.ts";
+import { compileConfigRule } from "../../config/load.ts";
 import type { Rule } from "../types.ts";
 
 /** The compiled catalog: the schemas compiled through the sdk's public seam, as the CLI does. */
 const catalog: Record<string, Rule> = Object.fromEntries(
   ruleSchemas.map((schema) => {
-    const rule = compileRule(schema as never, "@jint/rules");
+    const rule = compileConfigRule(schema as never, "@jint/rules");
     return [rule.name, rule];
   }),
 );

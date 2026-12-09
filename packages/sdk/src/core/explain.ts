@@ -41,7 +41,7 @@ export interface ExplainOptions {
  * The question as the request carries it: the classifier trims the text before any adapter sees it,
  * so the printed question equals the one the model reads, not the one the function returned.
  */
-function sent(schema: import("@jint/contract").RuleSchema): import("@jint/contract").RuleSchema {
+function sent(schema: RuleSchema): RuleSchema {
   return normalizeQuestion(schema as never) as never;
 }
 

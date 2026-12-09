@@ -24,6 +24,7 @@ import {
 } from "../core/rules/spec.ts";
 import { checkRuleScope, ruleMeasuresNothing } from "../core/scope.ts";
 import { SetupError, type Rule } from "../core/types.ts";
+import type { RuleSchema } from "@jint/contract";
 
 export const DEFAULT_CONFIG_PATH = "jint.config.json";
 
@@ -419,7 +420,7 @@ function resolveRules(
       };
       byName.set(
         entry.name,
-        compileRule(body as Static<typeof RULE_SCHEMA> | AnyRuleDeclaration, source),
+        compileConfigRule(body as Static<typeof RULE_SCHEMA> | AnyRuleDeclaration, source),
       );
     }
   });
@@ -551,31 +552,31 @@ export function validateConfig(
  * The single seam every declarative rule passes through, so handler invariants are enforced exactly
  * once.
  */
-export function compileRule(
-  entry: Static<typeof RULE_SCHEMA> | AnyRuleDeclaration,
+export function compileConfigRule(
+  written: Static<typeof RULE_SCHEMA> | AnyRuleDeclaration,
   source: string,
 ): Rule {
   // capture-address validation happens at LINT STARTUP against the merged registry - the user
   // grammar dir is not scanned at config load
-  const kind = entry.kind ?? "noul";
+  const kind = written.kind ?? "noul";
   // Direct optional properties: scope consumers gate on !== undefined, so absent and
   // present-undefined behave identically, and the manifest snapshot drops undefined under JSON.
-  const header = {
-    name: entry.name,
-    target: entry.target as Rule["target"],
+  const identity = {
+    name: written.name,
+    target: written.target as Rule["target"],
     kind,
-    include: entry.include,
-    exclude: entry.exclude,
-    includePath: entry.includePath,
+    include: written.include,
+    exclude: written.exclude,
+    includePath: written.includePath,
   };
   // A declared rule hands its own data back unchanged; a composed rule builds the schema per
   // subject. Neither compiles a handler here: the handler belongs to the composition that built it.
-  if (isRuleDeclaration(entry)) {
-    return { ...header, resolve: (element, text) => resolveDeclaration(entry, element, text) };
+  if (isRuleDeclaration(written)) {
+    return { ...identity, resolve: (element, text) => resolveDeclaration(written, element, text) };
   }
-  const schema = entry as Static<typeof RULE_SCHEMA> as import("@jint/contract").RuleSchema;
+  const schema: RuleSchema = written;
   // A declared rule's composition is its own data, so its check belongs here: a bad tier or a
   // threshold outside (0, 1) fails at load, naming the rule and the field.
-  compileComposition(header.name, schema, `config ${source}`);
-  return { ...header, schema, resolve: () => schema };
+  compileComposition(identity.name, schema, `config ${source}`);
+  return { ...identity, schema, resolve: () => schema };
 }

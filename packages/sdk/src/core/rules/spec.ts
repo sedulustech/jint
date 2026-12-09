@@ -8,7 +8,7 @@ import { Value } from "@sinclair/typebox/value";
 import { SetupError } from "../types.ts";
 import { compileDataHandle, criteriaLabels, type Handle } from "./handle.ts";
 import type { Rule } from "../types.ts";
-import type { Element } from "@jint/contract";
+import type { Element, RuleSchema } from "@jint/contract";
 
 export {
   defineRule,
@@ -24,7 +24,7 @@ export {
 
 /** One subject's composition: the schema the classifier reads, and the handle that reads its answer. */
 export interface Composition {
-  readonly schema: import("@jint/contract").RuleSchema;
+  readonly schema: RuleSchema;
   readonly handle: Handle;
 }
 
@@ -60,7 +60,7 @@ export function composeRule(
  */
 export function compileComposition(
   ruleName: string,
-  schema: import("@jint/contract").RuleSchema,
+  schema: RuleSchema,
   subject: string,
 ): Composition {
   const [problem] = Value.Errors(RULE_SCHEMA, schema);
@@ -81,8 +81,4 @@ export function compileComposition(
       criteriaLabels(schema),
     ),
   };
-}
-
-export function questionId(ruleName: string, blockId: string): string {
-  return `${ruleName} in ${blockId}`;
 }

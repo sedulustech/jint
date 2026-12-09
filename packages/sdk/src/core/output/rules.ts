@@ -1,3 +1,4 @@
+import type { Rule } from "../types.ts";
 /**
  * DescribeRules — full-prose render of the active rule set for the agent's context.
  *
@@ -6,7 +7,7 @@
  * in-band. Full prose by design: the failure mode is missing criteria, not long criteria. No
  * summary, no truncation, no "..." — each rule is complete and self-contained.
  */
-import type { Rule } from "../types.ts";
+import type { HandlerData, RuleSchema } from "@jint/contract";
 
 function opText(c: { greater_than?: number; less_than?: number }): string {
   if (c.greater_than !== undefined) return "> " + c.greater_than;
@@ -15,48 +16,51 @@ function opText(c: { greater_than?: number; less_than?: number }): string {
 }
 
 /** The single-line threshold summary of one rule's handle data. */
-function handleLine(h: import("@jint/contract").HandlerData | undefined): string {
-  if (h === undefined) return "no handle (classification only)";
-  if ("map" in h) {
+function describeHandleTiers(tiers: HandlerData | undefined): string {
+  if (tiers === undefined) return "no handle (classification only)";
+  if ("map" in tiers) {
     // a score level is a bare level, or a tier with its own message: render both, as the choice map
-    const line =
-      "level map: " + h.map.map((t) => (typeof t === "string" ? t : t.level)).join(" / ");
-    const messages = h.map.flatMap((t) =>
+    const summary =
+      "level map: " + tiers.map.map((t) => (typeof t === "string" ? t : t.level)).join(" / ");
+    const messages = tiers.map.flatMap((t) =>
       typeof t !== "string" && t.message !== undefined ? [t.message] : [],
     );
     return messages.length > 0
-      ? line + " · " + messages.map((m) => '"' + m + '"').join(" · ")
-      : line;
+      ? summary + " · " + messages.map((m) => '"' + m + '"').join(" · ")
+      : summary;
   }
-  if ("choices" in h) {
+  if ("choices" in tiers) {
     // one tier per option label: the levels inline, the messages after them
-    const entries = Object.entries(h.choices);
+    const labels = Object.entries(tiers.choices);
     const undecided =
-      h.undecided !== undefined
-        ? " / undecided margin < " + h.undecided.margin + " " + h.undecided.level
+      tiers.undecided !== undefined
+        ? " / undecided margin < " + tiers.undecided.margin + " " + tiers.undecided.level
         : "";
-    const line =
+    const summary =
       "choice map: " +
-      entries.map(([label, t]) => label + " " + (typeof t === "string" ? t : t.level)).join(" / ") +
+      labels.map(([label, t]) => label + " " + (typeof t === "string" ? t : t.level)).join(" / ") +
       undecided;
-    const messages = [...entries.map(([, t]) => t), ...(h.undecided ? [h.undecided] : [])].flatMap(
-      (t) => (typeof t !== "string" && t.message !== undefined ? [t.message] : []),
-    );
+    const messages = [
+      ...labels.map(([, t]) => t),
+      ...(tiers.undecided ? [tiers.undecided] : []),
+    ].flatMap((t) => (typeof t !== "string" && t.message !== undefined ? [t.message] : []));
     return messages.length > 0
-      ? line + " · " + messages.map((m) => '"' + m + '"').join(" · ")
-      : line;
+      ? summary + " · " + messages.map((m) => '"' + m + '"').join(" · ")
+      : summary;
   }
   const parts: string[] = [];
-  if (h.warn !== undefined) parts.push("warn " + opText(h.warn));
-  if (h.error !== undefined) parts.push("error " + opText(h.error));
-  if (h.silent_band !== undefined) parts.push("silent [" + h.silent_band.join(", ") + "]");
-  const line = parts.join(" · ");
+  if (tiers.warn !== undefined) parts.push("warn " + opText(tiers.warn));
+  if (tiers.error !== undefined) parts.push("error " + opText(tiers.error));
+  if (tiers.silent_band !== undefined) parts.push("silent [" + tiers.silent_band.join(", ") + "]");
+  const summary = parts.join(" · ");
   // a tier message is author guidance for the finding consumer, not a threshold -
   // it renders beneath the thresholds it fires on, quoted
-  const messages = [h.warn?.message, h.error?.message].filter(
+  const messages = [tiers.warn?.message, tiers.error?.message].filter(
     (m): m is string => typeof m === "string",
   );
-  return messages.length > 0 ? line + " · " + messages.map((m) => '"' + m + '"').join(" · ") : line;
+  return messages.length > 0
+    ? summary + " · " + messages.map((m) => '"' + m + '"').join(" · ")
+    : summary;
 }
 
 /**
@@ -64,15 +68,15 @@ function handleLine(h: import("@jint/contract").HandlerData | undefined): string
  * question is absent by design - a composed rule has one per subject, and this block precedes any
  * subject.
  */
-export function describeComposition(schema: import("@jint/contract").RuleSchema): string {
+export function describeComposition(schema: RuleSchema): string {
   const lines: string[] = [];
   lines.push(schema.name + "  [" + schema.target + "]");
-  lines.push("  " + handleLine(schema.handle));
+  lines.push("  " + describeHandleTiers(schema.handle));
   lines.push(...criteriaLines(schema));
   return lines.join("\n");
 }
 
-function criteriaLines(schema: import("@jint/contract").RuleSchema): string[] {
+function criteriaLines(schema: RuleSchema): string[] {
   const lines: string[] = [];
   if ("criteria" in schema) {
     const c = schema.criteria;
@@ -93,7 +97,7 @@ export function describeRule(rule: Rule): string {
   lines.push(
     rule.name + "  [" + (Array.isArray(rule.target) ? rule.target.join(",") : rule.target) + "]",
   );
-  lines.push("  " + handleLine(rule.schema?.handle));
+  lines.push("  " + describeHandleTiers(rule.schema?.handle));
   const schema = rule.schema;
   if (schema !== undefined && "criteria" in schema) {
     const c = schema.criteria;

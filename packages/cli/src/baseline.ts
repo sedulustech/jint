@@ -1,5 +1,5 @@
 import { domains, incompleteRules } from "@jint/rules";
-import { compileRule, registerCustomRuleLoader, type Rule } from "@jint/sdk";
+import { compileConfigRule, registerCustomRuleLoader, type Rule } from "@jint/sdk";
 
 /**
  * The bundled rule catalog: every domain's specs compiled through the sdk's public seam, by rule
@@ -18,7 +18,7 @@ export const catalog: Record<string, Rule> = (() => {
         );
       }
       owner[spec.name] = domain;
-      byName[spec.name] = compileRule(spec as never, "jint:rules/" + domain);
+      byName[spec.name] = compileConfigRule(spec as never, "jint:rules/" + domain);
     }
   }
   return byName;

@@ -1,5 +1,5 @@
 import { allRules as allSpecs } from "@jint/rules";
-import { compileRule } from "../src/config/load.ts";
+import { compileConfigRule } from "../src/config/load.ts";
 import type { Rule } from "../src/core/types.ts";
 
 /**
@@ -8,7 +8,7 @@ import type { Rule } from "../src/core/types.ts";
  */
 export const catalog: Record<string, Rule> = Object.fromEntries(
   allSpecs.map((spec) => {
-    const rule = compileRule(spec as never, "@jint/rules");
+    const rule = compileConfigRule(spec as never, "@jint/rules");
     return [rule.name, rule];
   }),
 );

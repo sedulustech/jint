@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RULE_TARGETS } from "@jint/contract";
-import { compileRule } from "../config/load.ts";
+import { compileConfigRule } from "../config/load.ts";
 import { EMBEDDED, grammar } from "../core/grammars/grammars.ts";
 import { SHARED_ELEMENT_CAPTURES } from "../core/grammars/shared.ts";
 import { emittedCaptures } from "./grammars/query.ts";
@@ -51,7 +51,10 @@ const SCORE_DATA = {
 
 /** Schema-shaped data -> compiled rule, through the same seam the CLI's baseline compiles. */
 const mkRule = (kind: "noul" | "score", over: Record<string, unknown>): Rule =>
-  compileRule({ ...(kind === "score" ? SCORE_DATA : NOUL_DATA), ...over } as never, "lint.test.ts");
+  compileConfigRule(
+    { ...(kind === "score" ? SCORE_DATA : NOUL_DATA), ...over } as never,
+    "lint.test.ts",
+  );
 
 /** The engine test set: every target the funnel routes, both kinds, silent at rest. */
 const probeFiles = mkRule("noul", { name: "probe_files" });
@@ -805,7 +808,7 @@ describe("lint", () => {
       expect(report.findings[0]!.rule).toBe("probe_section");
       // the shared captures stay addressable when the grammar emits them (typescript emits @comment)
       expect(() =>
-        compileRule(
+        compileConfigRule(
           {
             ...NOUL_DATA,
             name: "probe_ts_comments",

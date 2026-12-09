@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { compileRule } from "../config/load.ts";
+import { compileConfigRule } from "../config/load.ts";
 import { recentRuns, serveApiRequest } from "../ui/api.ts";
 import { lint, collectReport } from "./lint.ts";
 import { createClassifier } from "./provider/client.ts";
@@ -27,7 +27,7 @@ const config = {
   exclude: [],
   customRules: [],
   rules: [
-    compileRule(
+    compileConfigRule(
       {
         name: "is_probe",
         instructions: "Is it short?",

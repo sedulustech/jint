@@ -68,7 +68,7 @@ export { selectionEcho, selectedElements, selectedOf } from "./core/output/echo.
 export type { EchoSelection, SelectedElement } from "./core/output/echo.ts";
 export { REPORT_SCHEMA, LINE_SCHEMA } from "./core/output/report-schema.ts";
 export { describeComposition, describeRule, describeRules } from "./core/output/rules.ts";
-export { compileRule } from "./config/load.ts";
+export { compileConfigRule } from "./config/load.ts";
 export {
   defineRule,
   resolveDeclaration,
