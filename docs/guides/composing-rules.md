@@ -8,14 +8,12 @@ sidebar:
 # Composing rules
 
 A static rule asks the same question of every element. A composed rule asks a question that names
-the element, and a question that names the subject reads higher.
+the element.
 
-The same instruction text, two shapes:
-
-| text                                                                                     | reading on `fileExtension` |
-| ---------------------------------------------------------------------------------------- | -------------------------- |
-| "Does this function reimplement a function already present in the runtime stdlib?"       | 0.04                       |
-| "Does \`fileExtension()\` reimplement a function already present in the runtime stdlib?" | 0.90                       |
+The difference is measured, not assumed: the static wording read `fileExtension` at 0.29, under the
+rule's own 0.75 error tier, so the rule missed the function that motivated it. Naming the function
+in the question is what lifted the reading. One reading on one function is evidence for the
+direction, not a calibration; the tier stays where the rule's own measurements put it.
 
 The model answers about the thing it can name.
 
@@ -24,17 +22,21 @@ The model answers about the thing it can name.
 `defineRule` takes a rule whose three judged fields may be functions of the element.
 
 ```ts
-import { defineRule } from "@jint/contract";
+/**
+ * Node runtime rules: does the code re-write a facility the node platform ships. The rule names
+ * node modules, so it belongs to this domain rather than to a language domain.
+ */
+
 import { version } from "node:process";
+import { defineRule } from "@jint/contract";
 
 export const should_use_stdlib = defineRule({
   name: "should_use_stdlib",
   target: "functions",
   instructions: (fn) =>
-    "This codebase must avoid reinventing the wheel and creating helpers for functions already " +
-    `present in the runtime's stdlib. This codebase uses node ${version}. The runtime stdlib ` +
-    "includes modules such as path, fs, os, crypto, util, stream, timers and http, and the " +
-    "language's own methods; the list is not exhaustive. " +
+    "This codebase must avoid reinventing the wheel and creating helpers for functions already present in the runtime's stdlib. " +
+    `This codebase uses node ${version}. The runtime stdlib includes modules such as path, fs, os, crypto, util, stream, timers and http, ` +
+    "and the language's own methods; the list is not exhaustive. " +
     `Does \`${fn.name}()\` reimplement a function already present in the runtime stdlib?`,
   criteria: {
     true: "The function's body does what a single runtime function already does: a hand-written body stands where one call would do.",
@@ -44,7 +46,8 @@ export const should_use_stdlib = defineRule({
   handle: {
     error: {
       greater_than: 0.75,
-      message: "Use the function node provides instead of hand-writing it.",
+      message:
+        "Call the platform function this body recomputes: the module that ships it, under the name the runtime uses.",
     },
   },
 });
