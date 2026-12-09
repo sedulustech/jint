@@ -169,14 +169,20 @@ export class LspClient {
     this.connection.sendNotification(method, params);
   }
 
-  /** End the conversation: shutdown, then exit, then make sure the process is gone. */
+  /**
+   * End the conversation: shutdown, then exit, then make sure the process is gone. The answer is
+   * awaited so the server has finished its own work, and the bound starts first so a server that
+   * never answers still ends. A language server does not stop when it is told to: tsc answers
+   * `shutdown`, takes `exit`, and keeps serving, so the process is ended here rather than at the 2
+   * s bound every close would otherwise pay.
+   */
   async shutdown(): Promise<void> {
     if (this.closed === null) {
-      // The answer is not awaited: a silent server never sends one, and the run still has to end.
-      // untilExit's bound kills the child when the exit notification does not move it.
-      void this.send("shutdown", undefined).catch(() => undefined);
+      const exited = this.untilExit();
+      await Promise.race([this.send("shutdown", undefined).catch(() => undefined), exited]);
       this.notify("exit", undefined);
-      await this.untilExit();
+      this.child.kill("SIGTERM");
+      await exited;
     }
     this.dispose();
   }
