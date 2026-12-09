@@ -42,6 +42,13 @@ function project(): string {
       "  return parseDate(text).toISOString();\n" +
       "}\n",
   );
+  writeFileSync(
+    join(dir, "src/range.ts"),
+    'import { parseDate } from "./date";\n' +
+      "export function parseRange(a: string, b: string): [Date, Date] {\n" +
+      "  return [parseDate(a), parseDate(b)];\n" +
+      "}\n",
+  );
   return dir;
 }
 
@@ -68,8 +75,29 @@ test("--json prints the answer's state", async () => {
   };
   expect(state.status).toBe("complete");
   expect(state.subject.name).toBe("parseDate");
-  expect(state.edges.map((edge) => edge.from.name)).toContain("formatReport");
-  expect(state.edges[0]!.from.path).toBe("src/report.ts");
+  const format = state.edges.find((edge) => edge.from.name === "formatReport");
+  expect(format?.from.path).toBe("src/report.ts");
+}, 120_000);
+
+test("an edge names the caller's declaration and every place it calls", async () => {
+  const dir = project();
+  const r = await runCli(["relations", "callers", "src/date.ts@L1", "--json"], {
+    cwd: dir,
+    env: ENV,
+  });
+  expect(r.code).toBe(0);
+  const state = JSON.parse(r.stdout) as {
+    edges: {
+      from: { name: string; span: { start: { line: number } } };
+      spans: { start: { line: number } }[];
+    }[];
+  };
+  const range = state.edges.find((edge) => edge.from.name === "parseRange");
+  // The caller is a symbol, so its span is where it is declared.
+  expect(range?.from.span.start.line).toBe(2);
+  // The places are what the caller's body does: two calls on one line.
+  expect(range?.spans.length).toBe(2);
+  for (const span of range?.spans ?? []) expect(span.start.line).toBe(3);
 }, 120_000);
 
 test("a path outside the project keeps its absolute form", async () => {

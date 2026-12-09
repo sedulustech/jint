@@ -47,6 +47,10 @@ export interface Endpoint {
   readonly symbolKind: SymbolKind;
   /** Present only when kinds.ts maps the server's kind to a shared capture. */
   readonly capture?: SharedCapture;
+  /**
+   * The symbol's declaration. A file endpoint declares nothing, so its span is the place that named
+   * it - the one case where an endpoint's span is a use site.
+   */
   readonly span: Span;
 }
 
@@ -68,6 +72,12 @@ export interface RelationEdge {
   readonly relation: RelationKind;
   readonly from: Endpoint;
   readonly to: Endpoint;
+  /**
+   * Where `from` names `to`, in `from`'s file: one place for a reference, one or more for a call (a
+   * caller may call the same unit twice). The server answers these as fromRanges; keeping them is
+   * why an edge holds one pair of symbols and not one call.
+   */
+  readonly spans: readonly Span[];
 }
 
 /**
@@ -192,12 +202,9 @@ class RelationSession implements Relations {
     );
     const edges: RelationEdge[] = [];
     for (const call of calls ?? []) {
-      const from = await this.endpointOf(
-        origin.client,
-        call.from,
-        call.fromRanges[0] ?? call.from.range,
-      );
-      edges.push({ relation: "callers", from, to: origin.subject });
+      const from = await this.endpointOf(origin.client, call.from, call.from.range);
+      const spans = this.spansIn(origin.client, call.from.uri, call.fromRanges);
+      edges.push({ relation: "callers", from, to: origin.subject, spans });
     }
     return stateOf("callers", origin.subject, edges);
   }
@@ -214,7 +221,8 @@ class RelationSession implements Relations {
     const edges: RelationEdge[] = [];
     for (const call of calls ?? []) {
       const to = await this.endpointOf(origin.client, call.to, call.to.range);
-      edges.push({ relation: "callees", from: origin.subject, to });
+      const spans = this.spansIn(origin.client, origin.uri, call.fromRanges);
+      edges.push({ relation: "callees", from: origin.subject, to, spans });
     }
     return stateOf("callees", origin.subject, edges);
   }
@@ -235,7 +243,12 @@ class RelationSession implements Relations {
     const edges: RelationEdge[] = [];
     for (const place of places ?? []) {
       const from = await this.referencingEndpoint(origin.client, place);
-      edges.push({ relation: "references", from, to: origin.subject });
+      edges.push({
+        relation: "references",
+        from,
+        to: origin.subject,
+        spans: this.spansIn(origin.client, place.uri, [place.range]),
+      });
     }
     return stateOf("references", origin.subject, edges);
   }
@@ -417,12 +430,22 @@ class RelationSession implements Relations {
     };
   }
 
+  /** A protocol range as the contract's span; the client's encoding is the only place that knows it. */
+  private spansIn(client: LspClient, uri: string, ranges: readonly Range[]): readonly Span[] {
+    const text = this.textOf(fileURLToPath(uri));
+    return ranges.map((range) => toSpan(range, text, client.encoding));
+  }
+
   /** A reference names its subject from inside a unit; that unit is the edge's `from`. */
   private async referencingEndpoint(client: LspClient, place: Location): Promise<Endpoint> {
     const path = fileURLToPath(place.uri);
-    const span = toSpan(place.range, this.textOf(path), client.encoding);
     const enclosing = await this.enclosingSymbol(client, place.uri, place.range);
     const kind = enclosing?.kind ?? SymbolKind.File;
+    // The file itself declares nothing, so its span stays the naming place.
+    const span =
+      enclosing === undefined
+        ? toSpan(place.range, this.textOf(path), client.encoding)
+        : toSpan(enclosing.range, this.textOf(path), client.encoding);
     return {
       path: displayPath(this.pathBase, path),
       name: enclosing?.name ?? basename(path),
@@ -508,15 +531,37 @@ function otherEnd(edge: RelationEdge): Endpoint {
   return edge.relation === "callees" ? edge.to : edge.from;
 }
 
+/**
+ * The rows the text shows: a naming place for callers and references, and the callee's own
+ * declaration for callees (that is what locates it). One row per place, so two calls show twice.
+ */
+function placesOf(
+  edge: RelationEdge,
+): { readonly path: string; readonly line: number; readonly name: string }[] {
+  const end = otherEnd(edge);
+  if (edge.relation === "callees") {
+    return [{ path: end.path, line: end.span.start.line, name: end.name }];
+  }
+  const spans = edge.spans.length > 0 ? edge.spans : [end.span];
+  return spans.map((span) => ({ path: end.path, line: span.start.line, name: end.name }));
+}
+
+/** One edge per pair of symbols, with every place that names the pair: a repeat adds places. */
 function dedupe(edges: readonly RelationEdge[]): RelationEdge[] {
-  const seen = new Set<string>();
-  return edges.filter((edge) => {
+  const kept = new Map<string, RelationEdge>();
+  for (const edge of edges) {
     const end = otherEnd(edge);
     const key = `${edge.relation}\u0000${end.path}\u0000${String(end.span.startByte)}\u0000${end.name}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+    const seen = kept.get(key);
+    if (seen === undefined) {
+      kept.set(key, edge);
+      continue;
+    }
+    const places = new Set(seen.spans.map((span) => String(span.startByte)));
+    const added = edge.spans.filter((span) => !places.has(String(span.startByte)));
+    if (added.length > 0) kept.set(key, { ...seen, spans: [...seen.spans, ...added] });
+  }
+  return [...kept.values()];
 }
 
 function stateOf(
@@ -540,14 +585,13 @@ export function defaultText(
 ): string {
   const header = `${relation.toUpperCase()} of ${subject.name} (${subject.path}:${subject.span.start.line})`;
   const ends = [...edges]
-    .map(otherEnd)
+    .flatMap((edge) => placesOf(edge))
     .sort(
-      (a, b) =>
-        a.path.localeCompare(b.path) ||
-        a.span.start.line - b.span.start.line ||
-        a.name.localeCompare(b.name),
+      (a, b) => a.path.localeCompare(b.path) || a.line - b.line || a.name.localeCompare(b.name),
     );
-  const entries = ends.map((end) => ({ end, place: `${end.path}:${end.span.start.line}` }));
+  const entries = [
+    ...new Map(ends.map((end) => [`${end.path}:${end.line}:${end.name}`, end])).values(),
+  ].map((end) => ({ end, place: `${end.path}:${end.line}` }));
   const width = entries.reduce((widest, entry) => Math.max(widest, entry.place.length), 0);
   const rows = entries.map(({ end, place }) => `  ${place.padEnd(width)}   ${end.name}`);
   return [header, ...rows].join("\n");
