@@ -85,6 +85,7 @@
         "@jint/contract": "workspace:*",
         "@jint/rules-comments": "workspace:*",
         "@jint/rules-complexity": "workspace:*",
+        "@jint/rules-documentation": "workspace:*",
         "@jint/rules-errors": "workspace:*",
         "@jint/rules-naming": "workspace:*",
         "@jint/rules-node": "workspace:*",
@@ -104,6 +105,13 @@
     },
     "packages/rules/complexity": {
       "name": "@jint/rules-complexity",
+      "version": "0.1.0",
+      "dependencies": {
+        "@jint/contract": "workspace:*",
+      },
+    },
+    "packages/rules/documentation": {
+      "name": "@jint/rules-documentation",
       "version": "0.1.0",
       "dependencies": {
         "@jint/contract": "workspace:*",
@@ -470,6 +478,8 @@
     "@jint/rules-comments": ["@jint/rules-comments@workspace:packages/rules/comments"],
 
     "@jint/rules-complexity": ["@jint/rules-complexity@workspace:packages/rules/complexity"],
+
+    "@jint/rules-documentation": ["@jint/rules-documentation@workspace:packages/rules/documentation"],
 
     "@jint/rules-errors": ["@jint/rules-errors@workspace:packages/rules/errors"],
 
