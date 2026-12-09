@@ -19,7 +19,6 @@ import {
 } from "../../grammars/walk.ts";
 import { inCall } from "../../provider/debug.ts";
 import { DEFAULT_CHARS_PER_TOKEN } from "../../provider/pacer.ts";
-import { createRelations, type Relations } from "../../relations/relations.ts";
 import { ruleInScope } from "../../scope.ts";
 import {
   ClassifyError,
@@ -43,6 +42,7 @@ import {
 } from "./schema.ts";
 import { selectionOf } from "./selection.ts";
 import type { GrammarRegistry } from "../../grammars/grammars.ts";
+import type { Relations } from "../../relations/relations.ts";
 
 /**
  * The element around this one. A dangling parent label is an inventory inconsistency: it throws,
@@ -373,7 +373,13 @@ async function measure(
   try {
     stateSpec = await stateFor(rule, element, relations);
   } catch (thrown) {
-    return { events: [{ type: "error", error: thrown as ClassifyError }] };
+    // What a rule's state composition throws is not a ClassifyError; the seam wraps it as one, so
+    // the event carries the rule's name and a classify code.
+    return {
+      events: [
+        { type: "error", error: ruleFailed(input, rule.name, thrownMessage(thrown), thrown) },
+      ],
+    };
   }
   const part = oversizedPart(stateSpec.state, limits);
   if (part !== undefined) {
@@ -541,9 +547,9 @@ export async function runCustomRules(
   resolved: ResolvedCustomTargets,
   classifier: Classifier,
   isAborted: () => boolean,
+  relations: Relations,
   maxInputTokens?: number,
   charsPerToken: number = DEFAULT_CHARS_PER_TOKEN,
-  relations: Relations = createRelations({ root: process.cwd() }),
 ): Promise<CustomRulePhase> {
   const limits: StateLimits = {
     partLimit: maxInputTokens ?? MAX_ELEMENT_TOKENS,

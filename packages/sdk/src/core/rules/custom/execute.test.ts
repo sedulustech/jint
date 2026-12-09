@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SymbolKind } from "vscode-languageserver-protocol";
 import { decompose, type InventoryElement } from "../../grammars/walk.ts";
+import { absentRelations, type Relations } from "../../relations/relations.ts";
 import { rulesForElement } from "../classify.ts";
 import {
   resolveAllCustomTargets,
@@ -9,7 +10,6 @@ import {
   type ResolvedCustomTarget,
   type ResolvedCustomTargets,
 } from "./execute.ts";
-import type { Relations } from "../../relations/relations.ts";
 import type { AnyState, ClassifiedAnswer, Classifier, QuestionSchema } from "../../types.ts";
 import type { CustomElement, CustomRule } from "./schema.ts";
 
@@ -70,7 +70,7 @@ async function run(
   classifier: Classifier,
 ): Promise<Awaited<ReturnType<typeof runCustomRules>>> {
   const resolved: ResolvedCustomTargets = resolveAllCustomTargets([rule], inventory);
-  return runCustomRules([rule], resolved, classifier, () => false);
+  return runCustomRules([rule], resolved, classifier, () => false, absentRelations());
 }
 
 function ruleOf(patch: Partial<CustomRule>): CustomRule {
@@ -266,6 +266,7 @@ describe("runCustomRules — impossible state fails loud", () => {
         resolveAllCustomTargets([], new Map()),
         fakeClassifier(0.9),
         () => false,
+        absentRelations(),
       ),
     ).rejects.toThrow(/no resolution entry/);
     void inventory;
@@ -596,7 +597,13 @@ describe("an element's file", () => {
       inventory,
       new Map([["src/fixture.ts", SOURCE]]),
     );
-    await runCustomRules([rule], resolved, fakeClassifier(0.1, calls), () => false);
+    await runCustomRules(
+      [rule],
+      resolved,
+      fakeClassifier(0.1, calls),
+      () => false,
+      absentRelations(),
+    );
     expect(calls[0]!.state).toMatchObject({
       same: true,
       path: "src/fixture.ts",
@@ -642,16 +649,32 @@ describe("a rule's classify context", () => {
     });
     const calls: Call[] = [];
     const resolved: ResolvedCustomTargets = resolveAllCustomTargets([rule], inventory);
-    await runCustomRules(
+    await runCustomRules([rule], resolved, fakeClassifier(0.1, calls), () => false, RELATIONS);
+    expect(calls[0]!.state).toMatchObject({ callers: "CALLERS of alpha (src/fixture.ts:2)" });
+  });
+
+  test("a run that made no session refuses a rule's question, and names it", async () => {
+    const inventory = await oneFile(SOURCE);
+    const rule = ruleOf({
+      target: "functions",
+      classify: async (target, ctx) => {
+        const state = await ctx.relations.callers(target);
+        return spec({ source: target.source, callers: state.text });
+      },
+    });
+    const resolved: ResolvedCustomTargets = resolveAllCustomTargets([rule], inventory);
+    const { events } = await runCustomRules(
       [rule],
       resolved,
-      fakeClassifier(0.1, calls),
+      fakeClassifier(0.1),
       () => false,
-      undefined,
-      undefined,
-      RELATIONS,
+      absentRelations(),
     );
-    expect(calls[0]!.state).toMatchObject({ callers: "CALLERS of alpha (src/fixture.ts:2)" });
+    const messages = events.flatMap((event) =>
+      event.type === "error" ? [event.error.message] : [],
+    );
+    expect(messages.join("\n")).toContain("asked the language server for callers");
+    expect(messages.join("\n")).toContain("this run made no relations session");
   });
 
   test("a classify that never touches ctx.relations asks it for nothing", async () => {
@@ -664,15 +687,7 @@ describe("a rule's classify context", () => {
     const resolved: ResolvedCustomTargets = resolveAllCustomTargets([rule], inventory);
     // Every relations method throws: reaching one would fail the element, so a clean run proves
     // the untouched context costs nothing.
-    await runCustomRules(
-      [rule],
-      resolved,
-      fakeClassifier(0.1, calls),
-      () => false,
-      undefined,
-      undefined,
-      RELATIONS,
-    );
+    await runCustomRules([rule], resolved, fakeClassifier(0.1, calls), () => false, RELATIONS);
     expect(calls.length).toBeGreaterThan(0);
   });
 });

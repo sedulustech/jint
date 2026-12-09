@@ -43,7 +43,7 @@ import {
   TOKENS_PER_MINUTE,
   withTokenRate,
 } from "./provider/pacer.ts";
-import { createRelations, type Relations } from "./relations/relations.ts";
+import { absentRelations, type Relations } from "./relations/relations.ts";
 import { ruleDigest } from "./rule-digest.ts";
 import {
   classifyFile,
@@ -583,9 +583,9 @@ async function* runCustomPhase(
     customResolved,
     classifier,
     () => progress.aborted,
+    relations,
     options.config.maxInputTokens,
     options.config.charsPerToken,
-    relations,
   );
   for (const event of phase.events) {
     if (event.type === "classification" || event.type === "error") progress.answered++;
@@ -595,7 +595,7 @@ async function* runCustomPhase(
 }
 
 export async function* lint(options: LintOptions): AsyncGenerator<LintEvent> {
-  const relations = options.relations ?? createRelations({ root: process.cwd() });
+  const relations = options.relations ?? absentRelations();
   try {
     const setup = yield* resolveRunSetup(options);
     const classifier = pacedClassifier(options, resolveRunKnobs(options));

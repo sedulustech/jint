@@ -559,6 +559,27 @@ export function defaultText(
 }
 
 /** A relations session; servers start on the first call and die with close(). */
+/**
+ * The session a run that made none hands to a rule: every question raises and names itself. A rule
+ * that asks for relations fails the run with a sentence, and no server is born that nobody closes.
+ */
+export function absentRelations(): Relations {
+  const refuse = (method: RelationKind): never => {
+    throw new SetupError(
+      "RULE_INVALID",
+      `a rule asked the language server for ${method}, but this run made no relations session - jint makes one for each run it starts`,
+    );
+  };
+  return {
+    callers: async () => refuse("callers"),
+    callees: async () => refuse("callees"),
+    references: async () => refuse("references"),
+    servers: () => [],
+    notes: () => [],
+    close: async () => undefined,
+  };
+}
+
 export function createRelations(options: RelationsOptions): Relations {
   return new RelationSession(options);
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { EMBEDDED } from "../../grammars/grammars.ts";
 import { decompose, projectElement, type InventoryElement } from "../../grammars/walk.ts";
+import { absentRelations } from "../../relations/relations.ts";
 import { resolveAllCustomTargets, runCustomRules } from "./execute.ts";
 import { validateCustomRule, type CustomElement, type CustomRule } from "./schema.ts";
 import type { AnyState, Classifier } from "../../types.ts";
@@ -43,7 +44,13 @@ async function statesOf(
   const valid = validateCustomRule(full, "jint.config.ts");
   const inventory = new Map([["f", await inventoryOf(source, language)]]);
   const resolved = resolveAllCustomTargets([valid], inventory, undefined, EMBEDDED);
-  const { events } = await runCustomRules([valid], resolved, classifier, () => false);
+  const { events } = await runCustomRules(
+    [valid],
+    resolved,
+    classifier,
+    () => false,
+    absentRelations(),
+  );
   return {
     states,
     notes: events.flatMap((e) => (e.type === "note" ? [e.note] : [])),
@@ -307,6 +314,7 @@ describe("an element reaches a rule and its report whole", () => {
         resolved,
         async () => ({ is_rule: { value: 0.1 } }),
         () => false,
+        absentRelations(),
       );
       const reported = events.flatMap((e) =>
         e.type === "classification" ? [e.classification.element] : [],

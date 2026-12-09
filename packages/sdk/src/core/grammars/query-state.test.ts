@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { absentRelations } from "../relations/relations.ts";
 import { resolveAllCustomTargets, runCustomRules } from "../rules/custom/execute.ts";
 import { validateCustomRule, type CustomElement } from "../rules/custom/schema.ts";
 import { EMBEDDED, parserFor } from "./grammars.ts";
@@ -54,7 +55,13 @@ async function patternsOf(source: string): Promise<Read[][]> {
   const inv = await decompose(source, "query");
   const inventory = new Map([["f", [...inv.definitions, ...inv.comments, ...inv.imports]]]);
   const resolved = resolveAllCustomTargets([rule], inventory, undefined, EMBEDDED);
-  const { events } = await runCustomRules([rule], resolved, classifier, () => false);
+  const { events } = await runCustomRules(
+    [rule],
+    resolved,
+    classifier,
+    () => false,
+    absentRelations(),
+  );
   expect(events.filter((e) => e.type === "error")).toEqual([]);
   return states.map((s) => (s as unknown as { nodes: Read[] }).nodes);
 }
