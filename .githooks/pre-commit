@@ -1,8 +1,6 @@
 #!/bin/sh
 set -e
 bun run validate
-# Informational agent-format render; never blocks (stderr hidden).
-bunx --bun oxlint --format=agent src/ tests/ 2>/dev/null || true
 
 # jint over the files in this commit (see .githooks/jint-diff.ts). It blocks on error-tier findings
 # anywhere in them and on a broken run. An unconfigured jint (no endpoint, no key) is a broken run:
