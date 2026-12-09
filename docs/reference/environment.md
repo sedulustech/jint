@@ -73,6 +73,12 @@ The port that `jint ui serve` binds.
 
 _default a free port_
 
+### `PATH`
+
+Where jint looks for a language server program - `tsc`, for TypeScript - before it can answer a rule's relations.
+
+_default the process's PATH_
+
 ### `JINT_LOG_LEVEL`
 
 The log level on stderr: `debug`, `info`, `warn`, `error` or `off`.

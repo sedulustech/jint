@@ -71,6 +71,12 @@ export const ENV_VARS: readonly EnvVar[] = [
     meaning: "The port that `jint ui serve` binds.",
   },
   {
+    name: "PATH",
+    default: "the process's PATH",
+    meaning:
+      "Where jint looks for a language server program - `tsc`, for TypeScript - before it can answer a rule's relations.",
+  },
+  {
     name: "JINT_LOG_LEVEL",
     default: "`off`",
     meaning: "The log level on stderr: `debug`, `info`, `warn`, `error` or `off`.",

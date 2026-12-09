@@ -620,6 +620,13 @@
           "body": "The port that `jint ui serve` binds."
         },
         {
+          "id": "path",
+          "level": 3,
+          "name": "PATH",
+          "pills": [["default", "the process's PATH"]],
+          "body": "Where jint looks for a language server program - `tsc`, for TypeScript - before it can answer a rule's relations."
+        },
+        {
           "id": "jint-log-level",
           "level": 3,
           "name": "JINT_LOG_LEVEL",
