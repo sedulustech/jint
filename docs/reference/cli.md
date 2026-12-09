@@ -349,6 +349,32 @@ print the report as JSON
 jint rules explain is_greppable src/ --json
 ```
 
+### `relations`
+
+ask the language server what stands around one element
+
+```sh
+jint relations callers src/date.ts@L12
+```
+
+#### `--config`
+
+the config file to use
+
+_`<path>`_
+
+```sh
+jint relations callers src/date.ts@L12 --config ci/jint.config.json
+```
+
+#### `--json`
+
+print the report as JSON
+
+```sh
+jint relations callers src/date.ts@L12 --json
+```
+
 ## Flags for every verb
 
 ### `--help`

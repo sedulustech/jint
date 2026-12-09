@@ -603,7 +603,7 @@ function scopeNotesFor(
   return [`${path}: scope excluded - ${noteParts.join("; ")}`];
 }
 
-const spanLines = (e: InventoryElement): number => e.span.end.line - e.span.start.line;
+const spanLines = (e: { readonly span: Span }): number => e.span.end.line - e.span.start.line;
 
 /**
  * The definition a comment line belongs to when the comment sits ABOVE it (outside its span): the
@@ -638,6 +638,20 @@ function ownerOfComment(
  * in-band. (Element ids are run-scoped internals, never a selector - the only public query is the
  * line.)
  */
+/**
+ * The element whose span contains the line, the innermost first: the @L resolution, shared by a
+ * rule's element selection and by a query that names one place.
+ */
+export function innermostContaining<T extends { readonly span: Span }>(
+  items: readonly T[],
+  line: number,
+): T | undefined {
+  const containing = items.filter(
+    (item) => item.span.start.line <= line && line <= item.span.end.line,
+  );
+  return [...containing].sort((a, b) => spanLines(a) - spanLines(b))[0];
+}
+
 export function selectElement(
   inventory: readonly InventoryElement[],
   selector: { readonly line: number },
@@ -653,7 +667,7 @@ export function selectElement(
     if (owner !== undefined && !candidates.includes(owner)) candidates.push(owner);
   }
   const innermost = (list: readonly InventoryElement[]): InventoryElement | undefined =>
-    [...list].sort((x, y) => spanLines(x) - spanLines(y))[0];
+    innermostContaining(list, selector.line) ?? list[0];
   if (rules === undefined) return innermost(candidates) ?? innermost(containing);
   const measurable = candidates.filter(
     (e) => e.oversized !== true && rulesForElement(rules.rules, e, rules.path).length > 0,

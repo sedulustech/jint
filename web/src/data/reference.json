@@ -929,6 +929,30 @@
           "pills": [],
           "body": "print the report as JSON",
           "example": "jint rules explain is_greppable src/ --json"
+        },
+        {
+          "id": "verb-relations",
+          "level": 3,
+          "name": "relations",
+          "pills": [],
+          "body": "ask the language server what stands around one element",
+          "example": "jint relations callers src/date.ts@L12"
+        },
+        {
+          "id": "flag-relations-config",
+          "level": 4,
+          "name": "--config",
+          "pills": ["`<path>`"],
+          "body": "the config file to use",
+          "example": "jint relations callers src/date.ts@L12 --config ci/jint.config.json"
+        },
+        {
+          "id": "flag-relations-json",
+          "level": 4,
+          "name": "--json",
+          "pills": [],
+          "body": "print the report as JSON",
+          "example": "jint relations callers src/date.ts@L12 --json"
         }
       ]
     },

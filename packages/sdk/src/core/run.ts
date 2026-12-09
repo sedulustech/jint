@@ -44,7 +44,15 @@ export interface RunOptions extends LintOptions {
  * scoped walk prefixes paths with the input relative to the config's directory, and an unscoped
  * walk writes them relative to the input itself (the input's parent, for a file).
  */
-export function pathBase(options: RunOptions, cwd: string): string {
+export interface PathBaseOptions {
+  /** The named input, when the invocation named one; else the config's own input. */
+  readonly input?: string | readonly string[];
+  readonly config: { readonly input?: unknown };
+  readonly scopeBase?: string;
+  readonly configPath?: string | null;
+}
+
+export function pathBase(options: PathBaseOptions, cwd: string): string {
   const input = options.input ?? options.config.input;
   if (typeof input !== "string") return cwd;
   const absolute = resolve(cwd, input);

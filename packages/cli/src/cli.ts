@@ -46,11 +46,15 @@ import {
   findConfigFile,
   selectionEcho,
   startUi,
+  askRelations,
+  innermostContaining,
+  pathBase,
   type CapturedElement,
   type ClassificationEdit,
   type Finding,
   type InputKind,
   type LintReport,
+  type RelationKind,
   type ResolvedConfig,
   type Run,
   type SelectedElement,
@@ -352,6 +356,11 @@ export const VERBS = {
     example: "jint rules explain is_greppable src/",
     blurb: "compose one rule's question for the subjects a path holds",
     flags: ["json", "config", "queries", "grammar"],
+  },
+  relations: {
+    example: "jint relations callers src/date.ts@L12",
+    blurb: "ask the language server what stands around one element",
+    flags: ["json", "config"],
   },
 } as const;
 
@@ -1124,6 +1133,7 @@ function otherVerb(cliArgs: CliArgs, verb: { name: string; rest: readonly string
   if (verb.name === "capture") return captureVerb(cliArgs, verb.rest);
   if (verb.name === "reclassify") return reclassifyVerb(cliArgs, verb.rest);
   if (verb.name === "rules") return rulesVerb(cliArgs, verb.rest);
+  if (verb.name === "relations") return relationsVerb(cliArgs, verb.rest);
   if (verb.name === "skills") return skillsVerb(verb.rest);
   if (verb.name === "docs") return docsVerb(verb.rest);
   return undefined;
@@ -1548,6 +1558,76 @@ async function captureVerb(cliArgs: CliArgs, rest: readonly string[]): Promise<n
   } catch (thrown) {
     return exitForThrown(thrown, ruleOriginLabel(cliArgs, resolvedConfig));
   }
+}
+
+/**
+ * Ask the language server one question about one place: the three relations a rule may read, for
+ * the element jint extracts at a line. The place is a file noun with an anchor (`path@L<n>`, the
+ * same selector a run accepts), so the subject is resolved by the same walk that a rule's subjects
+ * come from. The session lives for the one answer: askRelations closes it on both paths.
+ *
+ * Stdout is the verb's product - the answer's rendered text, or the state as JSON. Setup failures
+ * map through exitForThrown (2): the invocation is broken, not the answer.
+ */
+async function relationsVerb(cliArgs: CliArgs, rest: readonly string[]): Promise<number> {
+  const [kind, target] = rest;
+  if (!isRelationKind(kind) || target === undefined || rest.length !== 2) {
+    usageError(
+      "jint relations takes: <callers|callees|references> <path>@L<n>  - e.g. jint relations callers src/date.ts@L12",
+    );
+    return EXIT.unusable;
+  }
+  const selector = parseFileSelector(target);
+  if (selector.pastedId || selector.anchor === undefined || selector.ranges !== undefined) {
+    usageError(
+      `jint relations takes one anchored place  - write ${selector.path}@L<n>: the line the element starts on`,
+    );
+    return EXIT.unusable;
+  }
+  let resolvedConfig: ResolvedConfig;
+  let configPath: string | null;
+  try {
+    ({ resolvedConfig, configPath } = await loadCliConfig(cliArgs, false));
+  } catch (thrown) {
+    return exitForThrown(thrown);
+  }
+  const cwd = process.cwd();
+  const scopeBase = configScopeBase(configPath, selector.path);
+  try {
+    const elements: CapturedElement[] = [];
+    const walk = captureStreamFor(resolvedConfig, { scopeBase });
+    for await (const file of walk(selector.path, cliArgs.queries, cliArgs.grammar)) {
+      elements.push(...file);
+    }
+    const element = innermostContaining(elements, selector.anchor);
+    if (element === undefined) {
+      emit({
+        message: `no element spans ${selector.path}:${selector.anchor}  - jint extracts nothing there`,
+        kind: "note",
+      });
+      return EXIT.unusable;
+    }
+    const asked = await askRelations({
+      kind,
+      root: dirname(configPath ?? cwd),
+      base: pathBase({ input: selector.path, config: resolvedConfig, scopeBase, configPath }, cwd),
+      subject: { path: element.input, name: element.name, span: element.span },
+    });
+    for (const note of asked.notes) emit({ message: note, kind: "note" });
+    if (cliArgs.json === true) {
+      process.stdout.write(JSON.stringify(asked.state, null, 2) + "\n");
+      return EXIT.ok;
+    }
+    if (asked.state.status === "complete") process.stdout.write(asked.state.text + "\n");
+    return EXIT.ok;
+  } catch (thrown) {
+    return exitForThrown(thrown);
+  }
+}
+
+/** The three questions a rule may ask; the verb's own noun is one of them. */
+function isRelationKind(value: string | undefined): value is RelationKind {
+  return value === "callers" || value === "callees" || value === "references";
 }
 
 /** ParseArgs carries number flags as strings; coerce, naming the flag on a bad value. */

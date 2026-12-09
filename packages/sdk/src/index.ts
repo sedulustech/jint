@@ -22,7 +22,7 @@ export {
   type LintReport,
   type RunPointer,
 } from "./core/lint.ts";
-export { run, type RunOptions } from "./core/run.ts";
+export { pathBase, run, type PathBaseOptions, type RunOptions } from "./core/run.ts";
 export { knownLanguages } from "./core/grammars/walk.ts";
 export { VERSION } from "./core/version.ts";
 export { abandonedWalkWorkers } from "./core/walk-pool.ts";
@@ -97,6 +97,7 @@ export { walkScopes, configScopeAdmits, type OwnedScope } from "./core/scope.ts"
 export { validateCustomRule, type CustomRule } from "./core/rules/custom/schema.ts";
 export { createClassifier, type ClassifierConfig } from "./core/provider/client.ts";
 export { classify, type ClassifyOptions, type ClassifyOutcome } from "./core/classify.ts";
+export { askRelations, type AskedRelations, type AskOptions } from "./core/relations/ask.ts";
 export {
   createRelations,
   defaultText,
@@ -108,6 +109,7 @@ export {
   type RelationsServer,
   type RelationsState,
 } from "./core/relations/relations.ts";
+export { innermostContaining } from "./core/rules/classify.ts";
 // capture (verb): extraction without the classifier - the BYOG iterate-on-a-known-language loop
 // captureFor: the config-aware scope over the same walk (run's resolution seams, still no classifier)
 export {

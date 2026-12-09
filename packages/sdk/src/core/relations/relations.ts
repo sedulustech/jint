@@ -162,6 +162,9 @@ function spanAtByte(source: string, byte: number): Span {
 /** A path as the run's text writes it: relative to the project root. */
 function displayPath(root: string, path: string): string {
   const shown = relative(root, path);
+  // A file outside the base keeps its absolute form: a relative path that climbs out names no file
+  // a reader can resolve, and a library declaration is a real answer.
+  if (shown.startsWith("..")) return path;
   return shown === "" ? basename(path) : shown;
 }
 

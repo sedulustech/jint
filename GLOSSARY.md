@@ -63,6 +63,8 @@ demands action.
   union of element kinds (FileElement, FunctionElement, ...) is what a classification references;
   the walk-time form additionally carries the element's source. Targets stay rule-side: a rule
   resolves targets, an element is what they land on.
+- **relations** — a subject's relationships: callers, callees, references.
+- **edge** — a relation row.
 - **node type** — one grammar's raw tree-sitter node type (node-types.json); grammar-local,
   with no shared meaning across grammars. Never a rule target (the lang:node_type lane was
   cancelled 2026-10-15 with the verilog removal); the qualified capture address is the only
