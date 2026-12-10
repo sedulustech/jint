@@ -59,23 +59,19 @@ describe("no-conditional-empty-object-spread", () => {
     expect(hasDiagnostic(out, "conditionally spread")).toBe(false);
   });
 
+  // toContain, not a boolean: a failing run prints oxlint's actual output, which is the only
+  // evidence for why the diagnostic is missing.
   test("fail: logical AND with object literal", () => {
     const out = lint(`declare const cond: boolean;\nconst merged = { ...(cond && { a: 1 }) };\n`);
-    expect(
-      hasDiagnostic(
-        out,
-        "Do not conditionally spread an object literal with `&&`/`||`. Branch the whole object literal instead.",
-      ),
-    ).toBe(true);
+    expect(out).toContain(
+      "anti-slop(no-conditional-empty-object-spread): Do not conditionally spread an object literal with `&&`/`||`. Branch the whole object literal instead.",
+    );
   });
 
   test("fail: logical OR with object literal", () => {
     const out = lint(`declare const cond: boolean;\nconst merged = { ...(cond || { a: 1 }) };\n`);
-    expect(
-      hasDiagnostic(
-        out,
-        "Do not conditionally spread an object literal with `&&`/`||`. Branch the whole object literal instead.",
-      ),
-    ).toBe(true);
+    expect(out).toContain(
+      "anti-slop(no-conditional-empty-object-spread): Do not conditionally spread an object literal with `&&`/`||`. Branch the whole object literal instead.",
+    );
   });
 });
