@@ -28,7 +28,7 @@ import {
 } from "./input/dir.ts";
 
 export type { OwnedScope };
-import type { Rule, SubjectKind } from "./types.ts";
+import type { Rule, SubjectSource } from "./types.ts";
 
 // patternMatchesFile lives in the dir walker (the walk-union collapse: ONE matcher, both consumers
 // - the walker's scopes here and the per-rule scoping below). Import, never re-derive.
@@ -40,13 +40,13 @@ import type { Rule, SubjectKind } from "./types.ts";
  */
 export function judgesWholeSubject(
   rule: Pick<Rule, "target">,
-  subjectKind: SubjectKind,
+  subjectSource: SubjectSource,
   walked = false,
 ): boolean {
   const targets = Array.isArray(rule.target) ? rule.target : [rule.target];
   // A str judged as one element only while it has no inventory: a declared language gives it one,
   // and then its targets route elements the way a file's do.
-  return targets.includes("files") || (subjectKind === "str" && !walked);
+  return targets.includes("files") || (subjectSource === "str" && !walked);
 }
 
 export interface ScopeKeys {

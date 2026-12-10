@@ -13,7 +13,7 @@ const fixturePath = (name: string) => join(import.meta.dir, "fixtures/walk-pool"
 const fixture = (name: string) => new URL(`./fixtures/walk-pool/${name}.ts`, import.meta.url).href;
 
 function subjectOf(path: string): Subject {
-  return { kind: "file", state: { path, content: readFileSync(path, "utf8"), id: "f" } };
+  return { source: "file", state: { path, content: readFileSync(path, "utf8"), id: "f" } };
 }
 
 const pools: WalkPool[] = [];

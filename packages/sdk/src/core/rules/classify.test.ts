@@ -71,7 +71,7 @@ const scoreDefs = rule({
 } as never);
 
 const fileSubject: Subject = {
-  kind: "file",
+  source: "file",
   state: {
     path: "src/a.ts",
     content: "export const x = 1;\n",
@@ -84,7 +84,7 @@ const FILE_ID = spanLabel({ start: { line: 1 }, end: { line: 2 } });
 
 function classifierWith(values: Record<string, number>, calls: Subject[] = []): Classifier {
   return async (state, questions) => {
-    calls.push({ kind: "file", state: state as SubjectState });
+    calls.push({ source: "file", state: state as SubjectState });
     const out: Record<string, ClassifiedAnswer> = {};
     for (const key of Object.keys(questions)) {
       // keys are "<rule> in <subjectId>" (multi-rule) or the bare subjectId (single rule)
@@ -345,7 +345,7 @@ describe("classifyFile - maxInputTokens", () => {
     };
     const result = await classifyFile(
       {
-        kind: "file",
+        source: "file",
         state: { path: "src/a.ts", content: "function a() {\n  return 1;\n}\n", id: "L1" },
       },
       [scoreFn],
@@ -369,7 +369,7 @@ describe("classifyFile — role routing", () => {
       Object.fromEntries(Object.keys(questions).map((k) => [k, { value: 0.5 }]));
     const { events } = await classifyFile(
       {
-        kind: "file",
+        source: "file",
         state: { path: "src/data.ts", content: "const report = buildReport();\n", id: "L1" },
       },
       [fnRule, defRule],
@@ -386,7 +386,7 @@ describe("classifyFile — role routing", () => {
     const classifier: Classifier = async () => ({ probe_answered: { value: 1 } });
     const { events } = await classifyFile(
       {
-        kind: "file",
+        source: "file",
         state: { path: "src/sum.ts", content: "function sum(a, b) { return a + b; }\n", id: "L1" },
       },
       [fnRule, answered],
@@ -411,7 +411,7 @@ describe("classifyFile — role routing", () => {
       }) as Record<string, ClassifiedAnswer | Refusal>;
     const { events } = await classifyFile(
       {
-        kind: "file",
+        source: "file",
         state: { path: "src/sum.ts", content: "function sum(a, b) { return a + b; }\n", id: "L1" },
       },
       [fnRule, kept, broken],
@@ -433,7 +433,7 @@ describe("classifyFile — role routing", () => {
       Object.fromEntries(Object.keys(questions).map((k) => [k, { value: 0.5 }]));
     const { events } = await classifyFile(
       {
-        kind: "file",
+        source: "file",
         state: {
           path: "src/arrow.ts",
           content: "const add = (a: number, b: number): number => a + b;\n",
@@ -470,7 +470,7 @@ describe("classifyFile — imports routing", () => {
 
   test("an imports-target rule classifies the import element when imports exist", async () => {
     const { events } = await classifyFile(
-      { kind: "file", state: { path: "src/app.ts", content: withImports, id: "L1-L4" } },
+      { source: "file", state: { path: "src/app.ts", content: withImports, id: "L1-L4" } },
       [importRule],
       classifier,
     );
@@ -482,7 +482,7 @@ describe("classifyFile — imports routing", () => {
 
   test("the import classification's input and span identify the import", async () => {
     const { events } = await classifyFile(
-      { kind: "file", state: { path: "src/app.ts", content: withImports, id: "L1-L4" } },
+      { source: "file", state: { path: "src/app.ts", content: withImports, id: "L1-L4" } },
       [importRule],
       classifier,
     );
@@ -497,7 +497,7 @@ describe("classifyFile — imports routing", () => {
 
   test("a functions-target rule's count is unchanged over the same fixture", async () => {
     const { events } = await classifyFile(
-      { kind: "file", state: { path: "src/app.ts", content: withImports, id: "L1-L4" } },
+      { source: "file", state: { path: "src/app.ts", content: withImports, id: "L1-L4" } },
       [fnRule],
       classifier,
     );
@@ -508,7 +508,7 @@ describe("classifyFile — imports routing", () => {
 
   test("an imports-target rule over code with no imports classifies nothing, no error", async () => {
     const { events } = await classifyFile(
-      { kind: "file", state: { path: "src/app.ts", content: noImports, id: "L1" } },
+      { source: "file", state: { path: "src/app.ts", content: noImports, id: "L1" } },
       [importRule],
       classifier,
     );
@@ -625,7 +625,7 @@ describe("classifyFile — the file-subject token backstop", () => {
     const classifier = classifierWith({ probe_noul: 0.5 }, calls);
     const { events, notes } = await classifyFile(
       {
-        kind: "file",
+        source: "file",
         state: {
           path: "src/huge.ts",
           content: filler + "export const tiny = 1;\n",
@@ -653,7 +653,7 @@ describe("classifyFile — the file-subject token backstop", () => {
     const classifier = classifierWith({ probe_defs: 0.5 }, calls);
     const { notes } = await classifyFile(
       {
-        kind: "file",
+        source: "file",
         state: { path: "src/huge2.ts", content: filler + "export const tiny = 1;\n", id: FILE_ID },
       },
       [noulDefs],

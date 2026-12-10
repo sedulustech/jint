@@ -497,7 +497,7 @@ describe("lint — classification shape", () => {
     try {
       const calls: unknown[] = [];
       const result = await classifyFile(
-        { kind: "file", state: { path: empty, content: "", id: "L1" } },
+        { source: "file", state: { path: empty, content: "", id: "L1" } },
         baseConfig.rules,
         async (state, questions) => {
           calls.push({ state, questions });

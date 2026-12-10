@@ -25,6 +25,6 @@ describe("fileSubject (explicit --file path)", () => {
 
   test("source file still yields a subject", async () => {
     const subject = await fileSubject("tests/fixtures/sample-dir/good.ts");
-    expect(subject.kind).toBe("file");
+    expect(subject.source).toBe("file");
   });
 });

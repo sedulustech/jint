@@ -646,7 +646,7 @@ function nothingMeasuredNotes(
       ruleInScope(rule, "path" in subject.state ? subject.state.path : ""),
     );
     if (reachable.length === 0) continue;
-    if (reachable.some((subject) => judgesWholeSubject(rule, subject.kind, canWalk(subject))))
+    if (reachable.some((subject) => judgesWholeSubject(rule, subject.source, canWalk(subject))))
       continue;
     const found = [...walked.values()].some((w) =>
       w.inventory.some((element) => targets.some((target) => matchesTarget(target, element))),
@@ -700,7 +700,7 @@ async function walkedInventories(
         inScopeFor(rule, subject.state.path) &&
         !judgesWholeSubject(
           rule,
-          subject.kind,
+          subject.source,
           canProduceInventory(subject, options.language, registry),
         ),
     ) ||
@@ -778,7 +778,7 @@ function retainTargetedContent(
   for (let i = 0; i < subjects.length; i++) {
     const subject = subjects[i]!;
     if (walked.has(i) && !targetPaths.has(subject.state.path)) {
-      subjects[i] = { kind: subject.kind, state: { ...subject.state, content: "" } };
+      subjects[i] = { source: subject.source, state: { ...subject.state, content: "" } };
     }
   }
 }
@@ -945,14 +945,14 @@ function canProduceInventory(
   declared: string | undefined,
   registry: GrammarRegistry,
 ): boolean {
-  if (subject.kind === "file") return true;
+  if (subject.source === "file") return true;
   const path = "path" in subject.state ? subject.state.path : "";
   return (declared ?? languageOf(registry, path)) !== null;
 }
 
 /** A str as one file subject: the piped-stdin path (identity str:stdin unless named). */
 function strSubject(content: string, path?: string): Subject {
-  return { kind: "str", state: classifiedState({ path: path ?? "str:stdin", content }) };
+  return { source: "str", state: classifiedState({ path: path ?? "str:stdin", content }) };
 }
 
 async function collectSubjects<T>(subjects: AsyncIterable<T>): Promise<T[]> {

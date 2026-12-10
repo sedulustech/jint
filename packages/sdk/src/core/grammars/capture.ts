@@ -200,6 +200,38 @@ function* markedByCustomRule(
   }
 }
 
+/** The subjects a walk may read: a file a grammar claims, or a loud skip for the rest. */
+async function* claimedSubjects(options: {
+  readonly input: InputOptions;
+  readonly registry: GrammarRegistry;
+  readonly languages: WeakMap<Subject, string>;
+  readonly queries: string | undefined;
+  readonly queryPath: string | undefined;
+  readonly onSkip:
+    | ((skip: { readonly file: string; readonly extension: string }) => void)
+    | undefined;
+}): AsyncGenerator<Subject> {
+  const { input, registry, languages, queries, queryPath, onSkip } = options;
+  for await (const subject of resolveInput(input)) {
+    // file subjects only: capture() takes a file or a dir - str/diff forms are lint's callers
+    if (subject.source !== "file") continue;
+    const language = languageOf(registry, subject.state.path);
+    if (language === null) {
+      // a dir-walked file no grammar claims: lint's sweep-coverage policy (shared, not
+      // repeated) - skip it and emit ONE event carrying the file and its extension token
+      // (".json", or "(extensionless)"); an explicit file never reaches here (fileSubject already
+      // failed it loud)
+      input.stats?.retractIncluded();
+      input.stats?.tallySkip(SKIP_REASONS.missingGrammar);
+      onSkip?.({ file: subject.state.path, extension: unclaimedExtension(subject.state.path) });
+      continue;
+    }
+    if (queries !== undefined) assertQueriesAuthoredFor(registry, queries, queryPath!, language);
+    languages.set(subject, language);
+    yield subject;
+  }
+}
+
 /**
  * The walk both capture entry points share: resolve the input lint's way, walk each file as it
  * arrives, and yield its elements projected, one array per file in file order, marked when a rule
@@ -218,33 +250,13 @@ async function* extractEach(
   // reads it back out for every file
   const registry = input.registry ?? EMBEDDED;
   const languages = new WeakMap<Subject, string>();
-  async function* claimed(): AsyncGenerator<Subject> {
-    for await (const subject of resolveInput(input)) {
-      // file subjects only: capture() takes a file or a dir - str/diff forms are lint's callers
-      if (subject.kind !== "file") continue;
-      const language = languageOf(registry, subject.state.path);
-      if (language === null) {
-        // a dir-walked file no grammar claims: lint's sweep-coverage policy (shared, not
-        // repeated) - skip it and emit ONE event carrying the file and its extension token
-        // (".json", or "(extensionless)"); an explicit file never reaches here (fileSubject already
-        // failed it loud)
-        input.stats?.retractIncluded();
-        input.stats?.tallySkip(SKIP_REASONS.missingGrammar);
-        onSkip?.({ file: subject.state.path, extension: unclaimedExtension(subject.state.path) });
-        continue;
-      }
-      if (queries !== undefined) assertQueriesAuthoredFor(registry, queries, queryPath!, language);
-      languages.set(subject, language);
-      yield subject;
-    }
-  }
   const custom = preview !== undefined && isCustomRule(preview.rule) ? preview.rule : undefined;
   const jsonRule = preview !== undefined && !isCustomRule(preview.rule) ? preview : undefined;
   const held: HeldFile[] = [];
   const coverage = new CoverageTally();
   let poolNoted = false;
   const walked = walkEach(
-    claimed(),
+    claimedSubjects({ input, registry, languages, queries, queryPath, onSkip }),
     registry,
     { queries },
     {

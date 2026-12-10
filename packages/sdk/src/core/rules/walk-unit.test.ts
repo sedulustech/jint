@@ -6,7 +6,7 @@ import type { Subject } from "../types.ts";
 // cases pin the walk itself: no classifier, no CLI, no HTTP.
 
 function strSubject(content: string, path = "str:stdin"): Subject {
-  return { kind: "str", state: { path, content, id: "s" } };
+  return { source: "str", state: { path, content, id: "s" } };
 }
 
 const TEXT = "First paragraph.\n\nSecond paragraph.";

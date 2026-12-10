@@ -44,7 +44,7 @@ export interface WalkedSubject {
 function missingGrammarReason(subject: Subject): string {
   // The message names the remedy: a file extension can gain a grammar mapping (sweep coverage);
   // a str subject has nothing to map, so the caller declares the language.
-  return subject.kind === "file"
+  return subject.source === "file"
     ? "no grammar mapping for extension"
     : "cannot infer a grammar for piped stdin - declare it with --language";
 }

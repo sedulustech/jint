@@ -389,7 +389,7 @@ async function readFileSubject(
   if (await isBinaryLike(entry, absolutePath, context)) return null;
   context.stats?.markIncluded();
   const content = await readTextFile(absolutePath);
-  return { kind: "file", state: classifiedState({ path, content }) };
+  return { source: "file", state: classifiedState({ path, content }) };
 }
 
 /**

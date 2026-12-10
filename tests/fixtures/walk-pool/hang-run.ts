@@ -12,7 +12,7 @@ const pool = new WalkPool(EMBEDDED, {
   maxAbandoned: 10,
 });
 const walked = await pool.walk(
-  { kind: "file", state: { path, content: readFileSync(path, "utf8"), id: "f" } },
+  { source: "file", state: { path, content: readFileSync(path, "utf8"), id: "f" } },
   {},
 );
 pool.close();

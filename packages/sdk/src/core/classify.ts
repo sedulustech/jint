@@ -28,6 +28,7 @@ import {
   classifiedState,
   classifyFile,
   type ClassifyFileOptionsDraft,
+  type ClassifyResult,
   type OversizedElement,
 } from "./rules/classify.ts";
 import {
@@ -96,7 +97,7 @@ export async function classify(
     );
   }
   const subject: Subject = {
-    kind: "file",
+    source: "file",
     state: classifiedState({ path, content: str }),
   };
   const fileOptions: ClassifyFileOptionsDraft = { language: options.language, registry };
@@ -112,6 +113,11 @@ export async function classify(
     () => false,
     fileOptions,
   );
+  return outcomeOf(result);
+}
+
+/** A classify result as the caller reads it: readings, errors, and the inventory when one exists. */
+function outcomeOf(result: ClassifyResult): ClassifyOutcome {
   const classifications: Classification[] = [];
   const errors: ClassifyError[] = [];
   for (const { event, element } of result.events) {

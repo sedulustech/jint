@@ -33,7 +33,7 @@ import {
   type Rule,
   type Span,
   type Subject,
-  type SubjectKind,
+  type SubjectSource,
   type RuleTarget,
 } from "../types.ts";
 import { composeAll, composeRule, type Composition } from "./spec.ts";
@@ -203,7 +203,7 @@ export function isRefusal(answer: unknown): answer is Refusal {
  * The outcome of one asked question: a refusal is a refused classification, a finite value a valued
  * one, anything else (missing, malformed) a response-invalid error.
  */
-function outcomeFor(
+function toClassification(
   rule: string,
   input: string,
   answer: AskedAnswer,
@@ -270,7 +270,11 @@ export async function* classifySubject(
   }
   const answers = reply.answers;
   for (const rule of rules) {
-    yield outcomeFor(rule.name, subject.state.path, answers[questionId(rule.name, subjectId)]);
+    yield toClassification(
+      rule.name,
+      subject.state.path,
+      answers[questionId(rule.name, subjectId)],
+    );
   }
 }
 
@@ -555,7 +559,7 @@ function emitWholeSubjectClassifications(
   for (const id of questionIds) {
     const rule = id.slice(0, id.indexOf(" in "));
     events.push({
-      event: outcomeFor(rule, input, subjectReply.answers[id]),
+      event: toClassification(rule, input, subjectReply.answers[id]),
       element,
       handle: compositions.get(rule)?.handle,
     });
@@ -571,7 +575,7 @@ function emitWholeSubjectClassifications(
 function wholeSubjectRules(
   rules: readonly Rule[],
   path: string,
-  kind: SubjectKind,
+  source: SubjectSource,
   configAdmits: boolean,
   walked: boolean,
 ): Rule[] {
@@ -579,7 +583,7 @@ function wholeSubjectRules(
     (rule) =>
       ruleInScope(rule, path) &&
       (rule.include !== undefined || configAdmits) &&
-      judgesWholeSubject(rule, kind, walked),
+      judgesWholeSubject(rule, source, walked),
   );
 }
 
@@ -593,14 +597,14 @@ function scopeNotesFor(
   rules: readonly Rule[],
   inventory: readonly InventoryElement[],
   path: string,
-  kind: SubjectKind,
+  source: SubjectSource,
   configAdmits: boolean,
 ): string[] {
   const noteParts: string[] = [];
   for (const rule of rules) {
     if (rule.include === undefined && rule.exclude === undefined) continue;
     if (ruleInScope(rule, path) && (rule.include !== undefined || configAdmits)) continue;
-    if (judgesWholeSubject(rule, kind)) {
+    if (judgesWholeSubject(rule, source)) {
       noteParts.push(`rule '${rule.name}' scope excluded the whole subject`);
       continue;
     }
@@ -820,7 +824,7 @@ async function classifyElementJob(
   // answer the model never gave is reported, not dropped.
   for (const rule of Object.keys(questions)) {
     events.push({
-      event: outcomeFor(rule, findingInput, elementReply.answers[rule]),
+      event: toClassification(rule, findingInput, elementReply.answers[rule]),
       element: job.element,
       handle: compositions.get(rule)?.handle,
     });
@@ -866,7 +870,13 @@ async function classifyWholeSubject(
   hasInventory: boolean,
 ): Promise<ClassifyError | null> {
   const state = subject.state;
-  const wholeRules = wholeSubjectRules(rules, state.path, subject.kind, configAdmits, hasInventory);
+  const wholeRules = wholeSubjectRules(
+    rules,
+    state.path,
+    subject.source,
+    configAdmits,
+    hasInventory,
+  );
   if (wholeRules.length === 0) return null;
   const fileId = state.id;
   const element = fileElement(fileId, state.content);
@@ -910,7 +920,7 @@ function collectWalkFailure(
   // missing grammar on a FILE is sweep coverage, never an error: unsupported extensions
   // aggregate into the coverage note; explicit file selection fails earlier at the input
   // boundary, with the supported list. On a str subject it stays an error: declare --language.
-  if (subject.kind === "file" && walked.failed.startsWith("no grammar mapping")) return;
+  if (subject.source === "file" && walked.failed.startsWith("no grammar mapping")) return;
   const state = subject.state;
   events.push({
     event: new ClassifyError(
@@ -948,8 +958,14 @@ export async function classifyFile(
   const configAdmits = options.configAdmits ?? true;
 
   const maxInputTokens = options.maxInputTokens;
-  const hasInventory = walked !== undefined || subject.kind === "file";
-  const wholeRules = wholeSubjectRules(rules, state.path, subject.kind, configAdmits, hasInventory);
+  const hasInventory = walked !== undefined || subject.source === "file";
+  const wholeRules = wholeSubjectRules(
+    rules,
+    state.path,
+    subject.source,
+    configAdmits,
+    hasInventory,
+  );
   const fileLimit = maxInputTokens ?? MAX_ELEMENT_TOKENS;
   const fileOversized =
     "content" in state &&
@@ -984,12 +1000,12 @@ export async function classifyFile(
     (rule) =>
       ruleInScope(rule, state.path) &&
       (rule.include !== undefined || configAdmits) &&
-      !judgesWholeSubject(rule, subject.kind, hasInventory),
+      !judgesWholeSubject(rule, subject.source, hasInventory),
   );
   collectWalkFailure(subject, walkedSubject, events, needsInventory);
 
   const notes = [
-    ...scopeNotesFor(rules, walkedSubject.inventory, state.path, subject.kind, configAdmits),
+    ...scopeNotesFor(rules, walkedSubject.inventory, state.path, subject.source, configAdmits),
     ...fileOversizedNote,
   ];
   const flagged = oversizedElements(walkedSubject.derived);

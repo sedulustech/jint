@@ -18,7 +18,7 @@ function sourceFiles(dir: string, registry: GrammarRegistry = EMBEDDED): string[
 }
 
 function subjectOf(path: string): Subject {
-  return { kind: "file", state: { path, content: readFileSync(path, "utf8"), id: "f" } };
+  return { source: "file", state: { path, content: readFileSync(path, "utf8"), id: "f" } };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -101,7 +101,7 @@ describe("walk pool output", () => {
 
 describe("walkEach", () => {
   const subjectNumber = (i: number): Subject => ({
-    kind: "file",
+    source: "file",
     state: { path: `f${i}.py`, content: `def f${i}():\n    pass\n`, id: "f" },
   });
 
@@ -109,10 +109,10 @@ describe("walkEach", () => {
     const subjects = Array.from({ length: 30 }, (_, i) => subjectNumber(i));
     const seen: string[] = [];
     for await (const { subject, walked } of walkEach(subjects, EMBEDDED, {}, { workers: 2 })) {
-      seen.push(subject.kind === "file" ? subject.state.path : "");
+      seen.push(subject.source === "file" ? subject.state.path : "");
       expect(sansIds(walked)).toEqual(sansIds(await walkSubject(subject, { registry: EMBEDDED })));
     }
-    expect(seen).toEqual(subjects.map((u) => (u.kind === "file" ? u.state.path : "")));
+    expect(seen).toEqual(subjects.map((u) => (u.source === "file" ? u.state.path : "")));
   });
 
   async function pulledBeforeFirstResult(limits: {

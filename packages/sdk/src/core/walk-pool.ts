@@ -42,7 +42,6 @@ export function abandonedWalkWorkers(): number {
   return abandonedWorkers;
 }
 
-/** Default pool size: the cores the process may use, less one for the main thread, capped. */
 export function defaultPoolSize(): number {
   return Math.max(1, Math.min(POOL_MAX_WORKERS, availableParallelism() - 1));
 }
@@ -315,7 +314,6 @@ function requestedWorkers(requested: number | undefined): number | undefined {
 
 type Settled<T> = { readonly value: T } | { readonly thrown: unknown };
 
-/** A promise's result as a value, so a failure waits for its turn instead of going unhandled. */
 function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
   return promise.then(
     (value): Settled<T> => ({ value }),
@@ -367,7 +365,7 @@ class ReadAhead {
 }
 
 const sourceBytes = (subject: Subject): number =>
-  subject.kind === "file" ? subject.state.content.length : 0;
+  subject.source === "file" ? subject.state.content.length : 0;
 
 async function peek(subjects: AsyncIterator<Subject>, want: number): Promise<Subject[]> {
   const head: Subject[] = [];

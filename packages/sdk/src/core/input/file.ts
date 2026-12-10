@@ -41,7 +41,7 @@ export async function fileSubject(
     });
   }
   return {
-    kind: "file",
+    source: "file",
     state: classifiedState({ path, content }),
   };
 }

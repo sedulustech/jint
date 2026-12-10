@@ -57,8 +57,8 @@ describe("resolveInput", () => {
       input: ["tests/fixtures/sample-file.ts", "tests/fixtures/sample-dir/good.ts"],
     })) {
       subjects.push(subject.state.path);
-      expect(subject.kind).toBe("file");
-      if (subject.kind === "file")
+      expect(subject.source).toBe("file");
+      if (subject.source === "file")
         expect((subject.state as FileState).content.length).toBeGreaterThan(0);
     }
     expect(subjects).toEqual([

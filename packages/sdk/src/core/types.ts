@@ -44,8 +44,8 @@ export type HandleResult = HandleOutcome | null;
  * classifying.
  */
 export type InputKind = "file" | "dir";
-/** The kind of a resolved classifying subject. */
-export type SubjectKind = "file" | "str";
+/** Where a resolved subject's text came from: a file on disk, or a string the caller passed. */
+export type SubjectSource = "file" | "str";
 
 /**
  * Codes a thrown SetupError carries: setup/infrastructure failures. The declared path-list read
@@ -283,9 +283,9 @@ export type SubjectState = FileState;
 /** Everything the classifier may be handed: whole-file subjects, plus single elements. */
 export type AnyState = SubjectState | ElementState;
 
-/** A resolved thing to classify: its kind picks the rules; its state feeds the classifier. */
+/** A resolved thing to classify: its source picks the rules; its state feeds the classifier. */
 export interface Subject {
-  readonly kind: SubjectKind;
+  readonly source: SubjectSource;
   readonly state: SubjectState;
 }
 
