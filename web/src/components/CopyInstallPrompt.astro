@@ -80,7 +80,9 @@ const LABEL = "Copy install prompt";
     text-align: center;
   }
   .icon {
-    display: grid;
+    /* the inline form: the button sits in a sentence, so the box joins the line's baseline */
+    display: inline-grid;
+    vertical-align: middle;
     place-items: center;
     width: 2rem;
     height: 2rem;
