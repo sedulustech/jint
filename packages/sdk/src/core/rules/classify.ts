@@ -151,10 +151,12 @@ export function spanLabel(span: {
 export function classifiedState(
   of: { readonly path: string; readonly content: string },
   includePath?: boolean,
+  parts?: Readonly<Record<string, unknown>>,
 ): FileState;
 export function classifiedState(
   of: { readonly path: string; readonly source: string; readonly id: string },
   includePath?: boolean,
+  parts?: Readonly<Record<string, unknown>>,
 ): ElementState;
 export function classifiedState(
   of: { readonly path: string } & (
@@ -162,18 +164,22 @@ export function classifiedState(
     | { readonly source: string; readonly id: string }
   ),
   includePath?: boolean,
+  parts?: Readonly<Record<string, unknown>>,
 ): FileState | ElementState {
   const flag = includePath === undefined ? {} : { includePath };
+  // the parts spread FIRST: the fixed keys are the state's identity, and a caller cannot rewrite it
+  const named = parts === undefined ? {} : parts;
   if ("content" in of) {
     const lines = of.content.split("\n").length;
     return {
+      ...named,
       path: of.path,
       content: of.content,
       id: spanLabel({ start: { line: 1 }, end: { line: lines } }),
       ...flag,
     };
   }
-  return { path: of.path, source: of.source, id: of.id, ...flag };
+  return { ...named, path: of.path, source: of.source, id: of.id, ...flag };
 }
 
 export function invalidAnswerError(
@@ -443,6 +449,8 @@ export interface ClassifyFileOptions {
   readonly maxInputTokens?: number;
   /** Characters of request JSON per token for that sizing; unset = the default of 4. */
   readonly charsPerToken?: number;
+  /** The caller's named parts: they join each element's state beside its own source. */
+  readonly parts?: Readonly<Record<string, unknown>>;
 }
 
 /** ClassifyFileOptions under construction: a caller sets only the options it has. */
@@ -768,12 +776,13 @@ async function classifyElementJob(
   statePath: string,
   classifier: Classifier,
   events: ClassifyEvent[],
+  parts?: Readonly<Record<string, unknown>>,
 ): Promise<boolean> {
   const input = `${statePath}#${job.id}`;
   const compositions = composeAll(job.rules, job.element, job.source, statePath);
   const questions = compileElementQuestions(job.rules, job.element, job.source, compositions);
   const elementReply = await askByPath(
-    classifiedState({ path: statePath, source: job.source, id: job.id }),
+    classifiedState({ path: statePath, source: job.source, id: job.id }, undefined, parts),
     job.rules,
     (group) => compileElementQuestions(group, job.element, job.source, compositions),
     classifier,
@@ -806,13 +815,14 @@ async function runElementJobs(
   classifier: Classifier,
   isAborted: () => boolean,
   events: ClassifyEvent[],
+  parts?: Readonly<Record<string, unknown>>,
 ): Promise<boolean> {
   let nextJobIndex = 0;
   let authAborted = false;
   const drainQueue = async (): Promise<void> => {
     while (nextJobIndex < pendingJobs.length && !authAborted && !isAborted()) {
       const job = pendingJobs[nextJobIndex++]!;
-      if (await classifyElementJob(job, statePath, classifier, events)) authAborted = true;
+      if (await classifyElementJob(job, statePath, classifier, events, parts)) authAborted = true;
     }
   };
   await Promise.all(Array.from({ length: pendingJobs.length }, drainQueue));
@@ -968,6 +978,13 @@ export async function classifyFile(
   const oversized = [...flagged, ...skipped];
   if (elementJobs.length === 0) return { events, fatal: false, oversized, notes };
 
-  const authAborted = await runElementJobs(elementJobs, state.path, classifier, isAborted, events);
+  const authAborted = await runElementJobs(
+    elementJobs,
+    state.path,
+    classifier,
+    isAborted,
+    events,
+    options.parts,
+  );
   return { events, fatal: authAborted, inventory: walkedUnit.derived, oversized, notes };
 }

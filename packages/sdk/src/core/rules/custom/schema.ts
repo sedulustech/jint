@@ -71,8 +71,14 @@ export interface CustomDecision extends Readonly<Static<typeof DECISION_SCHEMA>>
 
 export type CustomHandleData = NoulHandlerData;
 
-/** The part of a state a rule composes for one element; a part with no value is left out. */
-export type ComposeState = (target: CustomElement) => Readonly<Record<string, unknown>>;
+/** The whole input a caller supplied: no element, one text. */
+export interface FileSubject extends Readonly<{ path: string; text: string }> {}
+
+/**
+ * What a composer reads: the element inside a run, or (parameterized) the whole input a caller
+ * supplied. One name; the input kind is the type argument.
+ */
+export type ComposeState<T = CustomElement> = (subject: T) => Readonly<Record<string, unknown>>;
 
 const STRICT_CONDITION = Type.Union(
   CONDITION_SCHEMA.anyOf.map((c) => Type.Object(c.properties, { additionalProperties: false })),

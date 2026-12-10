@@ -288,6 +288,8 @@ export type AnyState = UnitState | ElementState;
 export interface Unit {
   readonly kind: UnitKind;
   readonly state: UnitState;
+  /** The caller's named parts, validated: they join every state classified under this unit. */
+  readonly parts?: Readonly<Record<string, unknown>>;
 }
 
 /** The rubric of a score question: at least two descriptions indexed by ordered score 0..N. */
