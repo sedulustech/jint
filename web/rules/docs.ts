@@ -10,7 +10,7 @@
  * effect-naming page (0.80 when the comment trails code on that page). So the comment rule misses
  * some comments on that page: both thresholds (warn 0.5, error 0.75) sit above its 0.23, so those
  * plants pass, and below the 0.99 to 1.00 of the other four. A noul threshold never goes below 0.5.
- * One site, nine pages.
+ * One site, nine pages at the time of measurement.
  */
 
 import type { RuleSchema } from "jint:sdk";
