@@ -23,7 +23,7 @@ import {
   type AnyRuleDeclaration,
 } from "../core/rules/spec.ts";
 import { checkRuleScope, ruleMeasuresNothing } from "../core/scope.ts";
-import { SetupError, type Rule } from "../core/types.ts";
+import { SetupError, type Rule, type SetupDetail } from "../core/types.ts";
 import type { RuleSchema } from "@jint/contract";
 
 export const DEFAULT_CONFIG_PATH = "jint.config.json";
@@ -312,30 +312,32 @@ function ruleFieldErrors(raw: unknown): string[] {
  * The boundary failed: name the exact field. The FIRST rule-path error becomes the invalid-rule
  * detail; a path outside a rule index (top-level schema problems) throws without one.
  */
+/**
+ * The detail a rule-path error carries: which rule entry, which field, and whether the entry holds
+ * that field at all. Present-but-invalid and missing read differently downstream, so the flag is
+ * computed only when both halves of the path are known.
+ */
+function invalidRuleDetail(raw: unknown): SetupDetail | undefined {
+  const rulePath = (ruleFieldErrors(raw)[0] ?? "").match(/^\/rules\/use\/(\d+)\/(\S+)/);
+  if (rulePath === null) return undefined;
+  const field = rulePath[2];
+  if (field === undefined) return undefined;
+  const ruleIndex = Number(rulePath[1]);
+  const entry = ruleEntries(raw)?.[ruleIndex];
+  const present =
+    entry !== undefined &&
+    typeof entry === "object" &&
+    entry !== null &&
+    field in (entry as Record<string, unknown>);
+  return { kind: "invalid-rule", ruleIndex, field, present };
+}
+
 function throwConfigInvalid(raw: unknown, source: string): never {
   const messages = [...Value.Errors(CONFIG_SCHEMA, raw)].map((err) =>
     err.path === "" ? "/ " + err.message : `${err.path} ${err.message}`,
   );
   const ruleErrors = ruleFieldErrors(raw);
-  const rulePath = (ruleErrors[0] ?? "").match(/^\/rules\/use\/(\d+)\/(\S+)/);
-  const field = rulePath?.[2];
-  // present-vs-missing: a field the entry HAS but that failed validation is an INVALID field,
-  // not a missing one - the CLI words the two differently (owner ruling: no more missing-target
-  // for a target that is present and malformed)
-  const ruleIndex = rulePath !== null ? Number(rulePath[1]) : -1;
-  const entry = ruleIndex >= 0 ? ruleEntries(raw)?.[ruleIndex] : undefined;
-  const present =
-    entry !== undefined &&
-    field !== undefined &&
-    typeof entry === "object" &&
-    entry !== null &&
-    field in (entry as Record<string, unknown>);
-  // A present-but-undefined detail is read the same as an absent one downstream, so the field is
-  // set only when both halves of the path are known.
-  const detail =
-    rulePath !== null && field !== undefined
-      ? ({ kind: "invalid-rule", ruleIndex: Number(rulePath[1]), field, present } as const)
-      : undefined;
+  const detail = invalidRuleDetail(raw);
   throw new SetupError(
     "CONFIG_INVALID",
     `invalid config ${source}: ${[...ruleErrors, ...messages].join("; ")}`,
@@ -459,43 +461,27 @@ function rejectRetiredShapes(raw: unknown, source: string): void {
  * The custom-rules argument arrives pre-validated: counted toward the non-empty-run guard, never
  * re-validated here. Static types derive from the same schema the boundary checks.
  */
-export function validateConfig(
-  raw: unknown,
-  source: string,
-  catalog?: Record<string, Rule>,
-  customRules: readonly CustomRule[] = [],
-  rulesOptional = false,
-): ResolvedConfig {
-  const entries = ruleEntries(raw);
-  // A declaration's fields are functions, which the JSON schema cannot hold. Check the rest of the
-  // config without those entries; each declaration is checked where its subject exists.
+/**
+ * The config as the JSON schema reads it: declaration entries leave, and their rules are checked
+ * elsewhere.
+ */
+function withoutDeclarations(raw: unknown, entries: ReturnType<typeof ruleEntries>): unknown {
   const listed = entries ?? [];
   const jsonEntries = listed.filter((entry) => !isRuleDeclaration(entry));
-  const prepared =
-    entries === undefined || jsonEntries.length === listed.length
-      ? raw
-      : {
-          ...(raw as object),
-          rules: {
-            ...(raw as { rules?: object }).rules,
-            use: jsonEntries.length > 0 ? jsonEntries : undefined,
-          },
-        };
-  rejectRetiredShapes(raw, source);
-  if (!Value.Check(CONFIG_SCHEMA, prepared)) throwConfigInvalid(raw, source);
-  const parsed = prepared as Static<typeof CONFIG_SCHEMA>;
-  const byName = resolveRules(entries as never, catalog, source, rulesOptional);
-  // A run that would measure nothing is fatal and named: an empty report must never look like
-  // success — the resolved set has to be non-empty across both rule forms.
-  if (byName.size === 0 && customRules.length === 0 && !rulesOptional) {
-    throw new SetupError(
-      "CONFIG_NO_RULES",
-      `invalid config ${source}: no rules to run - declare at least one rule`,
-    );
-  }
-  // Per-rule scope validation; a scope that cancels a rule entirely is legal, warned, never an error.
+  if (entries === undefined || jsonEntries.length === listed.length) return raw;
+  return {
+    ...(raw as object),
+    rules: {
+      ...(raw as { rules?: object }).rules,
+      use: jsonEntries.length > 0 ? jsonEntries : undefined,
+    },
+  };
+}
+
+/** Per-rule scope validation: a scope that cancels a rule entirely is legal, and warned. */
+function scopeWarnings(rules: readonly (Rule | CustomRule)[], source: string): string[] {
   const warnings: string[] = [];
-  for (const rule of [...byName.values(), ...customRules]) {
+  for (const rule of rules) {
     if (rule.include === undefined && rule.exclude === undefined) continue;
     const scopeProblem = checkRuleScope(rule);
     if (scopeProblem !== null) {
@@ -510,27 +496,20 @@ export function validateConfig(
       );
     }
   }
-  const resolved: {
-    input: string;
-    rules: Rule[];
-    customRules: readonly CustomRule[];
-    include: string[];
-    exclude: string[];
-    secretDenylist?: string[];
-    concurrency?: number;
-    timeout?: number;
-    maxInputTokens?: number;
-    charsPerToken?: number;
-    warnings?: string[];
-  } = {
-    input: parsed.input ?? "",
-    rules: [...byName.values()],
-    customRules,
-    include: parsed.rules?.include ?? [],
-    exclude: parsed.rules?.exclude ?? [],
-  };
-  if (parsed.secretDenylist !== undefined) resolved.secretDenylist = parsed.secretDenylist;
-  // Run knobs: schema floors are re-checked here so the message names the field, not a union branch.
+  return warnings;
+}
+
+/**
+ * The run's resolved config: the rules, the path scope, and the run knobs, re-checked with a named
+ * field.
+ */
+function resolvedConfig(
+  parsed: Static<typeof CONFIG_SCHEMA>,
+  rules: readonly Rule[],
+  customRules: readonly CustomRule[],
+  warnings: readonly string[],
+  source: string,
+): ResolvedConfig {
   const knobProblem = checkRunKnobs({
     concurrency: parsed.concurrency,
     timeout: parsed.timeout,
@@ -540,12 +519,45 @@ export function validateConfig(
   if (knobProblem !== null) {
     throw new SetupError("CONFIG_INVALID", `invalid config ${source}: ${knobProblem}`);
   }
+  const resolved: { -readonly [K in keyof ResolvedConfig]: ResolvedConfig[K] } = {
+    input: parsed.input ?? "",
+    rules: [...rules],
+    customRules,
+    include: parsed.rules?.include ?? [],
+    exclude: parsed.rules?.exclude ?? [],
+  };
+  if (parsed.secretDenylist !== undefined) resolved.secretDenylist = parsed.secretDenylist;
   if (parsed.concurrency !== undefined) resolved.concurrency = parsed.concurrency;
   if (parsed.timeout !== undefined) resolved.timeout = parsed.timeout;
   if (parsed.maxInputTokens !== undefined) resolved.maxInputTokens = parsed.maxInputTokens;
   if (parsed.charsPerToken !== undefined) resolved.charsPerToken = parsed.charsPerToken;
-  if (warnings.length > 0) resolved.warnings = warnings;
+  if (warnings.length > 0) resolved.warnings = [...warnings];
   return resolved;
+}
+
+export function validateConfig(
+  raw: unknown,
+  source: string,
+  catalog?: Record<string, Rule>,
+  customRules: readonly CustomRule[] = [],
+  rulesOptional = false,
+): ResolvedConfig {
+  const entries = ruleEntries(raw);
+  const prepared = withoutDeclarations(raw, entries);
+  rejectRetiredShapes(raw, source);
+  if (!Value.Check(CONFIG_SCHEMA, prepared)) throwConfigInvalid(raw, source);
+  const parsed = prepared as Static<typeof CONFIG_SCHEMA>;
+  const byName = resolveRules(entries as never, catalog, source, rulesOptional);
+  // A run that would measure nothing is fatal and named: an empty report must never look like
+  // success — the resolved set has to be non-empty across both rule forms.
+  if (byName.size === 0 && customRules.length === 0 && !rulesOptional) {
+    throw new SetupError(
+      "CONFIG_NO_RULES",
+      `invalid config ${source}: no rules to run - declare at least one rule`,
+    );
+  }
+  const warnings = scopeWarnings([...byName.values(), ...customRules], source);
+  return resolvedConfig(parsed, [...byName.values()], customRules, warnings, source);
 }
 
 /**
@@ -553,28 +565,31 @@ export function validateConfig(
  * once.
  */
 export function compileConfigRule(
-  written: Static<typeof RULE_SCHEMA> | AnyRuleDeclaration,
+  declaration: Static<typeof RULE_SCHEMA> | AnyRuleDeclaration,
   source: string,
 ): Rule {
   // capture-address validation happens at LINT STARTUP against the merged registry - the user
   // grammar dir is not scanned at config load
-  const kind = written.kind ?? "noul";
+  const kind = declaration.kind ?? "noul";
   // Direct optional properties: scope consumers gate on !== undefined, so absent and
   // present-undefined behave identically, and the manifest snapshot drops undefined under JSON.
   const identity = {
-    name: written.name,
-    target: written.target as Rule["target"],
+    name: declaration.name,
+    target: declaration.target as Rule["target"],
     kind,
-    include: written.include,
-    exclude: written.exclude,
-    includePath: written.includePath,
+    include: declaration.include,
+    exclude: declaration.exclude,
+    includePath: declaration.includePath,
   };
   // A declared rule hands its own data back unchanged; a composed rule builds the schema per
   // subject. Neither compiles a handler here: the handler belongs to the composition that built it.
-  if (isRuleDeclaration(written)) {
-    return { ...identity, resolve: (element, text) => resolveDeclaration(written, element, text) };
+  if (isRuleDeclaration(declaration)) {
+    return {
+      ...identity,
+      resolve: (element, text, input) => resolveDeclaration(declaration, element, text, input),
+    };
   }
-  const schema: RuleSchema = written;
+  const schema: RuleSchema = declaration;
   // A declared rule's composition is its own data, so its check belongs here: a bad tier or a
   // threshold outside (0, 1) fails at load, naming the rule and the field.
   compileComposition(identity.name, schema, `config ${source}`);

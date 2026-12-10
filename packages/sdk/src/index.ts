@@ -84,10 +84,13 @@ export { describeComposition, describeRule, describeRules } from "./core/output/
 export { compileConfigRule } from "./config/load.ts";
 export {
   defineRule,
+  quote,
   resolveDeclaration,
   composeAll,
   composeRule,
   type AnyRuleDeclaration,
+  type ElementText,
+  type InputContext,
   type Composable,
   type Composition,
   type Elements,

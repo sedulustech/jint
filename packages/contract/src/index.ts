@@ -4,10 +4,13 @@ export type { ChoiceRuleSchema, NoulRuleSchema, RuleSchema, ScoreRuleSchema } fr
 
 export {
   defineRule,
+  quote,
   resolveDeclaration,
   type AnyRuleDeclaration,
   type Composable,
   type Elements,
+  type ElementText,
+  type InputContext,
   type Kind,
   type RuleDeclaration,
   type RuleSchemaOf,

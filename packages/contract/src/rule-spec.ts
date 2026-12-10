@@ -18,8 +18,31 @@ import type {
 } from "./report.ts";
 import type { RuleSchema as DeclaredRule } from "./schema.ts";
 
-/** A field's value, or a function of the element and the text read by the classifier. */
-export type Composable<T, E> = T | ((element: E, text: string) => T);
+/** One walked element and the text it covers: what a composed field may quote. */
+export interface ElementText {
+  /** The grammar's capture name, the element's kind. */
+  readonly kind: string;
+  readonly span: {
+    readonly start: { readonly line: number };
+    readonly end: { readonly line: number };
+  };
+  readonly content: string;
+}
+
+/** The input an element came from: its whole text, and every element the walk produced. */
+export interface InputContext {
+  readonly path: string;
+  readonly content: string;
+  readonly elements: readonly ElementText[];
+}
+
+/** A field's value, or a function of the element, its text, and the input it sits in. */
+export type Composable<T, E> = T | ((element: E, text: string, input: InputContext) => T);
+
+/** A text set apart, so a question names its subject instead of pointing at the state. */
+export function quote(text: string): string {
+  return `«${text}»`;
+}
 
 /** One element shape per target the engine can produce. */
 export interface Elements {
@@ -86,14 +109,23 @@ export function resolveDeclaration<T extends Target, K extends Kind>(
   declaration: RuleDeclaration<T, K>,
   element: NoInfer<Elements[T]>,
   text: string,
+  input: InputContext,
 ): DeclaredRule;
 export function resolveDeclaration(
   declaration: DeclaredRule,
   element: Element,
   text: string,
+  input: InputContext,
 ): DeclaredRule;
 export function resolveDeclaration(
   declaration: AnyRuleDeclaration,
+  element: Element,
+  text: string,
+  input: InputContext,
+): DeclaredRule;
+/** A caller with no input in hand: the fields compose against an empty context. */
+export function resolveDeclaration(
+  declaration: AnyRuleDeclaration | DeclaredRule,
   element: Element,
   text: string,
 ): DeclaredRule;
@@ -101,12 +133,13 @@ export function resolveDeclaration(
   declaration: AnyRuleDeclaration | DeclaredRule,
   element: Element,
   text: string,
+  input: InputContext = { path: "", content: text, elements: [] },
 ): DeclaredRule {
   const { instructions, criteria, handle } = declaration;
   const resolved: Record<string, unknown> = { ...declaration };
   if (typeof instructions === "function")
-    resolved.instructions = instructions(element as never, text);
-  if (typeof criteria === "function") resolved.criteria = criteria(element as never, text);
-  if (typeof handle === "function") resolved.handle = handle(element as never, text);
+    resolved.instructions = instructions(element as never, text, input);
+  if (typeof criteria === "function") resolved.criteria = criteria(element as never, text, input);
+  if (typeof handle === "function") resolved.handle = handle(element as never, text, input);
   return resolved as DeclaredRule;
 }

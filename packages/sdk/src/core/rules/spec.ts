@@ -8,14 +8,17 @@ import { Value } from "@sinclair/typebox/value";
 import { SetupError } from "../types.ts";
 import { compileDataHandle, criteriaLabels, type Handle } from "./handle.ts";
 import type { Rule } from "../types.ts";
-import type { Element, RuleSchema } from "@jint/contract";
+import type { Element, InputContext, RuleSchema } from "@jint/contract";
 
 export {
   defineRule,
+  quote,
   resolveDeclaration,
   type AnyRuleDeclaration,
   type Composable,
+  type ElementText,
   type Elements,
+  type InputContext,
   type Kind,
   type RuleDeclaration,
   type RuleSchemaOf,
@@ -38,10 +41,11 @@ export function composeAll(
   rules: readonly Rule[],
   element: Element,
   text: string,
+  input: InputContext,
   subject: string,
 ): Map<string, Composition> {
   const by = new Map<string, Composition>();
-  for (const rule of rules) by.set(rule.name, composeRule(rule, element, text, subject));
+  for (const rule of rules) by.set(rule.name, composeRule(rule, element, text, input, subject));
   return by;
 }
 
@@ -49,9 +53,10 @@ export function composeRule(
   rule: Rule,
   element: Element,
   text: string,
+  input: InputContext,
   subject: string,
 ): Composition {
-  return compileComposition(rule.name, rule.resolve(element, text), subject);
+  return compileComposition(rule.name, rule.resolve(element, text, input), subject);
 }
 
 /**

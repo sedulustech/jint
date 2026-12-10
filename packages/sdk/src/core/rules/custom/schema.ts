@@ -71,9 +71,6 @@ export interface CustomDecision extends Readonly<Static<typeof DECISION_SCHEMA>>
 
 export type CustomHandleData = NoulHandlerData;
 
-/** The whole input a caller supplied: no element, one text. */
-export interface FileSubject extends Readonly<{ path: string; text: string }> {}
-
 /**
  * What a composer reads: the element inside a run, or (parameterized) the whole input a caller
  * supplied. One name; the input kind is the type argument.
@@ -230,7 +227,6 @@ export function validateStateSpec(spec: unknown, ruleName: string, element: stri
   return spec as StateSchema;
 }
 
-/** Validates one callback-handle decision; throws a contract-violation Error (see above). */
 export function validateDecision(
   decision: unknown,
   ruleName: string,
@@ -279,34 +275,65 @@ export function isCustomRule(rule: object): rule is CustomRule {
   );
 }
 
+/** The entry's name, kind and target: the three fields every custom rule shares. */
+function baseProblem(r: Record<string, unknown>): string | null {
+  if (!Value.Check(CUSTOM_BASE_SCHEMA.properties.name, r.name))
+    return 'rule has no "name" (non-empty string)';
+  const name = r.name as string;
+  if (r.kind !== undefined && !Value.Check(CUSTOM_BASE_SCHEMA.properties.kind, r.kind))
+    return (
+      '"' +
+      name +
+      '": kind "' +
+      String(r.kind) +
+      '" is not supported in custom rules yet (noul only)'
+    );
+  if (!Value.Check(CUSTOM_BASE_SCHEMA.properties.target, r.target))
+    return (
+      '"' +
+      name +
+      '": invalid target — expected one of ' +
+      RULE_TARGETS.join(", ") +
+      ", a non-empty list of them, or an (elements) => Element[] function"
+    );
+  return null;
+}
+
+/** The handle: one policy, either the typed noul tiers or a `(results, ctx) => decisions` function. */
+function handleProblem(name: string, handle: unknown): string | null {
+  if (handle === undefined)
+    return (
+      '"' +
+      name +
+      '": handle is required — every custom rule has exactly one policy ' +
+      "(data or a (results, ctx) => decisions function)"
+    );
+  if (!Value.Check(CUSTOM_BASE_SCHEMA.properties.handle, handle))
+    return (
+      '"' +
+      name +
+      '": handle must be the typed noul handler { warn?, error?, silent_band? } ' +
+      "(at least one of warn/error, each { greater_than | less_than, message? }) or a " +
+      "(results, ctx) => decisions function"
+    );
+  if (isFunction(HANDLE_FUNCTION_SCHEMA, handle)) return null;
+  const h = handle as CustomHandleData;
+  // custom rules are noul-only, so the question type is fixed: a score map is a tier-mismatch,
+  // rejected here exactly as the declarative tier rejects it.
+  if ("map" in h) return '"' + name + '": handle.map: a score handler on a noul rule';
+  const problem = checkNoulHandler(h);
+  return problem === null ? null : '"' + name + '": ' + problem;
+}
+
 export function validateCustomRule(rule: unknown, file: string): CustomRule {
   const fail = (message: string): never => {
     throw new SetupError("RULE_INVALID", "custom rule in " + file + ": " + message);
   };
   if (typeof rule !== "object" || rule === null) fail("rules[] entry is not an object");
   const r = rule as Record<string, unknown>;
-  if (!Value.Check(CUSTOM_BASE_SCHEMA.properties.name, r.name)) {
-    fail('rule has no "name" (non-empty string)');
-  }
+  const base = baseProblem(r);
+  if (base !== null) fail(base);
   const name = r.name as string;
-  if (r.kind !== undefined && !Value.Check(CUSTOM_BASE_SCHEMA.properties.kind, r.kind)) {
-    fail(
-      '"' +
-        name +
-        '": kind "' +
-        String(r.kind) +
-        '" is not supported in custom rules yet (noul only)',
-    );
-  }
-  if (!Value.Check(CUSTOM_BASE_SCHEMA.properties.target, r.target)) {
-    fail(
-      '"' +
-        name +
-        '": invalid target — expected one of ' +
-        RULE_TARGETS.join(", ") +
-        ", a non-empty list of them, or an (elements) => Element[] function",
-    );
-  }
   const questionProblem = checkQuestion(r);
   if (questionProblem !== null) fail('"' + name + '": ' + questionProblem);
   // Scoping reuses the shared checker: bad shapes and field-naming messages cannot drift between tiers.
@@ -315,30 +342,8 @@ export function validateCustomRule(rule: unknown, file: string): CustomRule {
     exclude: r.exclude as readonly string[] | undefined,
   });
   if (scopeProblem !== null) fail('"' + name + '": ' + scopeProblem);
-  // handle is REQUIRED: one union field, so "both" encodings cannot be expressed; the callback
-  // arm's deeper shape is the engine's run-time contract.
-  const handle = r.handle;
-  if (handle === undefined) {
-    fail(
-      '"' +
-        name +
-        '": handle is required — every custom rule has exactly one policy (data or a (results, ctx) => decisions function)',
-    );
-  }
-  if (!Value.Check(CUSTOM_BASE_SCHEMA.properties.handle, handle)) {
-    fail(
-      '"' +
-        name +
-        '": handle must be the typed noul handler { warn?, error?, silent_band? } (at least one of warn/error, each { greater_than | less_than, message? }) or a (results, ctx) => decisions function',
-    );
-  } else if (!isFunction(HANDLE_FUNCTION_SCHEMA, handle)) {
-    const h = handle as CustomHandleData;
-    // custom rules are noul-only, so the question type is fixed: a score map is a tier-mismatch,
-    // rejected here exactly as the declarative tier rejects it.
-    if ("map" in h) fail('"' + name + '": handle.map: a score handler on a noul rule');
-    const problem = checkNoulHandler(h);
-    if (problem !== null) fail('"' + name + '": ' + problem);
-  }
+  const handle = handleProblem(name, r.handle);
+  if (handle !== null) fail(handle);
   return r as unknown as CustomRule;
 }
 

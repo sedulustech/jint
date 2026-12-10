@@ -31,5 +31,11 @@ export function handleOf(compiled: Rule): ReturnType<typeof composeRule>["handle
     label: "f0",
     content: "",
   };
-  return composeRule(compiled, element as never, "", "test").handle;
+  return composeRule(
+    compiled,
+    element as never,
+    "",
+    { path: "test", content: "", elements: [] },
+    "test",
+  ).handle;
 }

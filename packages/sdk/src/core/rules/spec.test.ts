@@ -113,9 +113,15 @@ describe("composition", () => {
       instructions: () => 42,
     };
     const loaded = validateConfig({ rules: { use: [malformed] } }, "inline").rules[0]!;
-    expect(() => composeRule(loaded, functionElement("f"), "", "src/a.ts")).toThrow(
-      /rule 'malformed_composition' composed an invalid schema for src\/a.ts/,
-    );
+    expect(() =>
+      composeRule(
+        loaded,
+        functionElement("f"),
+        "",
+        { path: "src/a.ts", content: "", elements: [] },
+        "src/a.ts",
+      ),
+    ).toThrow(/rule 'malformed_composition' composed an invalid schema for src\/a.ts/);
   });
 
   test("a composing function that throws fails at the composition, not at load", () => {
@@ -127,7 +133,15 @@ describe("composition", () => {
       },
     };
     const loaded = validateConfig({ rules: { use: [throwing] } }, "inline").rules[0]!;
-    expect(() => composeRule(loaded, functionElement("f"), "", "src/a.ts")).toThrow(/no subject/);
+    expect(() =>
+      composeRule(
+        loaded,
+        functionElement("f"),
+        "",
+        { path: "src/a.ts", content: "", elements: [] },
+        "src/a.ts",
+      ),
+    ).toThrow(/no subject/);
   });
 
   test("a composed rule's digest records no question, criteria or tier", () => {

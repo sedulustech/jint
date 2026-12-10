@@ -38,6 +38,7 @@ import {
 } from "../types.ts";
 import { composeAll, composeRule, type Composition } from "./spec.ts";
 import type { Handle } from "./handle.ts";
+import type { InputContext } from "@jint/contract";
 
 /** Which rule and block (block span label or subject id) a question id belongs to. */
 export interface QuestionAttribution {
@@ -91,6 +92,7 @@ export function compileRuleQuestions(
   subjectId: string,
   element: Element = fileElement(subjectId, ""),
   text = "",
+  input: InputContext = { path: subjectId, content: text, elements: [] },
   compositions?: ReadonlyMap<string, Composition>,
 ): QuestionBatch {
   const questions: Record<string, QuestionSchema> = {};
@@ -98,7 +100,8 @@ export function compileRuleQuestions(
   const handles = new Map<string, Handle>();
   for (const rule of rules) {
     const id = questionId(rule.name, subjectId);
-    const composition = compositions?.get(rule.name) ?? composeRule(rule, element, text, subjectId);
+    const composition =
+      compositions?.get(rule.name) ?? composeRule(rule, element, text, input, subjectId);
     questions[id] = questionSpec(rule, composition);
     handles.set(id, composition.handle);
     attribution.set(id, { rule: rule.name, blockId: subjectId });
@@ -114,13 +117,14 @@ export function compileElementQuestions(
   rules: readonly Rule[],
   element: Element,
   text: string,
+  input: InputContext = { path: "", content: text, elements: [] },
   compositions?: ReadonlyMap<string, Composition>,
 ): Record<string, QuestionSchema> {
   const questions: Record<string, QuestionSchema> = {};
   for (const rule of rules) {
     const composition =
       compositions?.get(rule.name) ??
-      composeRule(rule, element, text, `L${element.span.start.line}`);
+      composeRule(rule, element, text, input, `L${element.span.start.line}`);
     questions[rule.name] = questionSpec(rule, composition);
   }
   return questions;
@@ -151,12 +155,10 @@ export function spanLabel(span: {
 export function classifiedState(
   of: { readonly path: string; readonly content: string },
   includePath?: boolean,
-  parts?: Readonly<Record<string, unknown>>,
 ): FileState;
 export function classifiedState(
   of: { readonly path: string; readonly source: string; readonly id: string },
   includePath?: boolean,
-  parts?: Readonly<Record<string, unknown>>,
 ): ElementState;
 export function classifiedState(
   of: { readonly path: string } & (
@@ -164,22 +166,18 @@ export function classifiedState(
     | { readonly source: string; readonly id: string }
   ),
   includePath?: boolean,
-  parts?: Readonly<Record<string, unknown>>,
 ): FileState | ElementState {
   const flag = includePath === undefined ? {} : { includePath };
-  // the parts spread FIRST: the fixed keys are the state's identity, and a caller cannot rewrite it
-  const named = parts === undefined ? {} : parts;
   if ("content" in of) {
     const lines = of.content.split("\n").length;
     return {
-      ...named,
       path: of.path,
       content: of.content,
       id: spanLabel({ start: { line: 1 }, end: { line: lines } }),
       ...flag,
     };
   }
-  return { ...named, path: of.path, source: of.source, id: of.id, ...flag };
+  return { path: of.path, source: of.source, id: of.id, ...flag };
 }
 
 export function invalidAnswerError(
@@ -245,12 +243,23 @@ export async function* classifySubject(
   // Any acquisition resolves into target instances upstream, so every rule participates.
   const subjectId = subject.state.id;
   const element = fileElement(subjectId, subject.state.content);
-  const compositions = composeAll(rules, element, subject.state.content, subject.state.path);
+  const context: InputContext = {
+    path: subject.state.path,
+    content: subject.state.content,
+    elements: [],
+  };
+  const compositions = composeAll(
+    rules,
+    element,
+    subject.state.content,
+    context,
+    subject.state.path,
+  );
   const reply = await askByPath(
     subject.state,
     rules,
     (group) =>
-      compileRuleQuestions(group, subjectId, element, subject.state.content, compositions)
+      compileRuleQuestions(group, subjectId, element, subject.state.content, context, compositions)
         .questions,
     classifier,
     subject.state.path,
@@ -450,8 +459,6 @@ export interface ClassifyFileOptions {
   readonly maxInputTokens?: number;
   /** Characters of request JSON per token for that sizing; unset = the default of 4. */
   readonly charsPerToken?: number;
-  /** The caller's named parts: they join each element's state beside its own source. */
-  readonly parts?: Readonly<Record<string, unknown>>;
 }
 
 /** ClassifyFileOptions under construction: a caller sets only the options it has. */
@@ -719,6 +726,7 @@ function elementJobsFor(
   inventory: readonly InventoryElement[],
   path: string,
   configAdmits: boolean,
+  context: InputContext,
   maxInputTokens?: number,
   charsPerToken?: number,
 ): { jobs: ElementJob[]; skipped: OversizedElement[] } {
@@ -734,7 +742,7 @@ function elementJobsFor(
       rules: scoped,
     };
     const limit = maxInputTokens;
-    if (limit !== undefined && callTokens(job, path, charsPerToken) > limit) {
+    if (limit !== undefined && callTokens(job, path, context, charsPerToken) > limit) {
       skipped.push({
         label: element.label,
         capture: element.capture,
@@ -754,7 +762,12 @@ function elementJobsFor(
  * that apply to it. The path group that asks for the path sends a few more tokens, so both groups
  * are sized and the larger one counts.
  */
-function callTokens(job: ElementJob, statePath: string, charsPerToken?: number): number {
+function callTokens(
+  job: ElementJob,
+  statePath: string,
+  context: InputContext,
+  charsPerToken?: number,
+): number {
   let largest = 0;
   for (const withPath of [false, true]) {
     const group = job.rules.filter((rule) => (rule.includePath === true) === withPath);
@@ -762,7 +775,11 @@ function callTokens(job: ElementJob, statePath: string, charsPerToken?: number):
     const state = classifiedState({ path: statePath, source: job.source, id: job.id }, withPath);
     largest = Math.max(
       largest,
-      estimateTokens(state, compileElementQuestions(group, job.element, job.source), charsPerToken),
+      estimateTokens(
+        state,
+        compileElementQuestions(group, job.element, job.source, context),
+        charsPerToken,
+      ),
     );
   }
   return largest;
@@ -777,17 +794,23 @@ async function classifyElementJob(
   statePath: string,
   classifier: Classifier,
   events: ClassifyEvent[],
-  parts?: Readonly<Record<string, unknown>>,
+  context: InputContext,
 ): Promise<boolean> {
-  const input = `${statePath}#${job.id}`;
-  const compositions = composeAll(job.rules, job.element, job.source, statePath);
-  const questions = compileElementQuestions(job.rules, job.element, job.source, compositions);
-  const elementReply = await askByPath(
-    classifiedState({ path: statePath, source: job.source, id: job.id }, undefined, parts),
+  const findingInput = `${statePath}#${job.id}`;
+  const compositions = composeAll(job.rules, job.element, job.source, context, statePath);
+  const questions = compileElementQuestions(
     job.rules,
-    (group) => compileElementQuestions(group, job.element, job.source, compositions),
+    job.element,
+    job.source,
+    context,
+    compositions,
+  );
+  const elementReply = await askByPath(
+    classifiedState({ path: statePath, source: job.source, id: job.id }),
+    job.rules,
+    (group) => compileElementQuestions(group, job.element, job.source, context, compositions),
     classifier,
-    input,
+    findingInput,
   );
   if (elementReply.error !== null) {
     events.push({ event: elementReply.error });
@@ -797,7 +820,7 @@ async function classifyElementJob(
   // answer the model never gave is reported, not dropped.
   for (const rule of Object.keys(questions)) {
     events.push({
-      event: outcomeFor(rule, input, elementReply.answers[rule]),
+      event: outcomeFor(rule, findingInput, elementReply.answers[rule]),
       element: job.element,
       handle: compositions.get(rule)?.handle,
     });
@@ -816,14 +839,14 @@ async function runElementJobs(
   classifier: Classifier,
   isAborted: () => boolean,
   events: ClassifyEvent[],
-  parts?: Readonly<Record<string, unknown>>,
+  context: InputContext,
 ): Promise<boolean> {
   let nextJobIndex = 0;
   let authAborted = false;
   const drainQueue = async (): Promise<void> => {
     while (nextJobIndex < pendingJobs.length && !authAborted && !isAborted()) {
       const job = pendingJobs[nextJobIndex++]!;
-      if (await classifyElementJob(job, statePath, classifier, events, parts)) authAborted = true;
+      if (await classifyElementJob(job, statePath, classifier, events, context)) authAborted = true;
     }
   };
   await Promise.all(Array.from({ length: pendingJobs.length }, drainQueue));
@@ -847,11 +870,13 @@ async function classifyWholeSubject(
   if (wholeRules.length === 0) return null;
   const fileId = state.id;
   const element = fileElement(fileId, state.content);
-  const compositions = composeAll(wholeRules, element, state.content, state.path);
+  const context: InputContext = { path: state.path, content: state.content, elements: [] };
+  const compositions = composeAll(wholeRules, element, state.content, context, state.path);
   const subjectReply = await askByPath(
     state,
     wholeRules,
-    (group) => compileRuleQuestions(group, fileId, element, state.content, compositions).questions,
+    (group) =>
+      compileRuleQuestions(group, fileId, element, state.content, context, compositions).questions,
     classifier,
     state.path,
   );
@@ -969,11 +994,23 @@ export async function classifyFile(
   ];
   const flagged = oversizedElements(walkedSubject.derived);
   if (isAborted()) return { events, fatal: false, oversized: flagged, notes };
+  // The composition context: the whole input the elements came from, and the elements themselves,
+  // so a rule names its element by its text instead of pointing at the state.
+  const context: InputContext = {
+    path: state.path,
+    content: state.content,
+    elements: walkedSubject.inventory.map((element) => ({
+      kind: element.capture,
+      span: element.span,
+      content: element.content,
+    })),
+  };
   const { jobs: elementJobs, skipped } = elementJobsFor(
     rules,
     walkedSubject.inventory,
     state.path,
     configAdmits,
+    context,
     maxInputTokens,
     options.charsPerToken,
   );
@@ -986,7 +1023,7 @@ export async function classifyFile(
     classifier,
     isAborted,
     events,
-    options.parts,
+    context,
   );
   return { events, fatal: authAborted, inventory: walkedSubject.derived, oversized, notes };
 }

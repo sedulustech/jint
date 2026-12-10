@@ -75,7 +75,8 @@ export async function explain(options: ExplainOptions): Promise<ExplainedQuestio
     // A target list may name files and elements: each side contributes its own subjects.
     if (targets.includes("files")) {
       const content = await Bun.file(path).text();
-      const composed = composeRule(rule, fileElement(path, content), content, path).schema;
+      const context = { path, content, elements: [] };
+      const composed = composeRule(rule, fileElement(path, content), content, context, path).schema;
       judged.push({
         rule: rule.name,
         input: path,
@@ -88,10 +89,20 @@ export async function explain(options: ExplainOptions): Promise<ExplainedQuestio
     if (elementTargets.length === 0) continue;
     // captureFor applies the rule's own target and scope, the same selection a run makes.
     const elements = await captureConfigured(path, options.queries, options.grammar);
+    const fileContent = await Bun.file(path).text();
+    const context = {
+      path,
+      content: fileContent,
+      elements: elements.map((element) => ({
+        kind: element.kind,
+        span: element.span,
+        content: element.text,
+      })),
+    };
     for (const element of elements) {
       if (element.matches !== true) continue;
       const input = `${element.input}#${element.label}`;
-      const composed = composeRule(rule, element, element.text, input).schema;
+      const composed = composeRule(rule, element, element.text, context, input).schema;
       judged.push({
         rule: rule.name,
         input,

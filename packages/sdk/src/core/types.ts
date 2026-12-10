@@ -1,4 +1,9 @@
 /**
+ * One verdict word list for the whole toolchain: defined beside the report schema it annotates,
+ * re-exported here — never redefined locally.
+ */
+import type { InputSummary } from "./input/stats.ts";
+/**
  * The core nouns, strictly separated — each declaration below carries its own contract: the
  * classifying mechanism, the raw classification it always produces (never actionable by itself),
  * the classification that cleared its policy (the only actionable output), the streamed per-subject
@@ -7,13 +12,8 @@
  * into prose), and the bug/escape-hatch bucket: the error that says "this is jint's fault, not the
  * invocation's".
  */
-
-/**
- * One verdict word list for the whole toolchain: defined beside the report schema it annotates,
- * re-exported here — never redefined locally.
- */
-import type { InputSummary } from "./input/stats.ts";
 import type { SelectedElement } from "./output/echo.ts";
+import type { InputContext } from "@jint/contract";
 import type {
   ClassifiedAnswer,
   Classification,
@@ -156,10 +156,6 @@ export class ClassifyError extends Error {
 
 /** The rule target vocabulary is defined beside the report schema it annotates, re-exported here. */
 
-/**
- * The judgment primitive: a calibrated yes/no value, an ordered rubric score, or a choice between
- * named options.
- */
 export type RuleKind = "noul" | "score" | "choice";
 
 /**
@@ -192,7 +188,7 @@ export interface Rule {
    * The composition for one subject, built once and checked against the rule schema before it is
    * sent. Nothing calls it at load: a declaration has no subject and no text.
    */
-  readonly resolve: (element: Element, text: string) => RuleSchema;
+  readonly resolve: (element: Element, text: string, input: InputContext) => RuleSchema;
 }
 
 /**
@@ -291,8 +287,6 @@ export type AnyState = SubjectState | ElementState;
 export interface Subject {
   readonly kind: SubjectKind;
   readonly state: SubjectState;
-  /** The caller's named parts, validated: they join every state classified under this subject. */
-  readonly parts?: Readonly<Record<string, unknown>>;
 }
 
 /** The rubric of a score question: at least two descriptions indexed by ordered score 0..N. */

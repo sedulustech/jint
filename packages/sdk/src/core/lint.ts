@@ -81,7 +81,6 @@ import {
 import { POOL_FAILED_NOTE, walkAll } from "./walk-pool.ts";
 import type { ResolvedConfig } from "../config/load.ts";
 import type { RunSink } from "./provider/debug.ts";
-import type { ComposeState, FileSubject } from "./rules/custom/schema.ts";
 import type { RuleDigest } from "@jint/contract";
 
 /** Max files with an in-flight classifier pipeline at once (fan-out bound, design §7.4). */
@@ -135,18 +134,6 @@ export interface LintOptions {
    * whole input, no grammar is ever inferred, and it never WALK_FAILEDs.
    */
   str?: { readonly content: string; readonly path?: string };
-  /**
-   * Extra keys the classifier reads beside the subject's text: a record, or a function called once
-   * with the str's `{ path, text }`. They join every state classified under the run - the
-   * subject's, and each element's - and they may not name one of the state's own keys. A str input
-   * only.
-   */
-  stateParts?: Readonly<Record<string, unknown>> | ComposeState<FileSubject>;
-  /**
-   * Walk workers (threads) for the parse phase. Unset: JINT_WALK_WORKERS, else a pool sized to the
-   * machine once the run has at least 64 files to walk, in-process below that. 1 walks in-process;
-   * larger values force a pool of that many threads.
-   */
   walkWorkers?: number;
   /** Explicit grammar for the str subject (CLI --language); no effect on resolved inputs. */
   language?: string;
@@ -389,9 +376,14 @@ function chooseRules(options: LintOptions): {
   return { rules, customRules, scopedRules: scopeElementRules(rules, options) };
 }
 
+async function loadRegistry(): Promise<{ registry: GrammarRegistry; notes: string[] }> {
+  const notes: string[] = [];
+  const registry = await loadCustomGrammars(undefined, (note) => notes.push(note));
+  return { registry, notes };
+}
+
 async function* resolveRunSetup(options: LintOptions): AsyncGenerator<LintEvent, RunSetup> {
-  const grammarNotes: string[] = [];
-  const registry = await loadCustomGrammars(undefined, (note) => grammarNotes.push(note));
+  const { registry, notes: grammarNotes } = await loadRegistry();
   for (const note of grammarNotes) {
     yield { type: "note", note };
   }
@@ -746,7 +738,6 @@ function targetsFiles(target: Rule["target"]): boolean {
   return Array.isArray(target) ? target.includes("files") : target === "files";
 }
 
-/** A rule that judges files reads one no grammar claims, so it never requires a grammar. */
 const judgesOnlyFiles = (rule: CustomRule): boolean => {
   const names = targetNamesOf(rule);
   return names.length > 0 && names.every((name) => name === "files");
@@ -934,7 +925,6 @@ async function runSubject(
   };
   if (maxInputTokens !== undefined) fileOptions.maxInputTokens = maxInputTokens;
   if (charsPerToken !== undefined) fileOptions.charsPerToken = charsPerToken;
-  if (subject.parts !== undefined) fileOptions.parts = subject.parts;
   const result = await classifyFile(subject, rules, classifier, isAborted, fileOptions, walked);
   // Oversized elements are skipped by the classifier (no rules) — never silent: an in-band note
   // rides the same stream as classifications, and the reporters count it in the run summary.
@@ -960,41 +950,9 @@ function canProduceInventory(
   return (declared ?? languageOf(registry, path)) !== null;
 }
 
-/** A key the state sets itself: a part may not name it, so no caller rewrites the identity. */
-const STATE_KEYS = ["path", "content", "source", "id", "includePath"] as const;
-
-/**
- * The caller's parts for one subject: the record as given, or what the composer returns for the
- * str. Keys are sorted, because key order is part of the request and of the cache key.
- */
-function statePartsOf(
-  options: LintOptions,
-  subject: { readonly path: string; readonly text: string },
-): Readonly<Record<string, unknown>> {
-  const given = options.stateParts;
-  if (given === undefined) return {};
-  const parts = typeof given === "function" ? given(subject) : given;
-  for (const key of Object.keys(parts)) {
-    if ((STATE_KEYS as readonly string[]).includes(key))
-      throw new SetupError(
-        "CONFIG_INVALID",
-        `stateParts may not name '${key}': the state sets that key itself`,
-      );
-  }
-  return Object.fromEntries(Object.entries(parts).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-}
-
 /** A str as one file subject: the piped-stdin path (identity str:stdin unless named). */
-function strSubject(
-  content: string,
-  path?: string,
-  parts?: Readonly<Record<string, unknown>>,
-): Subject {
-  const subject: Subject = {
-    kind: "str",
-    state: classifiedState({ path: path ?? "str:stdin", content }, undefined, parts),
-  };
-  return parts === undefined ? subject : { ...subject, parts };
+function strSubject(content: string, path?: string): Subject {
+  return { kind: "str", state: classifiedState({ path: path ?? "str:stdin", content }) };
 }
 
 async function collectSubjects<T>(subjects: AsyncIterable<T>): Promise<T[]> {
@@ -1120,20 +1078,12 @@ async function resolveRunSubjects(
   onWalkNote: (note: string) => void,
   stats: InputStats,
 ): Promise<Admission> {
-  if (options.str !== undefined) {
-    const path = options.str.path ?? "str:stdin";
-    const parts = statePartsOf(options, { path, text: options.str.content });
+  if (options.str !== undefined)
     return {
-      subjects: [strSubject(options.str.content, options.str.path, parts)],
+      subjects: [strSubject(options.str.content, options.str.path)],
       configAdmits: () => true,
       scopes: [],
     };
-  }
-  if (options.stateParts !== undefined)
-    throw new SetupError(
-      "CONFIG_INVALID",
-      "stateParts applies to a str input: a path run has one subject per file, and the parts would be the same for all of them",
-    );
   const { options: walkOptions, configAdmits: scopeAdmits } = walkInputOptions({
     config: options.config,
     rules: [...rules, ...customRules],
