@@ -190,31 +190,31 @@ describe("cli verbs e2e — serve: the store's UI, held", () => {
     expect(r.stdout).toBe("");
   });
 
-  test("show lists the newest runs first, as many as --last asks", async () => {
+  test("list names the newest runs first, as many as --last asks", async () => {
     mkdirSync(join(store, LATER_RUN_ID), { recursive: true });
     writeFileSync(join(store, LATER_RUN_ID, "1700000000002-files.json"), "{}");
     writeFileSync(join(store, LATER_RUN_ID, "report.json"), "{}");
-    const r = await runCli(["ui", "show", "--last", "1"], { env: SERVE_ENV, timeout: 60_000 });
+    const r = await runCli(["runs", "list", "--last", "1"], { env: SERVE_ENV, timeout: 60_000 });
     expect(r.code).toBe(0);
     expect(r.stdout.trim().split("\n")).toHaveLength(1);
     expect(r.stdout).toStartWith(`${LATER_RUN_ID}  `);
     // no server holds this store: the run still lists, and stderr says how to open it
     expect(r.stderr).toContain("jint ui serve opens it");
-    const json = await runCli(["ui", "show", "--json"], { env: SERVE_ENV, timeout: 60_000 });
+    const json = await runCli(["runs", "list", "--json"], { env: SERVE_ENV, timeout: 60_000 });
     expect(json.code).toBe(0);
     const runs = JSON.parse(json.stdout) as { id: string }[];
     expect(runs.map((run) => run.id)).toEqual([LATER_RUN_ID, SEED_RUN_ID]);
   });
 
-  test("show: an empty store or a --last below 1 is exit 2", async () => {
+  test("list: an empty store or a --last below 1 is exit 2", async () => {
     const empty = scratchDir("jint-show-empty");
-    const none = await runCli(["ui", "show"], {
+    const none = await runCli(["runs", "list"], {
       env: { ...SERVE_ENV, JINT_RUNS_DIR: empty },
       timeout: 60_000,
     });
     expect(none.code).toBe(2);
     expect(none.stderr).toContain(`no runs in the store (${empty})`);
-    const zero = await runCli(["ui", "show", "--last", "0"], { env: SERVE_ENV, timeout: 60_000 });
+    const zero = await runCli(["runs", "list", "--last", "0"], { env: SERVE_ENV, timeout: 60_000 });
     expect(zero.code).toBe(2);
     expect(zero.stderr).toContain("--last must be a whole number of 1 or more");
   });
@@ -275,6 +275,70 @@ describe("cli verbs e2e — serve: the store's UI, held", () => {
     } finally {
       proc.kill();
     }
+  });
+});
+
+describe("cli verbs e2e - runs show: one classification's recorded request", () => {
+  const store = scratchDir("jint-runs-show");
+  const run = join(store, SEED_RUN_ID);
+  mkdirSync(run, { recursive: true });
+  // the record the run wrote for one file-tier reading: the state the model read, and its answer
+  const record = {
+    ts: "2026-01-01T00:00:00.000Z",
+    url: "https://example.test/v1/decisions",
+    path: "code.ts",
+    kind: "files",
+    status: 200,
+    request: {
+      state: { path: "code.ts", content: "function a() { return 1; }" },
+      questions: { "is_greppable in code.ts": { type: "predicate", instructions: "greppable?" } },
+    },
+    response: { answers: { "is_greppable in code.ts": { probability: 0.9 } } },
+  };
+  writeFileSync(join(run, "1700000000001-files-code.ts.json"), JSON.stringify(record));
+  writeFileSync(
+    join(run, "report.json"),
+    JSON.stringify({
+      classifications: [{ id: "3f9c1b", rule: "is_greppable", input: "code.ts", value: 0.9 }],
+    }),
+  );
+  const env = { JINT_RUNS_DIR: store };
+
+  test("prints the state the model read, and the answer it gave", async () => {
+    const r = await runCli(["runs", "show", SEED_RUN_ID, "3f9c1b"], { env, timeout: 60_000 });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain(`run    ${SEED_RUN_ID}`);
+    expect(r.stdout).toContain("rule   is_greppable");
+    expect(r.stdout).toContain("input  code.ts");
+    expect(r.stdout).toContain('"content": "function a() { return 1; }"');
+    expect(r.stdout).toContain('"probability": 0.9');
+  });
+
+  test("--json prints the record whole", async () => {
+    const r = await runCli(["runs", "show", SEED_RUN_ID, "3f9c1b", "--json"], {
+      env,
+      timeout: 60_000,
+    });
+    expect(r.code).toBe(0);
+    const parsed = JSON.parse(r.stdout) as {
+      classification: { id: string; rule: string; input: string };
+      request: { state: { content: string } };
+    };
+    expect(parsed.classification).toEqual({
+      id: "3f9c1b",
+      rule: "is_greppable",
+      input: "code.ts",
+    });
+    expect(parsed.request.state.content).toBe("function a() { return 1; }");
+  });
+
+  test("an unknown classification or an unknown word is exit 2 naming the form", async () => {
+    const missing = await runCli(["runs", "show", SEED_RUN_ID, "nope"], { env, timeout: 60_000 });
+    expect(missing.code).toBe(2);
+    expect(missing.stderr).toContain("no classification nope");
+    const word = await runCli(["runs", "delete"], { env, timeout: 60_000 });
+    expect(word.code).toBe(2);
+    expect(word.stderr).toContain("jint runs takes: list, or show <run> <classification>");
   });
 });
 

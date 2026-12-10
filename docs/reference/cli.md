@@ -187,6 +187,14 @@ serve the run UI, opened on the newest run
 jint ui serve
 ```
 
+### `runs`
+
+list the newest runs, or show one classification's request
+
+```sh
+jint runs list
+```
+
 #### `--last`
 
 how many of the newest runs to list
@@ -194,15 +202,15 @@ how many of the newest runs to list
 _`<n>`_
 
 ```sh
-jint ui show --last 10
+jint runs list --last 10
 ```
 
 #### `--json`
 
-print the runs as JSON
+print the store's record as JSON
 
 ```sh
-jint ui show --json
+jint runs show <run> <classification> --json
 ```
 
 ### `capture`

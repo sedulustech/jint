@@ -27,6 +27,8 @@ import {
   explain,
   checkRunKnobs,
   recentRuns,
+  readClassification,
+  readOriginal,
   runsBase,
   RUN_PARTIAL_SUFFIX,
   selectRules,
@@ -169,15 +171,15 @@ export const FLAGS = {
     arg: "<n>",
     blurb: "how many of the newest runs to list",
     example: "--last 10",
-    verbExample: { ui: "jint ui show --last 10" },
-    verbs: ["ui"],
+    verbExample: { runs: "jint runs list --last 10" },
+    verbs: ["runs"],
   },
   "--json": {
     type: "boolean",
     blurb: "print the report as JSON",
-    verbBlurb: { ui: "print the runs as JSON" },
+    verbBlurb: { runs: "print the store's record as JSON" },
     example: "--json",
-    verbExample: { ui: "jint ui show --json" },
+    verbExample: { runs: "jint runs show <run> <classification> --json" },
   },
   "--dry-run": {
     type: "boolean",
@@ -331,6 +333,11 @@ export const VERBS = {
   ui: {
     example: "jint ui serve",
     blurb: "serve the run UI, opened on the newest run",
+    flags: [],
+  },
+  runs: {
+    example: "jint runs list",
+    blurb: "list the newest runs, or show one classification's request",
     flags: ["last", "json"],
   },
   capture: {
@@ -911,8 +918,8 @@ function dispatch(cliArgv: string[]): Dispatch {
     const operands = parsedCliArgs.positionals.join(" ");
     usageError(
       operands === ""
-        ? "a verb is required  - use: jint run (input from the discovered config), jint ui serve, jint capture <path>, jint skills export <path> - see jint --help"
-        : `'${operands}' is not a verb  - use: jint run ${operands} (verbs: run, ui, capture, skills, docs, rules, relations - see jint --help)`,
+        ? "a verb is required  - use: jint run (input from the discovered config), jint runs list, jint ui serve, jint capture <path>, jint skills export <path> - see jint --help"
+        : `'${operands}' is not a verb  - use: jint run ${operands} (verbs: run, ui, runs, capture, skills, docs, rules, relations - see jint --help)`,
     );
     return { exit: EXIT.unusable };
   }
@@ -1164,6 +1171,7 @@ async function otherVerb(
 ): Promise<number | undefined> {
   if (verb.name === "run") return runSubcommand(cliArgs, verb.rest);
   if (verb.name === "ui") return uiVerb(cliArgs, verb.rest);
+  if (verb.name === "runs") return runsVerb(cliArgs, verb.rest);
   if (verb.name === "capture") return captureVerb(cliArgs, verb.rest);
   if (verb.name === "rules") return rulesVerb(cliArgs, verb.rest);
   if (verb.name === "relations") return relationsVerb(cliArgs, verb.rest);
@@ -1359,6 +1367,23 @@ async function runSubcommand(
 }
 
 /**
+ * One store-reading verb's failure shape: an address the store does not hold is the invocation's
+ * mistake (usage, exit 2, naming the verb's remedy); anything else is the run's own error and keeps
+ * its exit code. One copy, because three verbs read the store by address.
+ */
+async function storeReading(work: () => Promise<number>, remedy?: string): Promise<number> {
+  try {
+    return await work();
+  } catch (thrown) {
+    if (thrown instanceof AddressError && thrown.status < 500) {
+      usageError(remedy === undefined ? thrown.message : `${thrown.message}  - ${remedy}`);
+      return EXIT.unusable;
+    }
+    return exitForThrown(thrown);
+  }
+}
+
+/**
  * `run reclassify`: one recorded reading asked again through the SDK, filed as the agent's. The id
  * names the rule, the input and the element, so nothing is retyped. The edit is the stdin payload
  * behind a trailing `-`; without it the original question is asked again.
@@ -1380,7 +1405,7 @@ async function reclassifyReading(
     }
     edit = read.edit;
   }
-  try {
+  return storeReading(async () => {
     const filed = await reclassify(runId, { classification: classificationId }, edit, {
       by: "agent",
     });
@@ -1390,13 +1415,7 @@ async function reclassifyReading(
         : `#${filed.n} ${readingText(filed.answer)}  ${filed.rule} @ ${filed.input}  (run ${runId})\n`,
     );
     return EXIT.ok;
-  } catch (thrown) {
-    if (thrown instanceof AddressError && thrown.status < 500) {
-      usageError(thrown.message);
-      return EXIT.unusable;
-    }
-    return exitForThrown(thrown);
-  }
+  });
 }
 
 /**
@@ -1408,7 +1427,7 @@ async function decomposeReading(
   cliArgs: CliArgs,
   { runId, classificationId }: { runId: string; classificationId: string; fromStdin: boolean },
 ): Promise<number> {
-  try {
+  return storeReading(async () => {
     const decomposition = await decompose(runId, classificationId);
     if (cliArgs.json === true) {
       process.stdout.write(`${JSON.stringify(decomposition)}\n`);
@@ -1428,13 +1447,7 @@ async function decomposeReading(
       process.stdout.write(`${candidate.carries.toFixed(2)}  ${where}  ${first}\n`);
     }
     return EXIT.ok;
-  } catch (thrown) {
-    if (thrown instanceof AddressError && thrown.status < 500) {
-      usageError(thrown.message);
-      return EXIT.unusable;
-    }
-    return exitForThrown(thrown);
-  }
+  });
 }
 
 /**
@@ -1533,21 +1546,12 @@ function skillsVerb(rest: readonly string[]): number {
 
 /**
  * The run store's UI, standalone - no classification, no config. `serve` serves it, opened on the
- * store's NEWEST run (the fix loop: measure with `jint run`, then look with `jint ui serve`).
- * `show` lists the newest runs with the url of each one's view, so a run's address never has to be
- * put together by hand. Any other positional is a usage error; an empty store fails loud, naming
- * the store.
+ * store's NEWEST run (the fix loop: measure with `jint run`, then look with `jint ui serve`). Any
+ * other positional is a usage error; an empty store fails loud, naming the store.
  */
 async function uiVerb(cliArgs: CliArgs, rest: readonly string[]): Promise<number> {
-  if (rest.length === 1 && rest[0] === "show") return showRuns(cliArgs);
   if (rest.length !== 1 || rest[0] !== "serve") {
-    usageError(
-      "jint ui takes: serve or show  - serve opens the store's newest run: jint ui serve; show lists the newest runs: jint ui show --last 5",
-    );
-    return EXIT.unusable;
-  }
-  if (cliArgs.json === true || cliArgs.last !== undefined) {
-    usageError("--last and --json are show flags  - jint ui show --last 5 --json");
+    usageError("jint ui takes: serve  - serve opens the store's newest run: jint ui serve");
     return EXIT.unusable;
   }
   if (!storeHasRuns()) {
@@ -1557,6 +1561,21 @@ async function uiVerb(cliArgs: CliArgs, rest: readonly string[]): Promise<number
     return EXIT.unusable;
   }
   return serveUiHold(viewerUiFailure);
+}
+
+/**
+ * The run store, read: `list` names the newest runs with the url of each one's view, so a run's
+ * address never has to be put together by hand; `show` prints one classification's recorded request
+ * - the state the model read - for a run and a classification id.
+ */
+async function runsVerb(cliArgs: CliArgs, rest: readonly string[]): Promise<number> {
+  if (rest.length === 1 && rest[0] === "list") return showRuns(cliArgs);
+  if (rest.length === 3 && rest[0] === "show")
+    return showClassification(cliArgs, rest[1]!, rest[2]!);
+  usageError(
+    "jint runs takes: list, or show <run> <classification>  - jint runs list --last 5; jint runs show <run-id> <classification-id>",
+  );
+  return EXIT.unusable;
 }
 
 /**
@@ -1589,10 +1608,49 @@ async function showRuns(cliArgs: CliArgs): Promise<number> {
   }
   if (runs.every((run) => run.url === undefined)) {
     emit({
-      message: "no UI serves this store - jint ui serve opens it, and then show prints each url",
+      message:
+        "no UI serves this store - jint ui serve opens it, and then runs list prints each url",
     });
   }
   return EXIT.ok;
+}
+
+/**
+ * Show one classification: the recorded request names the state the model read, so a finding's rule
+ * and input resolve to the bytes behind it. `--json` prints the record whole; text prints the state
+ * and the answer as JSON blocks.
+ */
+async function showClassification(
+  cliArgs: CliArgs,
+  runId: string,
+  classificationId: string,
+): Promise<number> {
+  return storeReading(async () => {
+    const reading = await readClassification(runId, classificationId);
+    if (reading === null) {
+      usageError(
+        `no classification ${classificationId} in run ${runId}  - jint runs list names the runs`,
+      );
+      return EXIT.unusable;
+    }
+    const original = await readOriginal(runId, { rule: reading.rule, input: reading.input });
+    const record = {
+      run: runId,
+      classification: { id: classificationId, rule: reading.rule, input: reading.input },
+      request: original.request.request ?? null,
+      response: original.request.response ?? null,
+    };
+    if (cliArgs.json === true) {
+      process.stdout.write(JSON.stringify(record, null, 2) + "\n");
+      return EXIT.ok;
+    }
+    process.stdout.write(`run    ${runId}\n`);
+    process.stdout.write(`rule   ${reading.rule}\n`);
+    process.stdout.write(`input  ${reading.input}\n`);
+    process.stdout.write(`state\n${JSON.stringify(record.request?.state ?? null, null, 2)}\n`);
+    process.stdout.write(`answer\n${JSON.stringify(record.response, null, 2)}\n`);
+    return EXIT.ok;
+  }, "jint runs list names the runs");
 }
 
 /**

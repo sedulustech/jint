@@ -794,20 +794,28 @@
           "example": "jint ui serve"
         },
         {
-          "id": "flag-ui-last",
+          "id": "verb-runs",
+          "level": 3,
+          "name": "runs",
+          "pills": [],
+          "body": "list the newest runs, or show one classification's request",
+          "example": "jint runs list"
+        },
+        {
+          "id": "flag-runs-last",
           "level": 4,
           "name": "--last",
           "pills": ["`<n>`"],
           "body": "how many of the newest runs to list",
-          "example": "jint ui show --last 10"
+          "example": "jint runs list --last 10"
         },
         {
-          "id": "flag-ui-json",
+          "id": "flag-runs-json",
           "level": 4,
           "name": "--json",
           "pills": [],
-          "body": "print the runs as JSON",
-          "example": "jint ui show --json"
+          "body": "print the store's record as JSON",
+          "example": "jint runs show <run> <classification> --json"
         },
         {
           "id": "verb-capture",

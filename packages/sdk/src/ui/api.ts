@@ -717,8 +717,8 @@ async function listRuns(runsRoot: string): Promise<{ runs: RunSummary[] }> {
 }
 
 /**
- * A run as `jint ui show` lists it: its summary, and the address of its view while a UI serves the
- * store.
+ * A run as `jint runs list` names it: its summary, and the address of its view while a UI serves
+ * the store.
  */
 export interface RecentRun extends RunSummary {
   url?: string;

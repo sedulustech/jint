@@ -173,7 +173,8 @@ describe("VERBS — the verb table and one-level resolution", () => {
     expect(verbFlagProblem("ui", { disable: ["x"] })).toBe(
       "--disable does not apply to ui - see jint --help",
     );
-    expect(verbFlagProblem("ui", { last: "3", json: true })).toBeNull();
+    expect(verbFlagProblem("runs", { last: "3", json: true })).toBeNull();
+    expect(verbFlagProblem("ui", { last: "3" })).toBe("--last is a runs flag - see jint --help");
     // globals pass everywhere; capture's own three plus the shared config scope pass; run takes
     // every unmarked flag
     expect(verbFlagProblem("ui", { debug: true })).toBeNull();

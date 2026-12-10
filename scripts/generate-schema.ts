@@ -23,7 +23,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { CONFIG_SCHEMA, ENV_VARS } from "@jint/sdk";
-import { validateRunSearch } from "../packages/app/src/router.tsx";
+import { CLASSIFICATION_ROUTE, validateRunSearch } from "../packages/app/src/router.tsx";
 import {
   EXIT_CODES,
   FLAGS,
@@ -77,12 +77,18 @@ export function renderRunAddress(): string {
     if (!(param in acceptedParams))
       throw new Error(`the run UI no longer accepts the '${param}' param`);
   }
+  if (!CLASSIFICATION_ROUTE.includes("$classificationId"))
+    throw new Error("the run UI names no classification route");
   const addressQuery = Object.keys(routeParams)
     .map((param) => `${param}=<${param}>`)
     .join("&");
+  const classificationPath = CLASSIFICATION_ROUTE.replace("$runId", "<run>").replace(
+    "$classificationId",
+    "<id>",
+  );
   const serveSentence = `\`${VERBS.ui.example}\`: ${VERBS.ui.blurb.split(" - ")[0]}; it prints its URL.`;
-  const showSentence = `\`${flagExample("ui", "--last")}\` lists the newest runs with each one's page.`;
-  return `${serveSentence} While it is up, a run prints its own page: \`report.run.url\` in \`--json\`, and a \`ui ->\` line on stderr. A classification's address adds \`?${addressQuery}\` to that page, with the classification's \`input\` from \`--json\`. URL-encode \`input\`: it contains \`#\`. ${showSentence}`;
+  const showSentence = `\`${flagExample("runs", "--last")}\` lists the newest runs with each one's page.`;
+  return `${serveSentence} While it is up, a run prints its own page: \`report.run.url\` in \`--json\`, and a \`ui ->\` line on stderr. A classification's address is \`${classificationPath}\`, with the classification's \`id\` from \`--json\`. The iterations filed at one rule and input keep \`?${addressQuery}\`; URL-encode \`input\`, it contains \`#\`. ${showSentence}`;
 }
 
 interface Row {
