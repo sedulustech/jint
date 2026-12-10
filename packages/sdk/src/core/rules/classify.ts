@@ -944,7 +944,7 @@ export async function classifyFile(
     (rule) =>
       ruleInScope(rule, state.path) &&
       (rule.include !== undefined || configAdmits) &&
-      !judgesWholeUnit(rule, unit.kind, walked !== undefined || unit.kind === "file"),
+      !judgesWholeUnit(rule, unit.kind, hasInventory),
   );
   collectWalkFailure(unit, walkedUnit, events, needsInventory);
 
