@@ -47,12 +47,22 @@ declare module "jint:sdk" {
     declaration: RuleDeclaration<T, K>,
   ): RuleDeclaration<T, K>;
 
+  /** The element under judgment: its kind, its span, and its own source. */
+  export type ElementText = import("./core/rules/spec.ts").ElementText;
+
+  /** The whole input a subject sits in: every element in document order, and the text they span. */
+  export type InputContext = import("./core/rules/spec.ts").InputContext;
+
   /** Resolve a declaration for one element: the single place a composable field is read. */
   export function resolveDeclaration<T extends Target, K extends Kind>(
     declaration: RuleDeclaration<T, K>,
     element: Elements[T],
     text: string,
+    input: InputContext,
   ): RuleSchema;
+
+  /** Wrap a text in the marks a question uses to carry it verbatim. */
+  export function quote(text: string): string;
 
   /** The typed TS-config entry. */
   export function defineConfig(config: TsConfig): TsConfig;

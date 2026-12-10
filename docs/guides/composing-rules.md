@@ -1,6 +1,6 @@
 ---
 title: "Composing rules"
-description: "How a rule builds its question from the element it measures: defineRule, a typed element per target, and one function per field that depends on the subject."
+description: "How a rule builds its question from the element it measures and the input it sits in: defineRule, a typed element per target, and one function per field that depends on the subject."
 sidebar:
   label: "Composing rules"
 ---
@@ -19,7 +19,23 @@ The model answers about the thing it can name.
 
 ## The shape
 
-`defineRule` takes a rule whose three judged fields may be functions of the element.
+`defineRule` takes a rule whose three judged fields may be functions of `(element, text, input)`.
+
+`text` is the element's own source. `input` is the whole subject it sits in: `path`, `content`,
+and `elements` in document order, each with its `kind`, `span` and `content`. A question that
+judges one element while the body it belongs to decides the answer quotes the body:
+
+```ts
+instructions: (_subject, text, input) =>
+  `The subject is ${quote(text)}. ` +
+  (input.elements.some((element) => element.kind === "message_line")
+    ? `The body reads ${quote(input.content)}. `
+    : "") +
+  "Does this subject leave out what the commit changes?",
+```
+
+`quote(text)` wraps the text in `«…»`. The question carries the text itself, so the model reads the
+paragraph it judges instead of naming a state key it never sees.
 
 ```ts
 /** One rule, one file, so a doc can link the file that defines it. */

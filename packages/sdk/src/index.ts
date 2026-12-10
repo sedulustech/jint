@@ -110,7 +110,7 @@ export {
 } from "./core/provider/endpoint.ts";
 export { renderInputSummary, type InputSummary, type InputStats } from "./core/input/stats.ts";
 export { walkScopes, configScopeAdmits, type OwnedScope } from "./core/scope.ts";
-export { validateCustomRule, type CustomRule } from "./core/rules/custom/schema.ts";
+export { defineConfig, validateCustomRule, type CustomRule } from "./core/rules/custom/schema.ts";
 export { createClassifier, type ClassifierConfig } from "./core/provider/client.ts";
 export { classify, type ClassifyOptions, type ClassifyOutcome } from "./core/classify.ts";
 export { askRelations, type AskedRelations, type AskOptions } from "./core/relations/ask.ts";
