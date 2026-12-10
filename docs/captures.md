@@ -71,7 +71,8 @@ jint capture main.py --queries extra.scm
 ```
 
 To use it in a run, save it as `queries.scm` in `$JINT_GRAMMAR_DIR/python/` next to an `extensions.json`
-such as `[".py"]` to signal jint what file extensions should this capture target.
+such as `[".py"]` to signal jint what file extensions this capture targets. A format that paths cannot
+announce, such as a commit message, omits `extensions.json` and answers to `--language <id>`.
 Now, a rule can use the new custom capture as `python:statement_group`. See [BYOG](byog.md).
 
 Other default directives set the element behavior: `leaf`, `merge` and `selfNesting`. See

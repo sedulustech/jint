@@ -67,17 +67,23 @@ describe("loadCustomGrammars", () => {
     await expect(loadCustomGrammars(dir)).rejects.toThrow(/queries\.scm is empty/);
   });
 
-  test("a dir without extensions.json is a setup error naming the routing artifact", async () => {
+  test("a dir without extensions.json registers the grammar with no extension to route", async () => {
     const dir = scratchDir({ python: { "queries.scm": SCM } });
-    await expect(loadCustomGrammars(dir)).rejects.toThrow(/extensions\.json is missing/);
+    const registry = await loadCustomGrammars(dir);
+    expect(knownLanguages(registry)).toContain("python");
+    expect(registry.python?.extensions).toEqual([]);
   });
 
-  test("malformed extensions.json shapes are loud: not an array, empty, or not dot-prefixed", async () => {
-    const cases = [
-      JSON.stringify({ ext: [".x"] }),
-      JSON.stringify([]),
-      JSON.stringify(["x"]),
-    ] as const;
+  test("an empty extensions.json is the same fact as a missing one, not a malformed shape", async () => {
+    const dir = scratchDir({
+      python: { "extensions.json": JSON.stringify([]), "queries.scm": SCM },
+    });
+    const registry = await loadCustomGrammars(dir);
+    expect(registry.python?.extensions).toEqual([]);
+  });
+
+  test("malformed extensions.json shapes are loud: not an array, or not dot-prefixed", async () => {
+    const cases = [JSON.stringify({ ext: [".x"] }), JSON.stringify(["x"])] as const;
     for (const ext of cases) {
       const dir = scratchDir({
         markdown: {

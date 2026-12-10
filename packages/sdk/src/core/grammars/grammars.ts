@@ -24,7 +24,7 @@
 import { type Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { Language, Parser, type Language as LanguageType } from "web-tree-sitter";
 // The wasm engine itself, as a bundled asset: file path when running from source, embedded
 // ($bunfs) path inside the compiled binary — Bun.file reads both, one loader serves both modes.
@@ -255,8 +255,8 @@ export function languageOf(registry: GrammarRegistry, path: string): string | nu
  * by the run (its one coverage note) and the capture verb (its per-file skip events).
  */
 export function unclaimedExtension(path: string): string {
-  const dot = path.lastIndexOf(".");
-  return dot === -1 ? "(extensionless)" : path.slice(dot);
+  const extension = extname(path);
+  return extension === "" ? "(extensionless)" : extension;
 }
 
 /**
@@ -334,12 +334,11 @@ function readExtensions(grammarId: string, text: string): string[] {
   }
   if (
     !Array.isArray(raw) ||
-    raw.length === 0 ||
     raw.some((x) => typeof x !== "string" || !/^\.[A-Za-z0-9][A-Za-z0-9.]*$/.test(x))
   ) {
     throw new SetupError(
       "CONFIG_INVALID",
-      `invalid extensions.json for grammar ${grammarId}: must be a non-empty array of dot-prefixed extensions (e.g. [".md"])`,
+      `invalid extensions.json for grammar ${grammarId}: must be an array of dot-prefixed extensions (e.g. [".md"])`,
     );
   }
   // lowercased HERE, not at routing: ".TS" must not register a key languageOf (which lowercases
@@ -405,15 +404,16 @@ async function readQueries(
   return queries;
 }
 
-/** The extensions a grammar dir routes, read from its extensions.json. */
+/**
+ * The extensions a grammar dir routes, read from its extensions.json. The file is OPTIONAL: a
+ * format with no filename extension (a commit message, a piped artifact) has no routing to state,
+ * and a file that holds `[]` says nothing a missing file does not. Such a grammar is reachable by
+ * name alone (--language, or the SDK's language), which is how a caller names a format that no path
+ * can announce.
+ */
 async function readRouting(grammarId: string, dir: string): Promise<string[]> {
   const extensionsFile = Bun.file(join(dir, "extensions.json"));
-  if (!(await extensionsFile.exists())) {
-    throw new SetupError(
-      "CONFIG_INVALID",
-      `grammar ${grammarId}: extensions.json is missing - routing is a bare JSON array of dot-prefixed extensions (e.g. [".md"])`,
-    );
-  }
+  if (!(await extensionsFile.exists())) return [];
   return readExtensions(grammarId, await extensionsFile.text());
 }
 
