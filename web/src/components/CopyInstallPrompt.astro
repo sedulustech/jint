@@ -8,7 +8,8 @@ import { INSTALL_PROMPT } from "../lib/install-prompt";
 import PrimaryButton from "./PrimaryButton.astro";
 
 interface Props {
-  variant: "primary" | "icon";
+  /** `superscript` is the icon at the size a raised marker takes, for a sentence. */
+  variant: "primary" | "icon" | "superscript";
 }
 const { variant } = Astro.props;
 const LABEL = "Copy install prompt";
@@ -26,7 +27,7 @@ const LABEL = "Copy install prompt";
     </PrimaryButton>
   ) : (
     <button
-      class="icon"
+      class={variant === "superscript" ? "icon superscript" : "icon"}
       type="button"
       data-install-prompt={INSTALL_PROMPT}
       aria-label={LABEL}
@@ -93,6 +94,15 @@ const LABEL = "Copy install prompt";
     opacity: 0.75;
     cursor: pointer;
     transition: opacity 0.2s;
+  }
+  .superscript {
+    width: 1rem;
+    height: 1rem;
+    vertical-align: super;
+  }
+  .superscript :global(svg) {
+    width: 0.75rem;
+    height: 0.75rem;
   }
   .icon:hover,
   .icon:focus-visible {
