@@ -39,23 +39,19 @@ if (path === undefined) {
   process.exit(2);
 }
 
-const message = readFileSync(path, "utf8");
-const inventory = await decompose(message, "git");
-const parts = [...inventory.definitions, ...inventory.comments, ...inventory.imports].sort(
-  (a, b) => a.span.startByte - b.span.startByte,
-);
-
-const findings: Finding[] = [];
-const subject = parts.find((part) => part.nodeType === "subject");
-
-if (subject === undefined) {
-  findings.push({
-    line: 1,
-    said: "the message has no first line",
-    fix: "write a subject on line 1: `package(scope): description`",
-  });
-} else if (!GIT_WRITTEN.some((pattern) => pattern.test(subject.content))) {
+function judgeSubject(subject: Part | undefined): Finding[] {
+  if (subject === undefined) {
+    return [
+      {
+        line: 1,
+        said: "the message has no first line",
+        fix: "write a subject on line 1: `package(scope): description`",
+      },
+    ];
+  }
+  if (GIT_WRITTEN.some((pattern) => pattern.test(subject.content))) return [];
   const text = subject.content.trim();
+  const findings: Finding[] = [];
   if (!SUBJECT.test(text)) {
     findings.push({
       line: 1,
@@ -70,31 +66,40 @@ if (subject === undefined) {
       fix: `keep the subject to ${SUBJECT_MAX} characters or fewer`,
     });
   }
+  return findings;
 }
 
-for (const part of parts) {
-  if (part.nodeType !== "message_line") continue;
-  const width = part.content.length;
-  if (width > BODY_LINE_MAX) {
-    findings.push({
+function judgeLine(part: Part): Finding | undefined {
+  if (part.nodeType === "message_line" && part.content.length > BODY_LINE_MAX) {
+    return {
       line: part.span.start.line,
-      said: `the body line is ${width} characters`,
+      said: `the body line is ${part.content.length} characters`,
       fix: `wrap the body at ${BODY_LINE_MAX} characters`,
-    });
+    };
   }
-}
-
-for (const part of parts) {
-  if (part.nodeType !== "trailer") continue;
-  const value = part.content.slice(part.content.indexOf(":") + 1).trim();
-  if (value === "") {
-    findings.push({
+  if (
+    part.nodeType === "trailer" &&
+    part.content.slice(part.content.indexOf(":") + 1).trim() === ""
+  ) {
+    return {
       line: part.span.start.line,
       said: "the trailer has no value",
       fix: "put the value after the colon, or delete the line",
-    });
+    };
   }
+  return undefined;
 }
+
+const message = readFileSync(path, "utf8");
+const inventory = await decompose(message, "git");
+const parts = [...inventory.definitions, ...inventory.comments, ...inventory.imports].sort(
+  (a, b) => a.span.startByte - b.span.startByte,
+);
+
+const findings = [
+  ...judgeSubject(parts.find((part) => part.nodeType === "subject")),
+  ...parts.flatMap((part) => judgeLine(part) ?? []),
+];
 
 if (findings.length === 0) process.exit(0);
 
