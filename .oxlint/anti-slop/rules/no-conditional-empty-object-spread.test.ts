@@ -11,7 +11,9 @@ function lint(content: string, filename = "test.ts"): string {
   const dir = mkdtempSync(join(tmpdir(), "oxlint-test-"));
   try {
     writeFileSync(join(dir, filename), content);
-    const cmd = `bunx --bun oxlint --config ${ROOT}/oxlint.config.ts ${dir} 2>&1`;
+    // --format pins the text the assertions read: a CI runner sets the environment that makes
+    // oxlint print GitHub annotations instead, and a title there carries no message text.
+    const cmd = `bunx --bun oxlint --format=default --config ${ROOT}/oxlint.config.ts ${dir} 2>&1`;
     try {
       return execSync(cmd, { cwd: ROOT, encoding: "utf-8", timeout: 15_000 });
     } catch (err) {

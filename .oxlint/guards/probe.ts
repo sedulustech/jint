@@ -16,11 +16,16 @@ export function lint(content: string, file: string): string {
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, content);
     try {
-      return execSync(`bunx --bun oxlint --config ${ROOT}/oxlint.config.ts ${dir} 2>&1`, {
-        cwd: ROOT,
-        encoding: "utf-8",
-        timeout: 30_000,
-      });
+      // --format pins the text a rule's test reads: a CI runner sets the environment that makes
+      // oxlint print GitHub annotations instead.
+      return execSync(
+        `bunx --bun oxlint --format=default --config ${ROOT}/oxlint.config.ts ${dir} 2>&1`,
+        {
+          cwd: ROOT,
+          encoding: "utf-8",
+          timeout: 30_000,
+        },
+      );
     } catch (err) {
       const output = (err as { stdout?: string }).stdout;
       if (typeof output === "string") return output;
