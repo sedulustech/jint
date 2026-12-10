@@ -50,10 +50,10 @@ function missingGrammarReason(unit: Unit): string {
 }
 
 export async function walkUnit(unit: Unit, options: WalkUnitOptions = {}): Promise<WalkedUnit> {
-  if (unit.kind !== "file")
-    return { inventory: [], failed: missingGrammarReason(unit), failedCause: undefined };
   const state = unit.state;
   const registry = options.registry ?? EMBEDDED;
+  // A str carries no extension, so only a declared language maps it; without one it has no
+  // inventory and every rule judges it whole (see judgesWholeUnit).
   const language = options.language ?? languageOf(registry, state.path);
   if (language === null)
     return { inventory: [], failed: missingGrammarReason(unit), failedCause: undefined };

@@ -16,6 +16,7 @@ import { loadCustomGrammars } from "./grammars/grammars.ts";
 import { assertCaptureAddress } from "./grammars/query.ts";
 import {
   grammarExtensions,
+  languageOf,
   MAX_ELEMENT_TOKENS,
   unclaimedExtension,
   type GrammarRegistry,
@@ -609,7 +610,9 @@ export async function* lint(options: LintOptions): AsyncGenerator<LintEvent> {
     if (progress.answered === 0 && !progress.aborted && options.element === undefined) {
       const error = scopeEmptyError(setup, admission);
       if (error !== null) yield { type: "error", error };
-      for (const note of nothingMeasuredNotes(setup.scopedRules, admission.units, walked)) {
+      for (const note of nothingMeasuredNotes(setup.scopedRules, admission.units, walked, (unit) =>
+        canProduceInventory(unit, options.language, setup.registry),
+      )) {
         yield { type: "note", note };
       }
     }
@@ -628,6 +631,7 @@ function nothingMeasuredNotes(
   rules: readonly Rule[],
   units: readonly Unit[],
   walked: ReadonlyMap<number, WalkedUnit>,
+  canWalk: (unit: Unit) => boolean,
 ): string[] {
   if (units.length === 0) return ["no file reached the run, so no rule had anything to judge"];
   const notes: string[] = [];
@@ -639,7 +643,7 @@ function nothingMeasuredNotes(
       ruleInScope(rule, "path" in unit.state ? unit.state.path : ""),
     );
     if (reachable.length === 0) continue;
-    if (reachable.some((unit) => judgesWholeUnit(rule, unit.kind))) continue;
+    if (reachable.some((unit) => judgesWholeUnit(rule, unit.kind, canWalk(unit)))) continue;
     const found = [...walked.values()].some((w) =>
       w.inventory.some((element) => targets.some((target) => matchesTarget(target, element))),
     );
@@ -686,8 +690,12 @@ async function walkedInventories(
   // custom rules resolve their targets from the inventory (element roles only), so any in-scope
   // custom rule needs the walk just like a json-tier element rule
   const needsWalk = (unit: Unit): boolean =>
-    unit.kind === "file" &&
-    (rules.some((rule) => inScopeFor(rule, unit.state.path) && !judgesWholeUnit(rule, unit.kind)) ||
+    canProduceInventory(unit, options.language, registry) &&
+    (rules.some(
+      (rule) =>
+        inScopeFor(rule, unit.state.path) &&
+        !judgesWholeUnit(rule, unit.kind, canProduceInventory(unit, options.language, registry)),
+    ) ||
       customRules.some((rule) => inScopeFor(rule, unit.state.path)));
   const todo = units.flatMap((unit, i) => (needsWalk(unit) ? [i] : []));
   const walkOptions: Omit<ClassifyFileOptionsDraft, "registry"> = {};
@@ -919,6 +927,20 @@ async function runUnit(
     oversized: result.oversized,
     notes: result.notes,
   };
+}
+
+/**
+ * Whether a unit can produce an inventory at all: a file always can, a str only when a language
+ * names its grammar (the flag, or the extension of the path it declared).
+ */
+function canProduceInventory(
+  unit: Unit,
+  declared: string | undefined,
+  registry: GrammarRegistry,
+): boolean {
+  if (unit.kind === "file") return true;
+  const path = "path" in unit.state ? unit.state.path : "";
+  return (declared ?? languageOf(registry, path)) !== null;
 }
 
 /** A str as one file unit: the piped-stdin path (identity str:stdin unless named). */

@@ -97,7 +97,7 @@ describe("cli: piped stdin str unit", async () => {
     expect(report.classifications[0]!.input).toBe("str:stdin");
   });
 
-  test("an element-target rule still judges the str unit whole: no grammar, no elements", async () => {
+  test("a declared language gives the str an inventory, so an element rule routes it", async () => {
     const before = provider.requests.length;
     const r = await runWithStdin(SNIPPET, [
       "run",
@@ -111,23 +111,23 @@ describe("cli: piped stdin str unit", async () => {
     ]); /* flags around the noun are equivalent */
     expect(r.code).toBeLessThan(2);
     const report = JSON.parse(r.stdout);
-    // the str unit is its own inventory: the rule's target cannot route it into parsing
+    // the language names the grammar, so the str walks and the target routes its element
     expect(report.classifications.length).toBeGreaterThan(0);
     expect(
       report.classifications.every(
-        (m: { element?: { kind?: string } }) => m.element?.kind === "file",
+        (m: { element?: { kind?: string } }) => m.element?.kind === "function",
       ),
     ).toBe(true);
-    expect(report.classifications.every((m: { input: string }) => m.input === "str:stdin")).toBe(
-      true,
-    );
-    // no grammar ever requested: every request body carries the whole snippet as state.content,
-    // never an element state ({path, source})
+    // an element of the str unit is addressed the way a file element is: path#id
+    expect(
+      report.classifications.every((m: { input: string }) => m.input.startsWith("str:stdin#")),
+    ).toBe(true);
+    // each request carries the element's own source, never the whole snippet as content
     const seen = provider.requests.slice(before);
     expect(seen.length).toBeGreaterThan(0);
     for (const body of seen) {
-      expect(body.state.content).toBe(SNIPPET);
-      expect(body.state.source).toBeUndefined();
+      expect(body.state.source).toBe(SNIPPET);
+      expect(body.state.content).toBeUndefined();
       expect(body.state.path).toBeUndefined(); // no rule here includes the path
     }
   });
@@ -268,7 +268,8 @@ describe("cli: piped stdin str unit", async () => {
     expect(seen.length).toBeGreaterThan(0);
     const body = seen[seen.length - 1]!;
     const state = body.state;
-    expect(state.content).toBe(SNIPPET); // the state is the content, never the arg string
+    expect(state.source).toBe(SNIPPET); // the element's source, never the arg string
+    expect(state.content).toBeUndefined(); // a walked str states an element, not a whole unit
     expect(state.path).toBeUndefined(); // is_greppable does not include the path
     expect(body.questions).toHaveLength(1);
     expect(body.questions[0]).toMatchObject({ type: "predicate", name: "q0" });
@@ -334,6 +335,50 @@ describe("cli: piped stdin str unit", async () => {
       expect(body.state.path).toBeUndefined(); // the rule does not include the path
       expect(String(body.questions[0]!.instructions)).toContain("document the noul value");
     }
+  });
+
+  test("a declared language walks the str, so a paragraph target measures one element per paragraph", async () => {
+    const configPath = await writeProbeConfig({
+      rules: {
+        exclude: [],
+        use: [
+          {
+            name: "is_paragraph_documented",
+            instructions: "Does this paragraph define its term?",
+            criteria: { true: "defines the term", false: "does not" },
+            target: "markdown:paragraph",
+            handle: { error: { greater_than: 0.6 } },
+          },
+        ],
+      },
+    });
+    const TEXT = "First paragraph.\n\nSecond paragraph.";
+    const r = await runWithStdin(TEXT, [
+      "run",
+      "str",
+      "-",
+      "--config",
+      configPath,
+      "--language",
+      "markdown",
+      "--json",
+    ]);
+    expect(r.code).toBeLessThan(2);
+    const report = JSON.parse(r.stdout);
+    // one element per paragraph, each with a line span into the piped text
+    expect(report.classifications).toHaveLength(2);
+    expect(
+      report.classifications.map(
+        (m: { element: { kind: string; span: { start: { line: number } } } }) => [
+          m.element.kind,
+          m.element.span.start.line,
+        ],
+      ),
+    ).toEqual([
+      ["paragraph", 1],
+      ["paragraph", 3],
+    ]);
+    expect(report.errors).toEqual([]);
   });
 
   test("JINT_RUNS_DIR points the always-on recording at the override dir for the str path, with the notice", async () => {

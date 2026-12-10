@@ -554,12 +554,13 @@ function wholeUnitRules(
   path: string,
   kind: UnitKind,
   configAdmits: boolean,
+  walked: boolean,
 ): Rule[] {
   return rules.filter(
     (rule) =>
       ruleInScope(rule, path) &&
       (rule.include !== undefined || configAdmits) &&
-      judgesWholeUnit(rule, kind),
+      judgesWholeUnit(rule, kind, walked),
   );
 }
 
@@ -825,9 +826,10 @@ async function classifyWholeUnit(
   classifier: Classifier,
   events: ClassifyEvent[],
   configAdmits: boolean,
+  hasInventory: boolean,
 ): Promise<ClassifyError | null> {
   const state = unit.state;
-  const wholeRules = wholeUnitRules(rules, state.path, unit.kind, configAdmits);
+  const wholeRules = wholeUnitRules(rules, state.path, unit.kind, configAdmits, hasInventory);
   if (wholeRules.length === 0) return null;
   const fileId = state.id;
   const element = fileElement(fileId, state.content);
@@ -907,7 +909,8 @@ export async function classifyFile(
   const configAdmits = options.configAdmits ?? true;
 
   const maxInputTokens = options.maxInputTokens;
-  const wholeRules = wholeUnitRules(rules, state.path, unit.kind, configAdmits);
+  const hasInventory = walked !== undefined || unit.kind === "file";
+  const wholeRules = wholeUnitRules(rules, state.path, unit.kind, configAdmits, hasInventory);
   const fileLimit = maxInputTokens ?? MAX_ELEMENT_TOKENS;
   const fileOversized =
     "content" in state &&
@@ -932,7 +935,7 @@ export async function classifyFile(
       : [];
   if (
     !fileOversized &&
-    (await classifyWholeUnit(unit, rules, classifier, events, configAdmits)) !== null
+    (await classifyWholeUnit(unit, rules, classifier, events, configAdmits, hasInventory)) !== null
   )
     return { events, fatal: true, oversized: [], notes: [] };
 
@@ -941,7 +944,7 @@ export async function classifyFile(
     (rule) =>
       ruleInScope(rule, state.path) &&
       (rule.include !== undefined || configAdmits) &&
-      !judgesWholeUnit(rule, unit.kind),
+      !judgesWholeUnit(rule, unit.kind, walked !== undefined || unit.kind === "file"),
   );
   collectWalkFailure(unit, walkedUnit, events, needsInventory);
 
