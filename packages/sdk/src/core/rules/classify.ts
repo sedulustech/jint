@@ -255,7 +255,7 @@ export async function* classifySubject(
     context,
     subject.state.path,
   );
-  const reply = await askByPath(
+  const reply = await askSplitByIncludePath(
     subject.state,
     rules,
     (group) =>
@@ -517,7 +517,7 @@ async function askClassifier(
  * every other rule reads the same code the same way wherever the file sits. A subject whose rules
  * all agree makes the one call it always did.
  */
-async function askByPath(
+async function askSplitByIncludePath(
   state: AnyState,
   rules: readonly Rule[],
   compile: (group: readonly Rule[]) => Record<string, QuestionSchema>,
@@ -805,7 +805,7 @@ async function classifyElementJob(
     context,
     compositions,
   );
-  const elementReply = await askByPath(
+  const elementReply = await askSplitByIncludePath(
     classifiedState({ path: statePath, source: job.source, id: job.id }),
     job.rules,
     (group) => compileElementQuestions(group, job.element, job.source, context, compositions),
@@ -872,7 +872,7 @@ async function classifyWholeSubject(
   const element = fileElement(fileId, state.content);
   const context: InputContext = { path: state.path, content: state.content, elements: [] };
   const compositions = composeAll(wholeRules, element, state.content, context, state.path);
-  const subjectReply = await askByPath(
+  const subjectReply = await askSplitByIncludePath(
     state,
     wholeRules,
     (group) =>
