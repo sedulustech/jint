@@ -38,7 +38,7 @@ export default defineConfig({
     "typescript/no-meaningless-void-operator": "deny",
 
     "typescript/no-misused-promises": "deny",
-    "typescript/consistent-type-imports": ["deny", { disallowTypeAnnotations: true }],
+    "typescript/consistent-type-imports": "deny",
     "typescript/consistent-type-assertions": "deny",
     "typescript/no-inferrable-types": "deny",
     "typescript/prefer-return-this-type": "deny",

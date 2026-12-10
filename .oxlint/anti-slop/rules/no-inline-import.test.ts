@@ -32,9 +32,17 @@ describe("no-inline-import", () => {
     ).toBe(false);
   });
 
-  test("the type form belongs to the built-in rule", () => {
-    const out = fires('export type X = import("./y.ts").Y;', "probe.ts", RULE);
-    expect(out).toBe(false);
+  test("the type form is a written path in a type alias", () => {
+    expect(fires('export type X = import("./y.ts").Y;', "probe.ts", RULE)).toBe(true);
+  });
+
+  test("the type form is a written path in an annotation", () => {
+    expect(
+      fires('export function f(x: import("./y.ts").Y): void {\n  void x;\n}', "probe.ts", RULE),
+    ).toBe(true);
+  });
+
+  test("a runtime import is not a written path", () => {
     expect(
       fires(
         "const mod = await import(process.env.P);",
