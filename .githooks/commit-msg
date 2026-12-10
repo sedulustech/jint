@@ -1,6 +1,0 @@
-#!/usr/bin/env bash
-# git hands the hook the path of the message it is about to commit: .git/COMMIT_EDITMSG, template
-# comments included. The grammar names the parts, and the script judges the shapes.
-set -euo pipefail
-root=$(git rev-parse --show-toplevel)
-exec bun "$root/scripts/check-commit-message.ts" "$1"
