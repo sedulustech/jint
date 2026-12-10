@@ -56,6 +56,10 @@ const report = JSON.parse(reportBytes) as {
 // a run whose only errors are SCOPE_EMPTY found no staged file in any rule's scope: nothing to check
 if (report.errors.length > 0 && report.errors.every((e) => e.code === "SCOPE_EMPTY"))
   process.exit(0);
+// exit 2 with a report and no findings is a run that classified nothing: every staged file sits
+// outside every rule's scope (a tests/ change), so there is nothing to block on
+if (result.exitCode === 2 && report.errors.length === 0 && report.findings.length === 0)
+  process.exit(0);
 if (report.errors.length > 0 || result.exitCode === 2) {
   for (const e of report.errors) process.stderr.write(`jint: ${e.input}: ${e.code} ${e.message}\n`);
   process.stderr.write("jint: classification failed; blocking the commit\n");
