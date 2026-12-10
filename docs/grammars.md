@@ -40,6 +40,7 @@ grammar. See [Bring your own grammar](byog.md).
 | `css`        | `.css`                              |
 | `json`       | `.json`, `.jsonc`                   |
 | `toml`       | `.toml`                             |
+| `git`        |                                     |
 | `yaml`       | `.yaml`, `.yml`                     |
 | `query`      | `.scm`                              |
 

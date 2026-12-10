@@ -22,10 +22,7 @@ The model answers about the thing it can name.
 `defineRule` takes a rule whose three judged fields may be functions of the element.
 
 ```ts
-/**
- * Node runtime rules: does the code re-write a facility the node platform ships. The rule names
- * node modules, so it belongs to this domain rather than to a language domain.
- */
+/** One rule, one file, so a doc can link the file that defines it. */
 
 import { version } from "node:process";
 import { defineRule } from "@jint/contract";
@@ -51,8 +48,6 @@ export const should_use_stdlib = defineRule({
     },
   },
 });
-
-export const rules = [should_use_stdlib];
 ```
 
 `target` decides the type of the parameter. With `target: "functions"` the parameter is a

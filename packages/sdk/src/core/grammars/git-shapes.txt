@@ -1,0 +1,7 @@
+sdk(feat): read a commit message
+
+The hook reads the subject line.
+
+Signed-off-by: A <a@b.c>
+# Please enter the commit message
+# On branch main

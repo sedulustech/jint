@@ -3,7 +3,7 @@ import { elementContent, matchesTarget } from "../rules/classify.ts";
 import { knownLanguages } from "./grammars.ts";
 import { decompose } from "./walk.ts";
 
-// The comment-target PAIR split, verified over ALL TEN embedded grammars: `comments` and
+// The comment-target PAIR split, verified over every embedded grammar: `comments` and
 // `loose-comments` must be disjoint and jointly exhaustive over comment text - every comment a
 // grammar extracts is measured under exactly one target, owned ones through their definition's
 // pair frame, unowned ones as loose elements. A comment shape in neither bucket is a bug.
@@ -15,6 +15,7 @@ const SOURCES: Record<string, string> = {
   c: "// c doc\nint add(int a, int b) {\n  // inline note\n  return a + b;\n}\n\n// c loose\n",
   cpp: "// cpp doc\nint add(int a, int b) {\n  // inline note\n  return a + b;\n}\n\n// cpp loose\n",
   css: "/* css doc, no definitions in css */\nbody { color: red; }\n\n/* css loose */\n",
+  git: "sdk(feat): a subject\n\nbody line\n\n# a comment\n",
   go: "package p\n\n// go doc\nfunc Add(a int) int {\n  // inline note\n  return a\n}\n\n// go loose\n",
   json: '// json doc\n{ "a": 1 }\n\n// json loose\n',
   query: "; query doc\n(add (a) @a) @add\n\n; query loose\n",
@@ -79,9 +80,10 @@ describe("comment-target pair split across every grammar", () => {
           language === "json" ||
           language === "toml" ||
           language === "yaml" ||
-          language === "markdown"
+          language === "markdown" ||
+          language === "git"
         )
-          return; // no definitions / no comments
+          return; // no definitions: nothing a comment can document
         const inv = await decompose(SOURCES[language]!, language);
         const elements = [...inv.definitions, ...inv.comments, ...inv.imports];
         // the leading doc comment text appears in exactly one comments-target frame

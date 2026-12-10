@@ -42,6 +42,8 @@ import cppScm from "./embedded/cpp/queries.scm" with { type: "text" };
 import cssWasm from "./embedded/css/css.wasm" with { type: "file" };
 import cssExtensions from "./embedded/css/extensions.json" with { type: "json" };
 import cssScm from "./embedded/css/queries.scm" with { type: "text" };
+import gitWasm from "./embedded/git/git.wasm" with { type: "file" };
+import gitScm from "./embedded/git/queries.scm" with { type: "text" };
 import goExtensions from "./embedded/go/extensions.json" with { type: "json" };
 import goWasm from "./embedded/go/go.wasm" with { type: "file" };
 import goScm from "./embedded/go/queries.scm" with { type: "text" };
@@ -186,6 +188,15 @@ export const EMBEDDED: GrammarRegistry = {
     extensions: tomlExtensions,
     wasmPath: tomlWasm,
     queries: tomlScm,
+    provenance: { source: "embedded" },
+  },
+  git: {
+    language: "git",
+    // No extension: a commit message arrives as .git/COMMIT_EDITMSG, so this grammar answers to
+    // --language git alone.
+    extensions: [],
+    wasmPath: gitWasm,
+    queries: gitScm,
     provenance: { source: "embedded" },
   },
   yaml: {

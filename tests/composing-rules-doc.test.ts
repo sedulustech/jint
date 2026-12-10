@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-// The guide quotes the node domain's rule in full. A quote drifts the moment the rule changes, and
+// The guide quotes the node domain's rule in full, from the file that defines it. A quote drifts the moment the rule changes, and
 // a reader cannot tell which lines are illustration; so the block is the file, and this test says so.
 
 const GUIDE = "docs/guides/composing-rules.md";
-const RULE = "packages/rules/node/src/index.ts";
+const RULE = "packages/rules/node/src/should-use-stdlib.ts";
 
 function tsBlocks(markdown: string): string[] {
   return [...markdown.matchAll(/```ts\n([\s\S]*?)```/g)].map((match) => match[1] ?? "");

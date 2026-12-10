@@ -54,5 +54,10 @@
   "yaml": {
     "repo": "tree-sitter-grammars/tree-sitter-yaml",
     "version": "0.7.2"
+  },
+  "git": {
+    "repo": "sedulustech/treesitter-git",
+    "version": "0.1.0",
+    "built": "emcc -O0"
   }
 }

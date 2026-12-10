@@ -101,6 +101,7 @@ describe("shape corpora cover every element capture of every grammar", () => {
       "c",
       "cpp",
       "css",
+      "git",
       "go",
       "json",
       "markdown",

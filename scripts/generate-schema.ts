@@ -236,25 +236,31 @@ const EMBEDDED_DIR = "packages/sdk/src/core/grammars/embedded/";
 export function renderGrammarSources(): string {
   const sources = JSON.parse(
     readFileSync(REPO_ROOT + EMBEDDED_DIR + "sources.json", "utf8"),
-  ) as Record<string, { repo: string; version: string }>;
+  ) as Record<string, { repo: string; version: string; built?: string }>;
   const rows = Object.keys(EMBEDDED).map((id) => {
     const source = sources[id];
     if (source === undefined) throw new Error(`embedded/sources.json has no entry for ${id}`);
     const sha = createHash("sha256")
       .update(readFileSync(REPO_ROOT + EMBEDDED_DIR + `${id}/${id}.wasm`))
       .digest("hex");
-    const link = `[${source.repo}](https://github.com/${source.repo}/releases/tag/v${source.version})`;
-    return `| \`${id}\` | ${link} | ${source.version} | \`${sha}\` |`;
+    // How the wasm came to be: the release's own asset, or a build of that repo's source here. A
+    // built row links the repo, because a grammar of our own has no release tag to point at.
+    const built = source.built !== undefined;
+    const link = built
+      ? `[${source.repo}](https://github.com/${source.repo})`
+      : `[${source.repo}](https://github.com/${source.repo}/releases/tag/v${source.version})`;
+    const how = built ? `built: \`${source.built}\`` : "release asset";
+    return `| \`${id}\` | ${link} | ${source.version} | ${how} | \`${sha}\` |`;
   });
   return [
     "<!-- GENERATED FILE — do not edit. Regenerate with: bun run schema:generate (embedded/sources.json is the input). -->",
     "",
     "# Embedded grammar sources",
     "",
-    "Each wasm is the file attached to the upstream release of the same version. Compare a row with `sha256sum` of that asset.",
+    "Each row names where its wasm came from. A release-asset row is the file attached to that release: compare it with `sha256sum`. A built row is this repo's build of that repository's source: rebuild it with the command the row records.",
     "",
-    "| grammar | repo | release | sha256 of the wasm |",
-    "| --- | --- | --- | --- |",
+    "| grammar | repo | release | how | sha256 of the wasm |",
+    "| --- | --- | --- | --- | --- |",
     ...rows,
     "",
   ].join("\n");

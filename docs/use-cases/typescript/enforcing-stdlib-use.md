@@ -1,6 +1,6 @@
 ---
 title: "Enforcing stdlib use"
-description: "A rule that reviews a codebase's own TypeScript: it finds a function whose body recomputes what the Node runtime already ships, such as a hand-written extension parser where `path.extname` exists."
+description: "A rule that reviews a codebase's own TypeScript: it finds a function whose body rebuilds what a Node module already ships, so the body can be one call to that module's function."
 sidebar:
   label: "Enforcing stdlib use"
 ---
