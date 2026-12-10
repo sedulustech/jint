@@ -4,8 +4,8 @@ import { DOC_FILES } from "../../../packages/sdk/src/docs.ts";
 import { INSTALL_COMMAND, INSTALL_PROMPT } from "./install-prompt.ts";
 
 describe("the install prompt", () => {
-  it("installs with the command docs/install.md shows", () => {
-    const install = readFileSync(new URL("../../../docs/install.md", import.meta.url), "utf8");
+  it("installs with the command the install page shows", () => {
+    const install = readFileSync(new URL("../../../docs/install.mdx", import.meta.url), "utf8");
     expect(install).toContain(INSTALL_COMMAND);
   });
 

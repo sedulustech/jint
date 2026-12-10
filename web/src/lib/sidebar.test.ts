@@ -52,14 +52,14 @@ describe("web/sidebar.json against docs/", () => {
   // the docs the site renders: the same two patterns as content.config.ts
   const DOCS = new URL("../../../docs/", import.meta.url).pathname;
   const onSite = (relative: string) =>
-    relative.endsWith(".md") &&
+    (relative.endsWith(".md") || relative.endsWith(".mdx")) &&
     (!relative.includes("/") ||
       relative.startsWith("guides/") ||
       relative.startsWith("use-cases/") ||
       relative.startsWith("reference/"));
   const ids = readdirSync(DOCS, { recursive: true, encoding: "utf8" })
     .filter(onSite)
-    .map((relative) => relative.slice(0, -".md".length))
+    .map((relative) => relative.replace(/\.mdx?$/, ""))
     .sort();
 
   test("every doc the site renders is in a group, and every listed id is a doc", () => {

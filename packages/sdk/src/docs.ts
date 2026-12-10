@@ -15,7 +15,7 @@ import docGrammars from "../../../docs/grammars.md" with { type: "text" };
 import docGuidesComposingRules from "../../../docs/guides/composing-rules.md" with { type: "text" };
 import docGuidesWritingRules from "../../../docs/guides/writing-rules.md" with { type: "text" };
 import docHowToUse from "../../../docs/how-to-use.md" with { type: "text" };
-import docInstall from "../../../docs/install.md" with { type: "text" };
+import docInstall from "../../../docs/install.mdx" with { type: "text" };
 import docLocal from "../../../docs/local.md" with { type: "text" };
 import docReferenceCli from "../../../docs/reference/cli.md" with { type: "text" };
 import docReferenceConfig from "../../../docs/reference/config.md" with { type: "text" };

@@ -9,7 +9,8 @@ function pagesUnder(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
     const path = join(dir, entry);
     if (statSync(path).isDirectory()) return pagesUnder(path);
-    return path.endsWith(".md") ? [relative(docsDir, path).slice(0, -".md".length)] : [];
+    const ext = [".md", ".mdx"].find((suffix) => path.endsWith(suffix));
+    return ext === undefined ? [] : [relative(docsDir, path).slice(0, -ext.length)];
   });
 }
 

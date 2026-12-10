@@ -6,7 +6,16 @@ import { defineCollection } from "astro:content";
 // the contract - the site derives nothing from the body - so a doc missing a field fails the build.
 const docs = defineCollection({
   loader: glob({
-    pattern: ["*.md", "guides/*.md", "use-cases/**/*.md", "reference/*.md"],
+    pattern: [
+      "*.md",
+      "*.mdx",
+      "guides/*.md",
+      "guides/*.mdx",
+      "use-cases/**/*.md",
+      "use-cases/**/*.mdx",
+      "reference/*.md",
+      "reference/*.mdx",
+    ],
     base: "../docs",
   }),
   schema: z.object({

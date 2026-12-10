@@ -1,0 +1,34 @@
+---
+title: Install jint
+description: "jint is in beta. Install it with one command, or download the binary and check it against the published checksums."
+sidebar:
+  label: Install
+---
+
+import CopyInstallPrompt from "../web/src/components/CopyInstallPrompt.astro";
+
+# Install
+
+Copy the install prompt for your agent, or install the latest version with the script:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sedulustech/jint/main/install.sh | bash
+```
+
+<CopyInstallPrompt variant="primary" />
+
+[Read the script's content.](../install.sh)
+
+## Download a binary
+
+Get the archive for your platform and `checksums.txt` from the [download page](/download/).
+
+## Requirements
+
+jint reads a classification model, so it needs `JINT_API_KEY` in the environment. A model on your
+own machine needs no key. See [models and endpoints](endpoints.md).
+
+jint embeds Bun, so you need no JavaScript runtime to run it or to write `.ts` rules.
+
+On Linux the only system requirement is glibc. On musl-based images such as Alpine,
+install a glibc layer first or use a glibc base image.
