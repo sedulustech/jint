@@ -65,6 +65,9 @@ demands action.
   resolves targets, an element is what they land on.
 - **relations** — a subject's relationships: callers, callees, references.
 - **edge** — a relation row.
+- **subject** — the resolved target of one classification: an element bound to the state it is
+  judged under; a subset of the state. A whole-file subject (file or str) carries a FileState; a
+  single element carries an ElementState.
 - **node type** — one grammar's raw tree-sitter node type (node-types.json); grammar-local,
   with no shared meaning across grammars. Never a rule target (the lang:node_type lane was
   cancelled 2026-10-15 with the verilog removal); the qualified capture address is the only
