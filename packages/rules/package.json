@@ -12,6 +12,7 @@
     "@jint/rules-complexity": "workspace:*",
     "@jint/rules-documentation": "workspace:*",
     "@jint/rules-errors": "workspace:*",
+    "@jint/rules-meta": "workspace:*",
     "@jint/rules-naming": "workspace:*",
     "@jint/rules-node": "workspace:*",
     "@jint/rules-react": "workspace:*",

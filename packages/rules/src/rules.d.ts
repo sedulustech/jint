@@ -18,6 +18,10 @@ declare module "jint:rules/documentation" {
 declare module "jint:rules/errors" {
   export * from "@jint/rules-errors";
 }
+declare module "jint:rules/meta" {
+  export * from "@jint/rules-meta";
+}
+
 declare module "jint:rules/naming" {
   export * from "@jint/rules-naming";
 }

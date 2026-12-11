@@ -89,6 +89,7 @@
         "@jint/rules-complexity": "workspace:*",
         "@jint/rules-documentation": "workspace:*",
         "@jint/rules-errors": "workspace:*",
+        "@jint/rules-meta": "workspace:*",
         "@jint/rules-naming": "workspace:*",
         "@jint/rules-node": "workspace:*",
         "@jint/rules-react": "workspace:*",
@@ -121,6 +122,13 @@
     },
     "packages/rules/errors": {
       "name": "@jint/rules-errors",
+      "version": "0.1.0",
+      "dependencies": {
+        "@jint/contract": "workspace:*",
+      },
+    },
+    "packages/rules/meta": {
+      "name": "@jint/rules-meta",
       "version": "0.1.0",
       "dependencies": {
         "@jint/contract": "workspace:*",
@@ -199,7 +207,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@astrojs/markdown-satteri": "0.4.6",
-        "@astrojs/mdx": "^8.2.0",
+        "@astrojs/mdx": "8.2.0",
         "astro": "^7.3.5",
         "satteri": "0.10.5",
       },
@@ -493,6 +501,8 @@
     "@jint/rules-documentation": ["@jint/rules-documentation@workspace:packages/rules/documentation"],
 
     "@jint/rules-errors": ["@jint/rules-errors@workspace:packages/rules/errors"],
+
+    "@jint/rules-meta": ["@jint/rules-meta@workspace:packages/rules/meta"],
 
     "@jint/rules-naming": ["@jint/rules-naming@workspace:packages/rules/naming"],
 
