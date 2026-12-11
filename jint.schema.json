@@ -56,8 +56,21 @@
                         "type": "string"
                       },
                       "instructions": {
-                        "description": "The yes/no question the model answers, specific to the rule's claim. Required - a generic fallback question would silently recalibrate every classification.",
-                        "type": "string"
+                        "description": "The question the model answers: one string, or named parts (the definitions and the question) so a term is defined beside the question that uses it.",
+                        "anyOf": [
+                          {
+                            "description": "The question the model answers, specific to the rule's claim. Required - a generic fallback question would silently recalibrate every classification.",
+                            "type": "string"
+                          },
+                          {
+                            "description": "The question as named parts, so a definition sits beside the question that uses it.",
+                            "minProperties": 1,
+                            "type": "object",
+                            "patternProperties": {
+                              "^(.*)$": {}
+                            }
+                          }
+                        ]
                       },
                       "criteria": {
                         "description": "The two-sided contract: true names the exact observable condition for yes, false for no. The defect side decides the handle direction.",
@@ -471,8 +484,21 @@
                         }
                       },
                       "instructions": {
-                        "description": "The question the model answers.",
-                        "type": "string"
+                        "description": "The question the model answers: one string, or named parts (the definitions and the question) so a term is defined beside the question that uses it.",
+                        "anyOf": [
+                          {
+                            "description": "The question the model answers, specific to the rule's claim. Required - a generic fallback question would silently recalibrate every classification.",
+                            "type": "string"
+                          },
+                          {
+                            "description": "The question as named parts, so a definition sits beside the question that uses it.",
+                            "minProperties": 1,
+                            "type": "object",
+                            "patternProperties": {
+                              "^(.*)$": {}
+                            }
+                          }
+                        ]
                       },
                       "target": {
                         "description": "What the rule measures: files, a kind of element, or a capture. A list measures each.",
@@ -873,8 +899,21 @@
                         }
                       },
                       "instructions": {
-                        "description": "The question the model answers.",
-                        "type": "string"
+                        "description": "The question the model answers: one string, or named parts (the definitions and the question) so a term is defined beside the question that uses it.",
+                        "anyOf": [
+                          {
+                            "description": "The question the model answers, specific to the rule's claim. Required - a generic fallback question would silently recalibrate every classification.",
+                            "type": "string"
+                          },
+                          {
+                            "description": "The question as named parts, so a definition sits beside the question that uses it.",
+                            "minProperties": 1,
+                            "type": "object",
+                            "patternProperties": {
+                              "^(.*)$": {}
+                            }
+                          }
+                        ]
                       },
                       "target": {
                         "description": "What the rule measures: files, a kind of element, or a capture. A list measures each.",

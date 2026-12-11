@@ -220,7 +220,7 @@ export interface Finding {
  */
 export interface RuleDigest {
   readonly name: string;
-  readonly instructions?: string;
+  readonly instructions?: string | Readonly<Record<string, unknown>>;
   /**
    * Null for a custom-tier callback rule: its policy is code, not text - the criteria live in the
    * config source, which is the provenance for these rules.

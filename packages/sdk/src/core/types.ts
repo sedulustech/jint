@@ -297,21 +297,24 @@ export type ChoiceOptions = Readonly<Record<string, string>>;
 
 export interface NoulQuestionSchema {
   readonly type: "noul";
-  readonly instructions: string;
+  readonly instructions: Instructions;
   readonly criteria?: { readonly true: string; readonly false: string };
 }
 
 export interface ScoreQuestionSchema {
   readonly type: "score";
-  readonly instructions: string;
+  readonly instructions: Instructions;
   readonly criteria: ScoreRubric;
 }
 
 export interface ChoiceQuestionSchema {
   readonly type: "choice";
-  readonly instructions: string;
+  readonly instructions: Instructions;
   readonly criteria: ChoiceOptions;
 }
+
+/** The question as the model reads it: one string, or named parts that carry the definitions. */
+export type Instructions = string | Readonly<Record<string, unknown>>;
 
 export type QuestionSchema = NoulQuestionSchema | ScoreQuestionSchema | ChoiceQuestionSchema;
 

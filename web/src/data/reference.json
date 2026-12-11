@@ -89,8 +89,8 @@
           "id": "instructions",
           "level": 3,
           "name": "instructions",
-          "pills": ["string", "required"],
-          "body": "The yes/no question the model answers, specific to the rule's claim. Required - a generic fallback question would silently recalibrate every classification."
+          "pills": ["string | object", "required"],
+          "body": "The question the model answers: one string, or named parts (the definitions and the question) so a term is defined beside the question that uses it."
         },
         {
           "id": "criteria",

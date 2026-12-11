@@ -148,7 +148,6 @@ export const CAPTURE_ADDRESS_SCHEMA = Type.Unsafe<QualifiedRuleTarget>(
   }),
 );
 
-/** An array the author may write as a readonly one. */
 export function readonlyList<T extends TSchema>(item: T, options: SchemaOptions = {}) {
   return Type.Unsafe<readonly Static<T>[]>(Type.Array(item, options));
 }
@@ -200,6 +199,28 @@ const { name, include, exclude, override } = RULE_BASE_SCHEMA.properties;
 
 // kind stays optional in the noul rule: noul is the default, and the loader fills it. The question
 // and the handle are both required, so a rule never classifies under an invented prompt.
+/**
+ * What the model reads as the question. A string is the whole question; a record carries named
+ * parts (definitions, the question itself), so a term is defined beside the question that uses it.
+ */
+export const INSTRUCTIONS_SCHEMA = Type.Union(
+  [
+    Type.String({
+      description:
+        "The question the model answers, specific to the rule's claim. Required - a generic fallback question would silently recalibrate every classification.",
+    }),
+    Type.Record(Type.String(), Type.Unknown(), {
+      description:
+        "The question as named parts, so a definition sits beside the question that uses it.",
+      minProperties: 1,
+    }),
+  ],
+  {
+    description:
+      "The question the model answers: one string, or named parts (the definitions and the question) so a term is defined beside the question that uses it.",
+  },
+);
+
 export const NOUL_RULE_SCHEMA = Type.Object({
   name,
   kind: Type.Optional(
@@ -207,10 +228,7 @@ export const NOUL_RULE_SCHEMA = Type.Object({
       description: "The question type. Absent means noul.",
     }),
   ),
-  instructions: Type.String({
-    description:
-      "The yes/no question the model answers, specific to the rule's claim. Required - a generic fallback question would silently recalibrate every classification.",
-  }),
+  instructions: INSTRUCTIONS_SCHEMA,
   criteria: Type.Object(
     {
       true: Type.String({ description: "The condition for yes." }),
@@ -238,7 +256,7 @@ export const SCORE_RULE_SCHEMA = Type.Object({
     minItems: 2,
     description: "One description for each score level, from level 0 up.",
   }),
-  instructions: Type.String({ description: "The question the model answers." }),
+  instructions: INSTRUCTIONS_SCHEMA,
   target: TARGET_SCHEMA,
   handle: Type.Unsafe<Static<typeof SCORE_HANDLER_SCHEMA>>(HANDLER_SCHEMA),
   include,
@@ -257,7 +275,7 @@ export const CHOICE_RULE_SCHEMA = Type.Object({
     description:
       "The named options: option label -> what selecting it means. Unordered; the model selects one.",
   }),
-  instructions: Type.String({ description: "The question the model answers." }),
+  instructions: INSTRUCTIONS_SCHEMA,
   target: TARGET_SCHEMA,
   handle: Type.Unsafe<Static<typeof CHOICE_HANDLER_SCHEMA>>(HANDLER_SCHEMA),
   include,

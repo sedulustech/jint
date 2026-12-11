@@ -1,7 +1,7 @@
 import { createClassifier } from "../core/provider/client.ts";
 import { assertEndpointKey } from "../core/provider/endpoint.ts";
 import { classifiedState } from "../core/rules/classify.ts";
-import type { Classifier, QuestionSchema } from "../core/types.ts";
+import type { AnyState, Classifier, QuestionSchema } from "../core/types.ts";
 /**
  * The classification route: classify ONE edited question against ONE edited state and answer, so a
  * reader can reword criteria or change the code in the run UI and see the reading move. Nothing is
@@ -32,12 +32,8 @@ export interface SentExchange {
   response: unknown;
 }
 
-/**
- * What changed against the original: only the fields set differ. Criteria are keyed by option label
- * (choice, noul) or level index (score).
- */
 export interface ClassificationEdit {
-  instructions?: string;
+  instructions?: string | Readonly<Record<string, unknown>>;
   criteria?: Record<string, string>;
   code?: string;
 }
@@ -138,34 +134,44 @@ export async function classifyEdited(
   request: ClassifyRequest,
   options: ClassifyOptions = {},
 ): Promise<{ answer: unknown; sent?: SentExchange }> {
-  let sent: SentExchange | undefined;
   if (options.classifier === undefined) assertEndpointKey();
+  let sent: SentExchange | undefined;
   const classifier =
     options.classifier ??
-    createClassifier({
-      fetch: async (input, init) => {
-        const response = await fetch(input, init);
-        sent = {
-          request: parseJson(String(init?.body ?? "")),
-          response: parseJson(await response.clone().text()),
-        };
-        return response;
-      },
+    recordingClassifier((exchange) => {
+      sent = exchange;
     });
-  // A state that carries a path is asked with it (the rule includes it); one without is asked
-  // without, so the classification is the request the reading was.
-  const { path, content, source } = request.state;
-  const includePath = path !== undefined;
-  const state =
-    content !== undefined
-      ? classifiedState({ path: path ?? "", content }, includePath)
-      : classifiedState({ path: path ?? "", source: source ?? "", id: "edited" }, includePath);
-  const answers = await classifier(state, { [QUESTION_NAME]: request.question });
+  const answers = await classifier(editedState(request), { [QUESTION_NAME]: request.question });
   const answer = answers[QUESTION_NAME];
   return {
     answer: answer === undefined ? { type: "refusal" } : viewAnswer(request.question, answer),
     sent,
   };
+}
+
+/** A classifier that keeps the exchange it sent and received. */
+function recordingClassifier(record: (exchange: SentExchange) => void): Classifier {
+  return createClassifier({
+    fetch: async (input, init) => {
+      const response = await fetch(input, init);
+      record({
+        request: parseJson(String(init?.body ?? "")),
+        response: parseJson(await response.clone().text()),
+      });
+      return response;
+    },
+  });
+}
+
+/** The state the edit is asked under: a content state keeps its path, an element state its source. */
+function editedState(request: ClassifyRequest): AnyState {
+  // A state that carries a path is asked with it (the rule includes it); one without is asked
+  // without, so the classification is the request the reading was.
+  const { path, content, source } = request.state;
+  const includePath = path !== undefined;
+  return content !== undefined
+    ? classifiedState({ path: path ?? "", content }, includePath)
+    : classifiedState({ path: path ?? "", source: source ?? "", id: "edited" }, includePath);
 }
 
 const parseJson = (text: string): unknown => {

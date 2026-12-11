@@ -23,7 +23,7 @@ export interface RuleRun {
 export interface RuleView {
   name: string;
   kind: RuleKind;
-  instructions?: string;
+  instructions?: string | Readonly<Record<string, unknown>>;
   criteria: unknown;
   handle: HandlerData | null;
   /** Oldest to newest, at most HISTORY runs. */
@@ -36,7 +36,7 @@ const HISTORY = 14;
 
 interface Digest {
   name: string;
-  instructions?: string;
+  instructions?: string | Readonly<Record<string, unknown>>;
   criteria: unknown;
   handle: HandlerData | null;
 }

@@ -6,6 +6,16 @@ import { Nav } from "./Nav";
 import { ThemeButtons } from "./ThemeButtons";
 import { useTheme } from "./useTheme";
 import { Logo } from "@/components/Logo";
+
+function instructionsText(
+  value: string | Readonly<Record<string, unknown>> | undefined,
+): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "string") return value;
+  return Object.entries(value)
+    .map(([key, part]) => `${key}: ${typeof part === "string" ? part : JSON.stringify(part)}`)
+    .join("\n");
+}
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -301,7 +311,8 @@ function RuleDialog({ rule, onClose }: { rule: RuleView | null; onClose: () => v
             <section className="flex flex-col gap-related">
               <h3 className="text-caption text-muted-foreground">instructions</h3>
               <p data-testid="rule-instructions" className="whitespace-pre-wrap">
-                {rule.instructions ?? "Not recorded: the rule has not run since runs kept it."}
+                {instructionsText(rule.instructions) ??
+                  "Not recorded: the rule has not run since runs kept it."}
               </p>
             </section>
             <section className="flex flex-col gap-related">
@@ -451,7 +462,6 @@ export function Rules() {
   );
 }
 
-/** The rules page: the app shell with the rules of the repo in place of a run. */
 export function RulesPage() {
   const { theme, choose } = useTheme();
   return (

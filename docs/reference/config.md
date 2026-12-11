@@ -81,9 +81,9 @@ _string_
 
 ### `instructions`
 
-The yes/no question the model answers, specific to the rule's claim. Required - a generic fallback question would silently recalibrate every classification.
+The question the model answers: one string, or named parts (the definitions and the question) so a term is defined beside the question that uses it.
 
-_string · required_
+_string | object · required_
 
 ### `criteria`
 
